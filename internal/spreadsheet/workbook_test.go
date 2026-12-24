@@ -67,17 +67,18 @@ func TestReadWorkbook(t *testing.T) {
 
 	t.Run("knows which rows hold a typed value", func(t *testing.T) {
 		file := newWorkbook(t, nil, fixtureSheet{name: "2024", rows: []sheetRow{
-			{date: testDate}, {note: "n"}, {paid: "0"}, {},
+			{date: testDate}, {note: "n"}, {paid: "5"}, {}, {paid: "0.0"},
 		}})
 		require.NoError(t, file.SetCellFormula("2024", "F5", "1+1"))
 
 		rows := opened(t, file).years[0].rows
 
-		require.Len(t, rows, 4)
+		require.Len(t, rows, 5)
 		assert.False(t, rows[0].typed)
 		assert.True(t, rows[1].typed)
 		assert.True(t, rows[2].typed)
 		assert.False(t, rows[3].typed)
+		assert.False(t, rows[4].typed)
 	})
 
 	t.Run("finds the columns by heading with the known variants", func(t *testing.T) {

@@ -267,7 +267,9 @@ func (c columns) toRow(line int, found scannedRow) sheetRow {
 		},
 	}
 	for _, column := range []int{c.paid, c.paidOn, c.method, c.expected, c.note} {
-		if strings.TrimSpace(cells[column]) != "" && !kinds[column].computed {
+		text := strings.TrimSpace(cells[column])
+		value, isNumber := toDecimal(text)
+		if text != "" && !kinds[column].computed && (!isNumber || value != 0) {
 			row.typed = true
 		}
 	}
