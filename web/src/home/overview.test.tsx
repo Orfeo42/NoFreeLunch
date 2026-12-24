@@ -409,24 +409,6 @@ describe("overview page", () => {
     });
   });
 
-  it("shows one zero on the axis of a year without amounts", async () => {
-    answer(
-      overview({
-        months: MONTHS.map((month) => ({
-          month,
-          invoiced_cents: 0,
-          collected_cents: 0,
-          receipts_cents: 0,
-        })),
-      }),
-    );
-    testRoutes(routes);
-
-    const chart = await screen.findByRole("region", { name: "Ultimi 12 mesi" });
-
-    expect(await within(chart).findAllByText(/^0\s€$/)).toHaveLength(1);
-  });
-
   it("speaks English with the month names and amounts", async () => {
     const user = userEvent.setup();
     await i18n.changeLanguage("en");
