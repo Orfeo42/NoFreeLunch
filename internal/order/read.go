@@ -40,7 +40,8 @@ const (
 		JOIN customers AS c ON c.id = o.customer_id
 		JOIN order_statuses AS s ON s.order_id = o.id
 		WHERE (CAST(:customer_id AS bigint) = 0 OR o.customer_id = :customer_id)
-			AND (:status = 'all' OR s.status = :status)
+			AND (:status = 'all' OR s.status = :status
+				OR (:status = 'to_invoice' AND s.status IN ('open', 'partly_invoiced')))
 			AND o.order_date BETWEEN CAST(:from_date AS date) AND CAST(:to_date AS date)
 			AND (:search = '' OR
 				contains_all_words(concat_ws(' ', o.number, concat(o.number, '/', o.year), c.name, o.notes), :search))`
@@ -71,6 +72,7 @@ const (
 	StatusInvoiced       Status = "invoiced"
 	StatusOpen           Status = "open"
 	StatusPartlyInvoiced Status = "partly_invoiced"
+	StatusToInvoice      Status = "to_invoice"
 )
 
 type Sort string

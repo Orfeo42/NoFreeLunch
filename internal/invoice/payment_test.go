@@ -545,6 +545,44 @@ func TestCustomerBalance(t *testing.T) {
 	})
 }
 
+func TestOverdueCents(t *testing.T) {
+	db := testdb.New(t)
+
+	t.Run("what is owed on overdue invoices only", func(t *testing.T) {
+		service := seedPaid(t, db)
+
+		owed, err := service.OverdueCents(t.Context())
+
+		require.NoError(t, err)
+		assert.Equal(t, gross, owed)
+	})
+
+	t.Run("grows when more invoices pass their due date", func(t *testing.T) {
+		seedPaid(t, db)
+
+		owed, err := on(t, db, "2026-04-10").OverdueCents(t.Context())
+
+		require.NoError(t, err)
+		assert.Equal(t, 2*gross+rest, owed)
+	})
+
+	t.Run("nothing to sum", func(t *testing.T) {
+		owed, err := ready(t, db).OverdueCents(t.Context())
+
+		require.NoError(t, err)
+		assert.Zero(t, owed)
+	})
+
+	t.Run("fails without a database", func(t *testing.T) {
+		closed := testdb.New(t)
+		require.NoError(t, closed.Close())
+
+		_, err := newService(closed).OverdueCents(t.Context())
+
+		require.Error(t, err)
+	})
+}
+
 func TestPaymentsAreFinal(t *testing.T) {
 	db := testdb.New(t)
 	service := ready(t, db)
