@@ -75,6 +75,8 @@ func TestRegister(t *testing.T) {
 		block := spec.Components.Schemas.Map()["Invoice"].Properties["cancel_block"]
 		assert.Equal(t, []any{"credit_notes", "credit_used", "credits", "payments", nil}, block.Enum)
 		assert.True(t, block.Nullable)
+		proposal := spec.Components.Schemas.Map()["CreditableLine"].Properties["proposal"]
+		assert.Equal(t, "#/components/schemas/Proposal", proposal.AnyOf[0].Ref)
 		assert.Equal(t, "get-creditable", spec.Paths["/api/v1/invoices/{id}/creditable"].Get.OperationID)
 		assert.Equal(t, "create-credit-use", spec.Paths["/api/v1/invoices/{id}/credit-uses"].Post.OperationID)
 		assert.Equal(t, "reverse-credit-use", spec.Paths["/api/v1/credit-uses/{id}/reverse"].Post.OperationID)
@@ -278,7 +280,8 @@ func TestRegister(t *testing.T) {
 		notInvoice := send(t, handler, http.MethodGet, "/api/v1/invoices/2/creditable", "")
 
 		assert.JSONEq(t, `{"remaining_cents":366,"lines":[{"invoice_line_id":1,"returnable_quantity":"2",
-			"remaining_net_cents":300}]}`,
+			"remaining_net_cents":300,
+			"proposal":{"quantity":"2","net_unit_price":"1.50"}}]}`,
 			creditable.Body.String())
 		assert.Equal(t, http.StatusCreated, created.Code)
 		assert.Contains(t, created.Body.String(),

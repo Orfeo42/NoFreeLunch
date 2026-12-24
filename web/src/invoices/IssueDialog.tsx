@@ -11,12 +11,13 @@ import { errorMessage } from "../api/errorMessage";
 import classes from "../documents/DocumentView.module.css";
 import { Amount } from "../ui/Amount";
 import { DateText } from "../ui/DateText";
-import { formatStockQuantity } from "../ui/format";
+import { formatAmount, formatStockQuantity } from "../ui/format";
 import { GuardedDialog } from "../ui/GuardedDialog";
 import { parseWholeNumber } from "../ui/wholeNumber";
 import { WholeNumberInput } from "../ui/WholeNumberInput";
 import { INVOICES_KEY, invoiceNumber } from "./invoice";
 import type { Invoice } from "./invoice";
+import { loadCreditable } from "./loadCreditable";
 
 const MAX_NUMBER = 999999999;
 const YEAR_LENGTH = 4;
@@ -43,6 +44,7 @@ const CUSTOMER_TEXTS = {
 
 const DATE_LOCATION = "invoice.date";
 const STOCK_LOCATION = /^lines\[(\d+)\]\.quantity$/;
+const LINE_LOCATION = /^lines\[(\d+)\]\./;
 
 type Props = {
   invoice: Invoice;
@@ -149,6 +151,33 @@ export const IssueDialog = ({ invoice, query, onClose, onIssued }: Props): JSX.E
       : [{ line, position: Number(index) + 1 }];
   });
   const above = creditNote ? missing.filter((item) => item.code === "more_than_remaining") : [];
+  const creditable = useQuery({
+    queryKey: [...INVOICES_KEY, "creditable", invoice.credited_invoice?.id ?? null],
+    queryFn: ({ signal }) => loadCreditable(invoice.credited_invoice?.id ?? 0, signal),
+    enabled: above.length > 0 && invoice.credited_invoice !== null,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const aboveLines = above.flatMap(({ location }) => {
+    const index = LINE_LOCATION.exec(location)?.[1];
+    const line = index === undefined ? undefined : invoice.lines[Number(index)];
+    const left = creditable.data?.lines.find(
+      (item) => item.invoice_line_id === line?.credited_line_id,
+    );
+    if (line === undefined || left === undefined) {
+      return [];
+    }
+    const amount = formatAmount(left.remaining_net_cents);
+    const message = line.returned
+      ? t("creditNotes.leftNetAndPieces", {
+          amount,
+          quantity: formatStockQuantity(left.returnable_quantity, line.unit),
+        })
+      : t("creditNotes.leftNet", { amount });
+    return [
+      { id: line.id, text: t("documents.lineProblem", { line: Number(index) + 1, message }) },
+    ];
+  });
   const unknown =
     missing.length >
     company.length + customer.length + short.length + above.length + (lateDate ? 1 : 0);
@@ -323,6 +352,11 @@ export const IssueDialog = ({ invoice, query, onClose, onIssued }: Props): JSX.E
                 {above.length === 0 ? null : (
                   <Text size="sm">{t("creditNotes.aboveRemaining")}</Text>
                 )}
+                {aboveLines.map((item) => (
+                  <Text key={item.id} size="sm">
+                    {item.text}
+                  </Text>
+                ))}
                 {short.length === 0 ? null : (
                   <div>
                     <Text size="sm">{t("issueInvoice.stockGroup")}</Text>

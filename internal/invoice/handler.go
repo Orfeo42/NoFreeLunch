@@ -196,6 +196,13 @@ func (Invoice) TransformSchema(_ huma.Registry, schema *huma.Schema) *huma.Schem
 	return schema
 }
 
+func (CreditableLine) TransformSchema(_ huma.Registry, schema *huma.Schema) *huma.Schema {
+	schema.Properties["proposal"] = &huma.Schema{
+		AnyOf: []*huma.Schema{{Ref: schema.Properties["proposal"].Ref}, {Type: "null"}},
+	}
+	return schema
+}
+
 type invoiceOutput struct {
 	Body Invoice
 }

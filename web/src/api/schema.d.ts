@@ -859,6 +859,7 @@ export interface components {
         CreditableLine: {
             /** Format: int64 */
             invoice_line_id: number;
+            proposal: components["schemas"]["Proposal"] | null;
             /** Format: int64 */
             remaining_net_cents: number;
             returnable_quantity: string;
@@ -1320,6 +1321,10 @@ export interface components {
             items: components["schemas"]["Product"][];
             /** Format: int64 */
             total: number;
+        };
+        Proposal: {
+            net_unit_price: string;
+            quantity: string;
         };
         ProposedDueDate: {
             /** Format: int64 */

@@ -17,13 +17,16 @@ import (
 )
 
 const (
+	wholeQuantity amount.Quantity = 1000
+
 	selectLinesToReturn = `SELECT l.id, l.product_id, l.vat_rate_id, l.quantity, l.net_unit_price,
-			r.returned_quantity, r.credited_net_cents
+			r.returned_quantity, r.credited_net_cents, r.credited
 		FROM invoice_lines AS l
 		CROSS JOIN LATERAL (
 			SELECT CAST(coalesce(sum(c.quantity) FILTER (WHERE c.returned), 0) AS bigint) AS returned_quantity,
 				CAST(coalesce(sum(round(CAST(c.quantity AS numeric) * c.net_unit_price / 100000)), 0) AS bigint)
-					AS credited_net_cents
+					AS credited_net_cents,
+				count(*) > 0 AS credited
 			FROM invoice_lines AS c
 			JOIN invoices AS n ON n.id = c.invoice_id
 			WHERE c.credited_line_id = l.id AND n.issued_at IS NOT NULL AND n.cancelled_at IS NULL
@@ -73,6 +76,12 @@ type CreditableLine struct {
 	InvoiceLineID      int64           `json:"invoice_line_id"`
 	ReturnableQuantity amount.Quantity `json:"returnable_quantity"`
 	RemainingNetCents  amount.Money    `json:"remaining_net_cents"`
+	Proposal           *Proposal       `json:"proposal"`
+}
+
+type Proposal struct {
+	Quantity     amount.Quantity  `json:"quantity"`
+	NetUnitPrice amount.UnitPrice `json:"net_unit_price"`
 }
 
 type creditedLine struct {
@@ -82,6 +91,7 @@ type creditedLine struct {
 	NetUnitPrice amount.UnitPrice `db:"net_unit_price"`
 	Returned     amount.Quantity  `db:"returned_quantity"`
 	CreditedNet  amount.Money     `db:"credited_net_cents"`
+	Credited     bool             `db:"credited"`
 }
 
 type rateLeft struct {
@@ -138,6 +148,7 @@ func (s *Service) Creditable(ctx context.Context, id int64) (Creditable, error) 
 				return Creditable{}, err
 			}
 			left.ReturnableQuantity, left.RemainingNetCents = line.Quantity-line.Returned, net-line.CreditedNet
+			left.Proposal = line.proposal()
 		}
 		found.Lines = append(found.Lines, left)
 	}
@@ -287,7 +298,7 @@ func checkCreditedLine(location string, record documentline.Record, line credite
 	if record.VatRateID != line.VatRateID && !slices.Contains(known, rate) {
 		fields = append(fields, rate)
 	}
-	if record.NetUnitPrice > line.NetUnitPrice {
+	if _, price := line.ceiling(); record.NetUnitPrice > price {
 		fields = append(fields,
 			apperr.FieldError{Location: location + ".net_unit_price", Code: apperr.FieldOutOfRange})
 	}
@@ -315,6 +326,58 @@ func (c creditSource) checkRoom(prefix string, lines []noteLine) []apperr.FieldE
 	return fields
 }
 
+func (l creditedLine) proposal() *Proposal {
+	full, err := amount.LineTotal(l.Quantity, l.NetUnitPrice)
+	if err != nil {
+		return nil
+	}
+	left := full - l.CreditedNet
+	pieces := l.Quantity
+	if l.ProductID != nil {
+		pieces -= l.Returned
+	}
+	if l.exhausted(left, pieces) {
+		return nil
+	}
+	if full <= left && l.Quantity <= pieces {
+		return &Proposal{Quantity: l.Quantity, NetUnitPrice: l.NetUnitPrice}
+	}
+	return l.partProposal(left, pieces)
+}
+
+func (l creditedLine) exhausted(left amount.Money, pieces amount.Quantity) bool {
+	if left != 0 {
+		return false
+	}
+	if l.ProductID != nil {
+		return pieces == 0
+	}
+	return l.NetUnitPrice != 0 || l.Credited
+}
+
+func (l creditedLine) partProposal(left amount.Money, pieces amount.Quantity) *Proposal {
+	switch {
+	case left == 0:
+		return &Proposal{Quantity: pieces}
+	case pieces == 0:
+		return &Proposal{Quantity: wholeQuantity, NetUnitPrice: amount.HighestUnitPrice(left, wholeQuantity)}
+	}
+	quantity, exact := amount.ExactQuantity(left, l.NetUnitPrice)
+	counts := quantity%wholeQuantity == 0 || l.Quantity%wholeQuantity != 0
+	if exact && counts && quantity <= pieces {
+		return &Proposal{Quantity: quantity, NetUnitPrice: l.NetUnitPrice}
+	}
+	return &Proposal{Quantity: pieces, NetUnitPrice: amount.HighestUnitPrice(left, pieces)}
+}
+
+func (l creditedLine) ceiling() (amount.Quantity, amount.UnitPrice) {
+	proposed := l.proposal()
+	if proposed == nil {
+		return l.Quantity, l.NetUnitPrice
+	}
+	return max(l.Quantity, proposed.Quantity), max(l.NetUnitPrice, proposed.NetUnitPrice)
+}
+
 func (l creditedLine) take(before takenByNote, line noteLine) (string, takenByNote) {
 	full, fullErr := amount.LineTotal(l.Quantity, l.NetUnitPrice)
 	net, netErr := amount.LineTotal(line.Quantity, line.NetUnitPrice)
@@ -322,13 +385,14 @@ func (l creditedLine) take(before takenByNote, line noteLine) (string, takenByNo
 		return "", before
 	}
 	room := full - l.CreditedNet - before.net
-	limit := l.Quantity - before.quantity
+	ceiling, price := l.ceiling()
+	limit := ceiling - before.quantity
 	after := takenByNote{quantity: before.quantity + line.Quantity, returned: before.returned, net: before.net + net}
 	if line.Returned {
 		limit = min(limit, l.Quantity-l.Returned-before.returned)
 		after.returned += line.Quantity
 	}
-	if line.Quantity > limit || (line.NetUnitPrice <= l.NetUnitPrice && net > room) {
+	if line.Quantity > limit || (line.NetUnitPrice <= price && net > room) {
 		return ".quantity", after
 	}
 	return "", after

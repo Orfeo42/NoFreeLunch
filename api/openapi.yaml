@@ -435,6 +435,10 @@ components:
         invoice_line_id:
           format: int64
           type: integer
+        proposal:
+          anyOf:
+            - $ref: "#/components/schemas/Proposal"
+            - type: "null"
         remaining_net_cents:
           format: int64
           type: integer
@@ -444,6 +448,7 @@ components:
         - invoice_line_id
         - returnable_quantity
         - remaining_net_cents
+        - proposal
       type: object
     CreditedInvoice:
       additionalProperties: false
@@ -1780,6 +1785,17 @@ components:
       required:
         - items
         - total
+      type: object
+    Proposal:
+      additionalProperties: false
+      properties:
+        net_unit_price:
+          type: string
+        quantity:
+          type: string
+      required:
+        - quantity
+        - net_unit_price
       type: object
     ProposedDueDate:
       additionalProperties: false

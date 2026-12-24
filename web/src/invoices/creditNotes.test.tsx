@@ -114,10 +114,16 @@ const owedSummary = (id: number, owed: number): InvoiceSummary => ({
   payment_status: "unpaid",
 });
 
-const creditableLine = (id: number, remaining: number): CreditableLine => ({
+const creditableLine = (
+  id: number,
+  remaining: number,
+  change: Partial<CreditableLine> = {},
+): CreditableLine => ({
   invoice_line_id: id,
   returnable_quantity: "3",
   remaining_net_cents: remaining,
+  proposal: remaining === 0 ? null : { quantity: "4", net_unit_price: "2.00" },
+  ...change,
 });
 
 const server = {
@@ -373,7 +379,7 @@ describe("credit note from an invoice", () => {
 
     await waitFor(() => {
       expect(field("Quantità, riga 1")).toHaveAccessibleDescription(
-        "Più di quanto resta da stornare o da rendere sulla fattura.",
+        /^Restano da stornare 8,00.*netti\.$/,
       );
     });
   });
@@ -647,15 +653,18 @@ describe("what is left of the invoice", () => {
       ...change,
     });
 
-  it("proposes only what is left and lists a credited line without adding it", async () => {
+  it("shows the proposal as it is and lists a line without one as left out", async () => {
     server.creditable = {
       remaining_cents: 488,
-      lines: [creditableLine(1, 500), creditableLine(2, 0)],
+      lines: [
+        creditableLine(1, 500, { proposal: { quantity: "1", net_unit_price: "1.6667" } }),
+        creditableLine(2, 0),
+      ],
     };
     await openNewCredit();
 
-    expect(field("Quantità, riga 1")).toHaveValue("2,5");
-    expect(field("Prezzo netto, riga 1")).toHaveValue("2,00");
+    expect(field("Quantità, riga 1")).toHaveValue("1");
+    expect(field("Prezzo netto, riga 1")).toHaveValue("1,6667");
     expect(screen.queryByRole("textbox", { name: "Quantità, riga 2" })).not.toBeInTheDocument();
     expect(screen.getByText(/ancora stornabile: 5,00.*netti/)).toBeInTheDocument();
     expect(screen.getByText("Righe della fattura non incluse")).toBeInTheDocument();
@@ -663,15 +672,85 @@ describe("what is left of the invoice", () => {
     expect(screen.queryByRole("button", { name: "Aggiungi: Posa" })).not.toBeInTheDocument();
   });
 
-  it("lowers the price when no quantity fits what is left", async () => {
-    server.records[7] = issuedInvoice({
-      lines: [line(1, { quantity: "1", net_unit_price: "20000", net_cents: 2000000 })],
-    });
-    server.creditable = { remaining_cents: 1, lines: [creditableLine(1, 1)] };
+  it.each([
+    ["free goods", 0, "2", "0.00", "2", "0,00"],
+    ["whole pieces back after a discount", 8000, "1", "80.00", "1", "80,00"],
+    ["goods still out after everything was credited", 0, "3", "0.00", "3", "0,00"],
+  ])(
+    "proposes %s and saves it unchanged as returned",
+    async (_name, remaining, quantity, price, shownQuantity, shownPrice) => {
+      const user = userEvent.setup();
+      server.creditable = {
+        remaining_cents: remaining,
+        lines: [
+          creditableLine(1, remaining, { proposal: { quantity, net_unit_price: price } }),
+          creditableLine(2, 0),
+        ],
+      };
+      await openNewCredit();
+
+      expect(field("Quantità, riga 1")).toHaveValue(shownQuantity);
+      expect(field("Prezzo netto, riga 1")).toHaveValue(shownPrice);
+      await user.click(screen.getByRole("checkbox", { name: "Merce restituita, riga 1" }));
+      await user.click(button("Salva"));
+
+      await screen.findByRole("heading", { level: 2, name: "Bozza nota di credito" });
+      expect(server.sent[0]?.body).toMatchObject({
+        lines: [{ credited_line_id: 1, quantity, returned: true }],
+      });
+    },
+  );
+
+  it("names what is left when a line is refused", async () => {
+    const user = userEvent.setup();
+    server.write = () =>
+      problem(UNPROCESSABLE, "validation_failed", [
+        { location: "body.lines[0].net_unit_price", code: "more_than_remaining" },
+      ]);
+    server.creditable = {
+      remaining_cents: 799,
+      lines: [creditableLine(1, 799), creditableLine(2, 0)],
+    };
     await openNewCredit();
 
-    expect(field("Quantità, riga 1")).toHaveValue("1");
-    expect(field("Prezzo netto, riga 1")).toHaveValue("0,01");
+    await user.click(button("Salva"));
+
+    await waitFor(() => {
+      expect(field("Prezzo netto, riga 1")).toHaveAccessibleDescription(
+        /^Restano da stornare 7,99.*netti\.$/,
+      );
+    });
+    await user.click(screen.getByRole("checkbox", { name: "Merce restituita, riga 1" }));
+    await user.clear(field("Quantità, riga 1"));
+    await user.type(field("Quantità, riga 1"), "3");
+    expect(field("Prezzo netto, riga 1")).toHaveAccessibleDescription(
+      /^Restano da stornare 7,99.*netti e da rendere 3 pz\.$/,
+    );
+  });
+
+  it("names what is left when the issue is refused", async () => {
+    const user = userEvent.setup();
+    server.records[20] = draft();
+    server.creditable = { remaining_cents: 799, lines: [creditableLine(1, 799)] };
+    server.write = () =>
+      problem(UNPROCESSABLE, "validation_failed", [
+        { location: "lines[0].quantity", code: "more_than_remaining" },
+      ]);
+    testRoutes(routes, "/invoices/20");
+    await screen.findByRole("form", { name: "Scheda fattura" });
+
+    await user.click(button("Emetti nota di credito"));
+    const dialog = screen.getByRole("dialog");
+    await waitFor(() => {
+      expect(within(dialog).getByRole("textbox", { name: "Numero" })).toHaveValue("14");
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Emetti nota di credito" }));
+
+    expect(
+      await within(dialog).findByText(
+        /^Riga 1: Restano da stornare 7,99.*netti e da rendere 3 pz\.$/,
+      ),
+    ).toBeInTheDocument();
   });
 
   it("shows no form for an invoice with nothing left", async () => {

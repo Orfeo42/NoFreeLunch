@@ -21,6 +21,7 @@ import { useVatRates } from "../vatRates/useVatRates";
 import { INVOICES_KEY, invoiceNumber, NEW_INVOICE } from "./invoice";
 import type { Invoice } from "./invoice";
 import { InvoiceForm } from "./InvoiceForm";
+import { loadCreditable } from "./loadCreditable";
 import { IssuedInvoice } from "./IssuedInvoice";
 import { OrphanCreditDraft } from "./OrphanCreditDraft";
 
@@ -133,21 +134,16 @@ const CreditDraft = ({ creditedId, ...props }: Props & { creditedId: number }): 
   });
   const creditable = useQuery({
     queryKey: [...INVOICES_KEY, "creditable", creditedId],
-    queryFn: async ({ signal }) => {
-      const { data, response } = await api.GET("/api/v1/invoices/{id}/creditable", {
-        params: { path: { id: creditedId } },
-        signal,
-      });
-      if (data === undefined) {
-        throw new ApiError(response.status, null);
-      }
-      return data;
-    },
+    queryFn: ({ signal }) => loadCreditable(creditedId, signal),
     refetchOnMount: "always",
   });
   const [entry, setEntry] = useState<{ nothingLeft: boolean } | null>(null);
   if (entry === null && credited.isFetchedAfterMount && creditable.isFetchedAfterMount) {
-    setEntry({ nothingLeft: props.invoice.id === 0 && creditable.data?.remaining_cents === 0 });
+    setEntry({
+      nothingLeft:
+        props.invoice.id === 0 &&
+        creditable.data?.lines.every((line) => line.proposal === null) === true,
+    });
   }
 
   if (entry === null && !credited.isError && !creditable.isError) {

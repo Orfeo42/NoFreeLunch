@@ -144,16 +144,17 @@ export const InvoiceForm = ({
     [creditable],
   );
   const validate = useMemo(() => rules(available, returnable), [available, returnable]);
-  const remainingNet = new Map(
-    creditable?.lines.map((line) => [line.invoice_line_id, line.remaining_net_cents]),
-  );
+  const creditableLines = new Map(creditable?.lines.map((line) => [line.invoice_line_id, line]));
   const proposable =
     order === null
-      ? (credited?.lines ?? []).map((line) => ({
-          quantity: line.quantity,
-          values: fromInvoiceLine(line, remainingNet.get(line.id) ?? 0),
-          addable: (remainingNet.get(line.id) ?? 0) !== 0,
-        }))
+      ? (credited?.lines ?? []).map((line) => {
+          const proposal = creditableLines.get(line.id)?.proposal ?? null;
+          return {
+            quantity: line.quantity,
+            values: fromInvoiceLine(line, proposal),
+            addable: proposal !== null,
+          };
+        })
       : order.lines
           .filter((line) => Number(available.get(line.id)) > 0)
           .map((line) => ({
@@ -232,6 +233,7 @@ export const InvoiceForm = ({
         return data;
       } catch (error: unknown) {
         void queryClient.invalidateQueries({ queryKey: VAT_RATE_LIST_KEY });
+        void queryClient.invalidateQueries({ queryKey: [...INVOICES_KEY, "creditable"] });
         refresh();
         throw error;
       }
@@ -299,12 +301,11 @@ export const InvoiceForm = ({
           quantity: formatStockQuantity(original.quantity, original.unit),
           price: formatPrice(original.net_unit_price),
         });
-        const texts = [
-          invoiced,
-          t("creditNotes.lineCreditable", {
-            amount: formatAmount(remainingNet.get(original.id) ?? 0),
-          }),
-        ];
+        const texts = [invoiced];
+        const remaining = creditableLines.get(original.id)?.remaining_net_cents;
+        if (remaining !== undefined) {
+          texts.push(t("creditNotes.lineCreditable", { amount: formatAmount(remaining) }));
+        }
         const left = line.product_id === null ? undefined : returnable.get(original.id);
         if (left !== undefined) {
           texts.push(
@@ -324,6 +325,25 @@ export const InvoiceForm = ({
         remaining: formatStockQuantity(available.get(source.id) ?? "0", source.unit),
       });
       return [[line.key, note]];
+    }),
+  );
+  const lineErrors = Object.fromEntries(
+    Object.entries(form.errors).map(([path, error]) => {
+      const line = form.values.lines[Number(path.split(".")[1])];
+      const left = creditableLines.get(line?.credited_line_id ?? 0);
+      if (error !== t("creditNotes.aboveRemaining") || line === undefined || left === undefined) {
+        return [path, error];
+      }
+      const amount = formatAmount(left.remaining_net_cents);
+      return [
+        path,
+        line.returned === true && line.product_id !== null
+          ? t("creditNotes.leftNetAndPieces", {
+              amount,
+              quantity: formatStockQuantity(left.returnable_quantity, line.unit),
+            })
+          : t("creditNotes.leftNet", { amount }),
+      ];
     }),
   );
   const missing = proposable.filter(
@@ -494,7 +514,7 @@ export const InvoiceForm = ({
             lines={form.values.lines}
             rates={rates}
             amounts={totals.amounts}
-            errors={form.errors}
+            errors={lineErrors}
             notes={notes}
             withReturn={creditNote}
             onChange={changeLine}

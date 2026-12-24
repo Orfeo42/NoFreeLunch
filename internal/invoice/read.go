@@ -361,8 +361,25 @@ func (s *Service) Get(ctx context.Context, id int64) (Invoice, error) {
 	if err != nil {
 		return Invoice{}, err
 	}
-	shown.CancelBlock, shown.CanCredit = cancelBlock(shown), canCredit(shown)
+	shown.CancelBlock = cancelBlock(shown)
+	shown.CanCredit, err = s.canCredit(ctx, shown)
+	if err != nil {
+		return Invoice{}, err
+	}
 	return shown, nil
+}
+
+func (s *Service) canCredit(ctx context.Context, shown Invoice) (bool, error) {
+	if shown.Status != StatusIssued || shown.Kind != KindInvoice {
+		return false, nil
+	}
+	_, source, err := s.viewCredited(ctx, shown.ID)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(source.lines, func(line creditedLine) bool {
+		return line.proposal() != nil
+	}), nil
 }
 
 func (s *Service) fromDraft(ctx context.Context, found record) (Invoice, error) {
@@ -389,19 +406,6 @@ func usedElsewhere(note Invoice) bool {
 	return slices.ContainsFunc(note.CreditUses, func(use CreditUse) bool {
 		return use.ReversedAt == nil && (use.InvoiceID == nil || *use.InvoiceID != credited)
 	})
-}
-
-func canCredit(shown Invoice) bool {
-	if shown.Status != StatusIssued || shown.Kind != KindInvoice {
-		return false
-	}
-	left := shown.Totals.GrossCents
-	for _, note := range shown.CreditNotes {
-		if note.Status == StatusIssued {
-			left += note.GrossCents
-		}
-	}
-	return left > 0
 }
 
 func cancelBlock(shown Invoice) *CancelBlock {

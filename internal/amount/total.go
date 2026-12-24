@@ -37,6 +37,32 @@ func LineTotal(quantity Quantity, unitPrice UnitPrice) (Money, error) {
 	return roundedProduct(int64(quantity), int64(unitPrice), lineDivisor)
 }
 
+func ExactQuantity(net Money, unitPrice UnitPrice) (Quantity, bool) {
+	high, low := bits.Mul64(magnitude(int64(net)), lineDivisor)
+	if unitPrice <= 0 || high >= magnitude(int64(unitPrice)) {
+		return 0, false
+	}
+	quotient, remainder := bits.Div64(high, low, magnitude(int64(unitPrice)))
+	if remainder != 0 || quotient > uint64(maxQuantity) {
+		return 0, false
+	}
+	return Quantity(quotient), true
+}
+
+func HighestUnitPrice(net Money, quantity Quantity) UnitPrice {
+	high, low := bits.Mul64(magnitude(int64(net)), lineDivisor)
+	divisor := magnitude(int64(quantity))
+	if quantity <= 0 || high >= divisor {
+		return maxUnitPrice
+	}
+	quotient, remainder := bits.Div64(high, low, divisor)
+	if remainder != 0 {
+		low, carry := bits.Add64(low, lineDivisor/2-1, 0)
+		quotient, _ = bits.Div64(high+carry, low, divisor)
+	}
+	return UnitPrice(min(quotient, uint64(maxUnitPrice)))
+}
+
 func VAT(taxable Money, percentage Percentage) (Money, error) {
 	return roundedProduct(int64(taxable), int64(percentage), vatDivisor)
 }

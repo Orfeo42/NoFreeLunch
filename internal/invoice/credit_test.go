@@ -984,3 +984,165 @@ func TestWhatCanBeDone(t *testing.T) {
 		blocked(t, service, note.ID, invoice.CancelBlockCreditUsed)
 	})
 }
+
+func proposed(line invoice.InvoiceLine, proposal invoice.Proposal, returned bool) invoice.LineDraft {
+	made := priced(noteLine(line, proposal.Quantity.String()), proposal.NetUnitPrice.String())
+	made.Returned = returned
+	return made
+}
+
+func assertProposed(t *testing.T, service *invoice.Service, source invoice.Invoice, quantity, price string,
+	goodsBack bool,
+) {
+	t.Helper()
+	found, err := service.Creditable(t.Context(), source.ID)
+	require.NoError(t, err)
+	require.NotNil(t, found.Lines[0].Proposal)
+	proposal := *found.Lines[0].Proposal
+	assert.Equal(t, quantity, proposal.Quantity.String())
+	assert.Equal(t, price, proposal.NetUnitPrice.String())
+	assert.True(t, get(t, service, source.ID).CanCredit)
+	number, err := service.NextNumber(t.Context(), issuedYear)
+	require.NoError(t, err)
+
+	kept := create(t, service, noteOf(source, proposed(source.Lines[0], proposal, false)))
+	if goodsBack {
+		returnedDraft := create(t, service, noteOf(source, proposed(source.Lines[0], proposal, true)))
+		issued := issue(t, service, returnedDraft.ID, number.Number)
+		cancel(t, service, issued.ID)
+		number.Number++
+	}
+	issue(t, service, kept.ID, number.Number)
+}
+
+func assertNothingProposed(t *testing.T, service *invoice.Service, source invoice.Invoice) {
+	t.Helper()
+	found, err := service.Creditable(t.Context(), source.ID)
+	require.NoError(t, err)
+	assert.Nil(t, found.Lines[0].Proposal)
+	assert.False(t, get(t, service, source.ID).CanCredit)
+}
+
+func TestCreditProposal(t *testing.T) {
+	db := testdb.New(t)
+	sold := func(t *testing.T, quantity, price string) (*invoice.Service, invoice.Invoice) {
+		t.Helper()
+		service := ready(t, db)
+		stocked := addStocked(t, db, "100")
+		return service, billedInvoice(t, service, 1, priced(selling(stocked, quantity), price))
+	}
+	served := func(t *testing.T, quantity, price string) (*invoice.Service, invoice.Invoice) {
+		t.Helper()
+		service := ready(t, db)
+		return service, billedInvoice(t, service, 1, priced(free(quantity), price))
+	}
+	credited := func(t *testing.T, service *invoice.Service, source invoice.Invoice, number int64,
+		quantity, price string, returned bool,
+	) {
+		t.Helper()
+		line := priced(noteLine(source.Lines[0], quantity), price)
+		line.Returned = returned
+		issuedNote(t, service, noteOf(source, line), number)
+	}
+
+	t.Run("as invoiced", func(t *testing.T) {
+		service, source := sold(t, "10", "10")
+
+		assertProposed(t, service, source, "10", "10.00", true)
+	})
+
+	t.Run("free goods", func(t *testing.T) {
+		service, source := sold(t, "2", "0")
+
+		assertProposed(t, service, source, "2", "0.00", true)
+	})
+
+	t.Run("a free service never credited", func(t *testing.T) {
+		service, source := served(t, "1", "0")
+
+		assertProposed(t, service, source, "1", "0.00", false)
+		assertNothingProposed(t, service, source)
+	})
+
+	t.Run("everything credited with the goods still out", func(t *testing.T) {
+		service, source := sold(t, "3", "10")
+		credited(t, service, source, 2, "3", "10", false)
+
+		assertProposed(t, service, source, "3", "0.00", true)
+	})
+
+	t.Run("goods all back with money left", func(t *testing.T) {
+		service, source := sold(t, "10", "10")
+		credited(t, service, source, 2, "10", "5", true)
+
+		assertProposed(t, service, source, "1", "50.00", false)
+		assertNothingProposed(t, service, source)
+	})
+
+	t.Run("goods all back of half a piece", func(t *testing.T) {
+		service, source := sold(t, "0.5", "100")
+		credited(t, service, source, 2, "0.5", "0", true)
+
+		assertProposed(t, service, source, "1", "50.00", false)
+	})
+
+	t.Run("whole pieces at the invoiced price", func(t *testing.T) {
+		service, source := sold(t, "10", "10")
+		credited(t, service, source, 2, "8", "10", true)
+
+		assertProposed(t, service, source, "2", "10.00", true)
+	})
+
+	t.Run("a fraction of a fractional quantity", func(t *testing.T) {
+		service, source := served(t, "2.5", "10")
+		credited(t, service, source, 2, "0.3", "10", false)
+
+		assertProposed(t, service, source, "2.2", "10.00", false)
+	})
+
+	t.Run("a discount on one piece", func(t *testing.T) {
+		service, source := served(t, "1", "100")
+		credited(t, service, source, 2, "1", "20", false)
+
+		assertProposed(t, service, source, "1", "80.00", false)
+	})
+
+	t.Run("the last of rounded pieces", func(t *testing.T) {
+		service, source := sold(t, "3", "33.335")
+		credited(t, service, source, 2, "1", "33.335", true)
+		credited(t, service, source, 3, "1", "33.335", true)
+
+		assertProposed(t, service, source, "1", "33.33", true)
+	})
+
+	t.Run("a price rounded to fill what is left", func(t *testing.T) {
+		service, source := sold(t, "3", "10")
+		credited(t, service, source, 2, "1", "5", false)
+
+		assertProposed(t, service, source, "3", "8.3349", true)
+		assertProposed(t, service, source, "3", "0.00", true)
+	})
+
+	t.Run("above the invoiced price after goods came back for free", func(t *testing.T) {
+		service, source := sold(t, "10", "10")
+		credited(t, service, source, 2, "8", "0", true)
+
+		refused(t, service, noteOf(source, priced(noteLine(source.Lines[0], "2"), "50.0001")),
+			field("body.lines[0].net_unit_price", apperr.FieldOutOfRange))
+		assertProposed(t, service, source, "2", "50.00", true)
+	})
+
+	t.Run("nothing left of a service", func(t *testing.T) {
+		service, source := served(t, "1", "10")
+		credited(t, service, source, 2, "1", "10", false)
+
+		assertNothingProposed(t, service, source)
+	})
+
+	t.Run("nothing left of goods", func(t *testing.T) {
+		service, source := sold(t, "1", "10")
+		credited(t, service, source, 2, "1", "10", true)
+
+		assertNothingProposed(t, service, source)
+	})
+}

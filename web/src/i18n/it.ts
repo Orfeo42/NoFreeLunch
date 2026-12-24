@@ -495,6 +495,8 @@ export const italian = {
     invoiceCancelled: "La fattura è stata annullata: questa bozza non si può emettere.",
     lineCreditable: "ancora stornabile: {{amount}} netti",
     beforeNote: "La data non può essere prima di quella della nota di credito.",
+    leftNet: "Restano da stornare {{amount}} netti.",
+    leftNetAndPieces: "Restano da stornare {{amount}} netti e da rendere {{quantity}}.",
     lineReturnable: "ancora da rendere: {{quantity}}",
     moreThanReturnable: "Più di quanto si può ancora rendere.",
     aboveRemaining: "Più di quanto resta da stornare o da rendere sulla fattura.",

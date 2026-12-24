@@ -470,6 +470,8 @@ export const english: typeof italian = {
     invoiceCancelled: "The invoice was cancelled: this draft cannot be issued.",
     lineCreditable: "still creditable: {{amount}} net",
     beforeNote: "The date cannot be before the date of the credit note.",
+    leftNet: "{{amount}} net is left to credit.",
+    leftNetAndPieces: "{{amount}} net is left to credit and {{quantity}} to return.",
     lineReturnable: "still returnable: {{quantity}}",
     moreThanReturnable: "More than can still be returned.",
     aboveRemaining: "More than is left to credit or return on the invoice.",
