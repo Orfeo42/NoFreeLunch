@@ -33,7 +33,8 @@ const (
 const (
 	selectInvoiceKeys = `SELECT order_id, credited_invoice_id, kind FROM invoices WHERE id = :id`
 	selectHeader      = `SELECT i.id, i.kind, i.order_id, i.credited_invoice_id, i.customer_id, i.version,
-			i.gross_cents, to_char(i.invoice_date, 'YYYY-MM-DD') AS invoice_date, ` + statusColumn + ` AS status
+			i.gross_cents, to_char(i.invoice_date, 'YYYY-MM-DD') AS invoice_date, i.imported_at IS NOT NULL AS imported,
+			` + statusColumn + ` AS status
 		FROM invoices AS i WHERE i.id = :id`
 	lockInvoice         = selectHeader + ` FOR UPDATE`
 	lockCreditedInvoice = selectHeader + ` AND i.kind = 'invoice' FOR UPDATE`
@@ -103,7 +104,8 @@ type header struct {
 type lockedHeader struct {
 	header
 
-	Status Status `db:"status"`
+	Status   Status `db:"status"`
+	Imported bool   `db:"imported"`
 }
 
 type sourceOrder struct {
@@ -326,6 +328,9 @@ func lockSources(ctx context.Context, tx *sqlx.Tx, orderID, creditedID *int64) (
 	credit, err := lockCreditSource(ctx, tx, creditedID)
 	if err != nil {
 		return sources{}, err
+	}
+	if credit.Imported {
+		credit = creditSource{}
 	}
 	return sources{order: ordered, credit: credit}, nil
 }

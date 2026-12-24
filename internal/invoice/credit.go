@@ -44,7 +44,7 @@ const (
 		GROUP BY 1`
 	selectIssuedNoteExists = `SELECT EXISTS (SELECT 1 FROM invoices
 		WHERE credited_invoice_id = :id AND issued_at IS NOT NULL AND cancelled_at IS NULL)`
-	selectCreditNotes = `SELECT i.id, i.number, i.year, to_char(i.invoice_date, 'YYYY-MM-DD') AS invoice_date,
+	selectCreditNotes = `SELECT i.id, i.number, i.year, i.number_mark, to_char(i.invoice_date, 'YYYY-MM-DD') AS invoice_date,
 			` + statusColumn + ` AS status, i.gross_cents
 		FROM invoices AS i
 		WHERE i.credited_invoice_id = :id
@@ -56,6 +56,8 @@ type CreditedInvoice struct {
 	Number int64  `json:"number"`
 	Year   int64  `json:"year"`
 	Date   string `json:"date" format:"date"`
+
+	NumberMark string `json:"number_mark"`
 }
 
 type CreditNoteSummary struct {
@@ -65,6 +67,8 @@ type CreditNoteSummary struct {
 	Date       string       `json:"date" db:"invoice_date" format:"date"`
 	Status     Status       `json:"status" db:"status" enum:"cancelled,draft,issued"`
 	GrossCents amount.Money `json:"gross_cents" db:"gross_cents"`
+
+	NumberMark string `json:"number_mark" db:"number_mark"`
 }
 
 type Creditable struct {
@@ -119,6 +123,7 @@ type creditSource struct {
 	CustomerID     int64
 	Date           string
 	RemainingCents amount.Money
+	Imported       bool
 	lines          []creditedLine
 	byID           map[int64]creditedLine
 	rates          map[int64]rateLeft
@@ -190,7 +195,9 @@ func lockCreditSource(ctx context.Context, tx *sqlx.Tx, id *int64) (creditSource
 	if locked.Status != StatusIssued {
 		return creditSource{}, nil
 	}
-	return readCreditSource(ctx, tx, locked.header)
+	source, err := readCreditSource(ctx, tx, locked.header)
+	source.Imported = locked.Imported
+	return source, err
 }
 
 func readCreditSource(ctx context.Context, tx *sqlx.Tx, credited header) (creditSource, error) {

@@ -31,7 +31,7 @@ const (
 	cancelInvoice = `UPDATE invoices SET cancelled_at = now(), cancel_reason = :cancel_reason,
 			version = version + 1, updated_at = now()
 		WHERE id = :id`
-	selectNextNumber = `SELECT coalesce(max(number), 0) + 1 FROM invoices WHERE year = :year`
+	selectNextNumber = `SELECT coalesce(max(number), 0) + 1 FROM invoices WHERE year = :year AND number_mark = ''`
 )
 
 type NextNumber struct {
@@ -186,7 +186,7 @@ func (s *Service) checkComplete(ctx context.Context, tx *sqlx.Tx, draft header,
 		return document{}, apperr.NewValidation("invoice not complete", fields)
 	}
 	return document{
-		Company:       InvoiceCompany{Profile: seller.Profile, LogoVersion: seller.LogoVersion},
+		Company:       &InvoiceCompany{Profile: seller.Profile, LogoVersion: seller.LogoVersion},
 		LogoMediaType: seller.LogoMediaType,
 		Customer: InvoiceCustomer{
 			Kind:      buyer.Kind,

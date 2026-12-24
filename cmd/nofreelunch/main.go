@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 	"time"
 	_ "time/tzdata"
@@ -29,6 +30,7 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/product"
 	"github.com/Orfeo42/NoFreeLunch/internal/server"
 	"github.com/Orfeo42/NoFreeLunch/internal/settings"
+	"github.com/Orfeo42/NoFreeLunch/internal/spreadsheet"
 	"github.com/Orfeo42/NoFreeLunch/internal/stock"
 	"github.com/Orfeo42/NoFreeLunch/internal/storage"
 	"github.com/Orfeo42/NoFreeLunch/internal/vatrate"
@@ -39,6 +41,8 @@ const (
 	serveCommand   = "serve"
 	migrateCommand = "migrate"
 	openAPICommand = "openapi"
+	importCommand  = "import"
+	confirmFlag    = "--confirm"
 	openAPIVersion = "dev"
 	exitFailure    = 1
 	exitUsage      = 2
@@ -50,12 +54,12 @@ func (e usageError) Error() string {
 	return string(e)
 }
 
-const errUsage usageError = "usage: nofreelunch [serve|migrate|openapi]"
+const errUsage usageError = "usage: nofreelunch [serve|migrate|openapi|import [--confirm] < file.xlsx]"
 
 func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	err := run(ctx, os.Args[1:], os.Stdout)
+	err := run(ctx, os.Args[1:], os.Stdin, os.Stdout)
 	stop()
 	if err == nil {
 		return
@@ -67,31 +71,55 @@ func main() {
 	os.Exit(exitFailure)
 }
 
-func run(ctx context.Context, args []string, stdout io.Writer) error {
+func run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) error {
 	command := serveCommand
 	if len(args) > 0 {
 		command = args[0]
 	}
+	confirm := slices.Equal(args, []string{importCommand, confirmFlag})
 	switch {
-	case len(args) > 1:
+	case len(args) > 1 && !confirm:
 		return apperr.Wrap(errUsage, "parse arguments", slog.Any("arguments", args))
 	case command == serveCommand:
 		return serve(ctx)
 	case command == migrateCommand:
 		return migrate(ctx)
+	case command == importCommand:
+		return importSpreadsheet(ctx, confirm, stdin, stdout)
 	case command == openAPICommand:
-		_, spec := httpapi.New(openAPIVersion, registrars(nil, nil)...)
-		document, err := spec.YAML()
-		if err != nil {
-			return apperr.Wrap(err, "encode openapi document")
-		}
-		if _, err := stdout.Write(document); err != nil {
-			return apperr.Wrap(err, "write openapi document")
-		}
-		return nil
+		return writeOpenAPI(stdout)
 	default:
 		return apperr.Wrap(errUsage, "parse arguments", slog.Any("arguments", args))
 	}
+}
+
+func writeOpenAPI(stdout io.Writer) error {
+	_, spec := httpapi.New(openAPIVersion, registrars(nil, nil)...)
+	document, err := spec.YAML()
+	if err != nil {
+		return apperr.Wrap(err, "encode openapi document")
+	}
+	if _, err := stdout.Write(document); err != nil {
+		return apperr.Wrap(err, "write openapi document")
+	}
+	return nil
+}
+
+func importSpreadsheet(ctx context.Context, confirm bool, stdin io.Reader, stdout io.Writer) error {
+	cfg, err := config.LoadPostgres()
+	if err != nil {
+		return apperr.Wrap(err, "load configuration")
+	}
+	db, err := postgres.Open(ctx, cfg)
+	if err != nil {
+		return apperr.Wrap(err, "open database")
+	}
+	if err := postgres.CheckMigrated(ctx, db); err != nil {
+		return apperr.Wrap(errors.Join(err, db.Close()), "check database")
+	}
+	stocks := stock.NewService(db, settings.NewService(db), time.Now)
+	err = spreadsheet.NewService(db, stocks).Import(ctx, stdin, confirm, stdout)
+	return errors.Join(err, apperr.Wrap(db.Close(), "close database"))
 }
 
 func registrars(db *sqlx.DB, store *storage.Store) []httpapi.Registrar {

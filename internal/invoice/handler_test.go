@@ -33,11 +33,11 @@ const (
 		"taxable_cents":300,"vat_cents":66}]},"number":null,"year":null,"issued_at":null,"cancelled_at":null,
 		"cancel_reason":"","company":null,"customer":null,"paid_cents":0,"owed_cents":0,"payment_status":null,
 		"payments":[],"kind":"invoice","credited_invoice":null,"credit_notes":[],"cancel_block":null,"can_credit":false,"credited_cents":0,
-		"credit_uses":[]}`
+		"credit_uses":[],"number_mark":"","imported":false}`
 	listedInvoices = `{"total":1,"gross_cents":0,"owed_cents":0,"items":[{"id":1,"order_id":null,"order_number":null,"order_year":null,
 		"customer_id":1,"customer_name":"Acme Example","date":"2026-03-10","due_date":"2026-04-09",
 		"status":"draft","gross_cents":366,"number":null,"year":null,"owed_cents":0,"payment_status":null,
-		"kind":"invoice"}]}`
+		"kind":"invoice","number_mark":"","imported":false}]}`
 )
 
 func send(t *testing.T, handler http.Handler, method, path, body string) *httptest.ResponseRecorder {
@@ -285,7 +285,7 @@ func TestRegister(t *testing.T) {
 			creditable.Body.String())
 		assert.Equal(t, http.StatusCreated, created.Code)
 		assert.Contains(t, created.Body.String(),
-			`"credited_invoice":{"id":1,"number":1,"year":2026,"date":"2026-03-10"}`)
+			`"credited_invoice":{"id":1,"number":1,"year":2026,"date":"2026-03-10","number_mark":""}`)
 		assert.Contains(t, refusedCancel.Body.String(), `"code":"invoice_credited"`)
 		assert.Equal(t, http.StatusConflict, payment.Code)
 		assert.Contains(t, payment.Body.String(), `"code":"not_an_invoice"`)

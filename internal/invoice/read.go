@@ -36,7 +36,8 @@ const (
 
 	invoiceColumns = `i.id, i.kind, i.order_id, ` + orderNumber + ` AS order_number, ` + orderYear + ` AS order_year,
 			i.customer_id, ` + customerName + ` AS customer_name,
-			to_char(i.invoice_date, 'YYYY-MM-DD') AS invoice_date, to_char(i.due_date, 'YYYY-MM-DD') AS due_date,
+			to_char(i.invoice_date, 'YYYY-MM-DD') AS invoice_date,
+			coalesce(to_char(i.due_date, 'YYYY-MM-DD'), '') AS due_date, i.number_mark, i.imported_at IS NOT NULL AS imported,
 			` + statusColumn + ` AS status, i.number, i.year, coalesce(b.owed_cents, 0) AS owed_cents,
 			` + paymentStatusColumn + ` AS payment_status`
 	invoiceTables = ` FROM invoices AS i
@@ -46,7 +47,8 @@ const (
 	selectInvoice = "SELECT " + invoiceColumns + `, i.notes, i.version, i.issued_at, i.cancelled_at,
 			i.cancel_reason, i.document, coalesce(b.paid_cents, 0) AS paid_cents,
 			coalesce(b.credited_cents, 0) AS credited_cents, i.credited_invoice_id, cr.number AS credited_number,
-			cr.year AS credited_year, to_char(cr.invoice_date, 'YYYY-MM-DD') AS credited_date` + invoiceTables + `
+			cr.year AS credited_year, cr.number_mark AS credited_number_mark,
+			to_char(cr.invoice_date, 'YYYY-MM-DD') AS credited_date` + invoiceTables + `
 		LEFT JOIN invoices AS cr ON cr.id = i.credited_invoice_id
 		WHERE i.id = :id`
 	selectLines = `SELECT l.id, l.order_line_id, l.product_id, coalesce(p.code, '') AS product_code,
@@ -70,7 +72,7 @@ const (
 			AND i.invoice_date BETWEEN CAST(:from_date AS date) AND CAST(:to_date AS date)
 			AND (:search = '' OR
 				contains_all_words(concat_ws(' ', ` + customerName + `, i.notes,
-					` + orderNumber + ` || '/' || ` + orderYear + `, i.number || '/' || i.year), :search))`
+					` + orderNumber + ` || '/' || ` + orderYear + `, i.number || coalesce('/' || NULLIF(i.number_mark, ''), '') || '/' || i.year), :search))`
 	countInvoices = `SELECT count(*) AS total,
 			CAST(coalesce(sum(i.gross_cents) FILTER (WHERE ` + statusColumn + ` = 'issued'), 0) AS bigint)
 				AS gross_cents,
@@ -79,8 +81,8 @@ const (
 		ORDER BY
 			CASE WHEN :sort = 'date' AND :direction = 'asc' THEN i.invoice_date END ASC,
 			CASE WHEN :sort = 'date' AND :direction = 'desc' THEN i.invoice_date END DESC,
-			CASE WHEN :sort = 'due_date' AND :direction = 'asc' THEN i.due_date END ASC,
-			CASE WHEN :sort = 'due_date' AND :direction = 'desc' THEN i.due_date END DESC,
+			CASE WHEN :sort = 'due_date' AND :direction = 'asc' THEN i.due_date END ASC NULLS LAST,
+			CASE WHEN :sort = 'due_date' AND :direction = 'desc' THEN i.due_date END DESC NULLS LAST,
 			CASE WHEN :sort = 'customer' AND :direction = 'asc' THEN ` + customerName + ` END COLLATE italian ASC,
 			CASE WHEN :sort = 'customer' AND :direction = 'desc' THEN ` + customerName + ` END COLLATE italian DESC,
 			CASE WHEN :sort = 'gross' AND :direction = 'asc' THEN i.gross_cents END ASC,
@@ -176,6 +178,9 @@ type Invoice struct {
 
 	CancelBlock *CancelBlock `json:"cancel_block" db:"-"`
 	CanCredit   bool         `json:"can_credit" db:"-"`
+
+	NumberMark string `json:"number_mark" db:"number_mark"`
+	Imported   bool   `json:"imported" db:"imported"`
 }
 
 type InvoiceCompany struct {
@@ -195,7 +200,7 @@ type InvoiceCustomer struct {
 }
 
 type document struct {
-	Company       InvoiceCompany         `json:"company"`
+	Company       *InvoiceCompany        `json:"company"`
 	LogoMediaType string                 `json:"logo_media_type"`
 	Customer      InvoiceCustomer        `json:"customer"`
 	OrderNumber   *int64                 `json:"order_number"`
@@ -215,6 +220,8 @@ type record struct {
 	CreditedNumber    *int64  `db:"credited_number"`
 	CreditedYear      *int64  `db:"credited_year"`
 	CreditedDate      *string `db:"credited_date"`
+
+	CreditedNumberMark *string `db:"credited_number_mark"`
 }
 
 type InvoiceLine struct {
@@ -243,6 +250,9 @@ type Summary struct {
 	PaymentStatus *PaymentStatus `json:"payment_status" db:"payment_status"`
 
 	Kind Kind `json:"kind" db:"kind" enum:"invoice,credit_note"`
+
+	NumberMark string `json:"number_mark" db:"number_mark"`
+	Imported   bool   `json:"imported" db:"imported"`
 }
 
 type Filter struct {
@@ -442,7 +452,7 @@ func fromDocument(found record) (Invoice, error) {
 	if issued.CancelledAt != nil {
 		*issued.CancelledAt = issued.CancelledAt.UTC()
 	}
-	issued.Company, issued.Customer = &shown.Company, &shown.Customer
+	issued.Company, issued.Customer = shown.Company, &shown.Customer
 	issued.CustomerName = shown.Customer.Name
 	issued.OrderNumber, issued.OrderYear = shown.OrderNumber, shown.OrderYear
 	issued.Lines, issued.Totals = shown.Lines, shown.Totals
@@ -469,6 +479,8 @@ func readRecord(ctx context.Context, queryer sqlx.QueryerContext, key recordKey)
 			Number: *found.CreditedNumber,
 			Year:   *found.CreditedYear,
 			Date:   *found.CreditedDate,
+
+			NumberMark: *found.CreditedNumberMark,
 		}
 	}
 	return found, nil

@@ -22,6 +22,7 @@ const (
 	beforeIssuing        = 10
 	paymentsVersion      = 12
 	beforeCreditNotes    = 13
+	beforeImports        = 14
 )
 
 func emptyDatabase(t *testing.T) *sqlx.DB {
@@ -162,6 +163,43 @@ func TestMigrate(t *testing.T) {
 		require.NoError(t, Migrate(t.Context(), db))
 		assert.True(t, exists(t, db, creditNotesQuery))
 		assert.True(t, exists(t, db, "SELECT kind = 'invoice' AND credited_invoice_id IS NULL FROM invoices"))
+	})
+
+	t.Run("down removes the imported documents and their money", func(t *testing.T) {
+		db := emptyDatabase(t)
+		require.NoError(t, Migrate(t.Context(), db))
+		_, err := db.ExecContext(t.Context(), `
+			INSERT INTO customers (kind, name) VALUES ('business', 'Acme Example');
+			INSERT INTO invoices (customer_id, invoice_date, gross_cents, number, year, number_mark, issued_at,
+					imported_at, document)
+				VALUES (1, DATE '2024-03-10', 10, 1, 2024, '', now(), transaction_timestamp(), '{}'),
+					(1, DATE '2024-03-10', 10, 1, 2024, 'bis', now(), transaction_timestamp(), '{}');
+			INSERT INTO invoices (kind, customer_id, invoice_date, gross_cents, number, year, issued_at, imported_at,
+					document)
+				VALUES ('credit_note', 1, DATE '2024-03-10', -10, 2, 2024, now(), transaction_timestamp(), '{}');
+			INSERT INTO payments (invoice_id, paid_on, amount_cents, method) VALUES (1, DATE '2024-03-10', 1, 'cash');
+			INSERT INTO credit_uses (credit_note_id, invoice_id, used_on, amount_cents)
+				VALUES (3, 2, DATE '2024-03-10', 1);
+			INSERT INTO imports (file_sha256, customers, invoices, credit_notes, cash_receipts)
+				VALUES ('sum', 1, 2, 1, 0);`)
+		require.NoError(t, err)
+		_, err = db.ExecContext(t.Context(),
+			"INSERT INTO imports (file_sha256, customers, invoices, credit_notes, cash_receipts) VALUES ('s', 0, 0, 0, 0)")
+		require.True(t, IsUniqueViolation(err, "imports_once"))
+		_, err = db.ExecContext(t.Context(), `INSERT INTO invoices (customer_id, invoice_date, gross_cents)
+			VALUES (1, DATE '2024-03-10', 1)`)
+		require.ErrorContains(t, err, "invoices_due_date_unless_imported")
+		provider, err := newProvider(db)
+		require.NoError(t, err)
+
+		_, err = provider.DownTo(t.Context(), beforeImports)
+		require.NoError(t, err)
+
+		assert.True(t, exists(t, db, "SELECT count(*) = 0 FROM invoices"))
+		assert.True(t, exists(t, db, "SELECT count(*) = 0 FROM payments"))
+		assert.True(t, exists(t, db, "SELECT to_regclass('imports') IS NULL"))
+		require.NoError(t, Migrate(t.Context(), db))
+		assert.True(t, exists(t, db, "SELECT to_regclass('imports_once') IS NOT NULL"))
 	})
 
 	t.Run("down and up again with an issued invoice", func(t *testing.T) {

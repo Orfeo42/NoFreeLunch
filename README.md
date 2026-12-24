@@ -92,6 +92,7 @@ The binary takes one optional argument:
 - none or `serve`: serves the application, and exits with an error when the database has pending migrations
 - `migrate`: waits up to 2 minutes for the database, applies the pending migrations and exits (0 on success, 1 on failure); it needs only the `POSTGRES_*` variables, not the `S3_*` ones
 - `openapi`: prints the OpenAPI document as YAML, without any environment
+- `import [--confirm]`: imports the bookkeeping spreadsheet read from standard input, see [Import](#import); it needs only the `POSTGRES_*` variables
 
 ## Recipes
 
@@ -102,6 +103,7 @@ The binary takes one optional argument:
 | `just build` | Builds `bin/nofreelunch` |
 | `just run` | Applies the pending migrations, then runs the application |
 | `just openapi` | Prints the OpenAPI document |
+| `just import <file> [--confirm]` | Reports on, or imports, the bookkeeping spreadsheet; a relative path starts from the repository root |
 | `just image` | Builds the container image `nofreelunch:dev` |
 | `just generate` | Writes `api/openapi.yaml` and the TypeScript types of the API |
 | `just web-install` | Installs the interface dependencies from the lock file |
@@ -116,6 +118,26 @@ The binary takes one optional argument:
 | `just migrate` | Applies the pending migrations |
 | `just migrate-down` | Reverts the last migration |
 | `just migrate-status` | Shows the state of the migrations |
+
+## Import
+
+A one-time import of customers, invoices, credit notes, payments and cash receipts from the bookkeeping spreadsheet: the visible sheets named by a year from 2022 to 2026, and the sheet `Totale per Cliente`. Without `--confirm` it only prints the report and writes nothing. With `--confirm` it writes everything in one transaction, and a second import is refused. The database must be migrated.
+
+```sh
+just import path/to/file.xlsx
+just import path/to/file.xlsx --confirm
+```
+
+On the cluster, check the current context with `kubectl config current-context`, then send the file over standard input:
+
+```sh
+kubectl -n nofreelunch exec -i deployment/nofreelunch-app -c app -- /usr/local/bin/nofreelunch import < file.xlsx
+kubectl -n nofreelunch exec -i deployment/nofreelunch-app -c app -- /usr/local/bin/nofreelunch import --confirm < file.xlsx
+```
+
+The command runs in the container of the application and shares its memory limit. An invented file of 56,000 rows used about 170 MiB of it, the running application included.
+
+Once imported, do not go back to a release from before the import: it cannot read documents without a due date.
 
 ## Migrations
 
