@@ -55,24 +55,29 @@ CREATE OR REPLACE TRIGGER credit_uses_are_final
     FOR EACH ROW EXECUTE FUNCTION refuse_final_record_change('reversed once', 'reversed_at');
 
 CREATE OR REPLACE VIEW invoice_balances AS
-    SELECT i.id AS invoice_id, p.paid_cents,
-        CASE WHEN i.kind = 'credit_note' THEN i.gross_cents + c.credited_cents
-            ELSE i.gross_cents - p.paid_cents - c.credited_cents END AS owed_cents,
-        c.credited_cents
+    SELECT i.id AS invoice_id, coalesce(p.paid_cents, 0) AS paid_cents,
+        CASE WHEN i.kind = 'credit_note' THEN i.gross_cents + coalesce(n.used_cents, 0)
+            ELSE i.gross_cents - coalesce(p.paid_cents, 0) - coalesce(c.used_cents, 0) END AS owed_cents,
+        CASE WHEN i.kind = 'credit_note' THEN coalesce(n.used_cents, 0) ELSE coalesce(c.used_cents, 0) END AS credited_cents
     FROM invoices AS i
-    CROSS JOIN LATERAL (
-        SELECT CAST(coalesce(sum(amount_cents), 0) AS bigint) AS paid_cents
+    LEFT JOIN (
+        SELECT invoice_id, CAST(sum(amount_cents) AS bigint) AS paid_cents
         FROM payments
-        WHERE invoice_id = i.id AND reversed_at IS NULL
-    ) AS p
-    CROSS JOIN LATERAL (
-        SELECT CAST(coalesce(
-            CASE WHEN i.kind = 'credit_note' THEN (
-                SELECT sum(amount_cents) FROM credit_uses WHERE credit_note_id = i.id AND reversed_at IS NULL
-            ) ELSE (
-                SELECT sum(amount_cents) FROM credit_uses WHERE invoice_id = i.id AND reversed_at IS NULL
-            ) END, 0) AS bigint) AS credited_cents
-    ) AS c
+        WHERE reversed_at IS NULL
+        GROUP BY invoice_id
+    ) AS p ON p.invoice_id = i.id
+    LEFT JOIN (
+        SELECT credit_note_id, CAST(sum(amount_cents) AS bigint) AS used_cents
+        FROM credit_uses
+        WHERE reversed_at IS NULL
+        GROUP BY credit_note_id
+    ) AS n ON n.credit_note_id = i.id
+    LEFT JOIN (
+        SELECT invoice_id, CAST(sum(amount_cents) AS bigint) AS used_cents
+        FROM credit_uses
+        WHERE reversed_at IS NULL AND invoice_id IS NOT NULL
+        GROUP BY invoice_id
+    ) AS c ON c.invoice_id = i.id
     WHERE i.issued_at IS NOT NULL AND i.cancelled_at IS NULL;
 
 ALTER TABLE stock_movements DROP CONSTRAINT IF EXISTS stock_movements_kind_check;
