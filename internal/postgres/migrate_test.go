@@ -148,8 +148,8 @@ func TestMigrate(t *testing.T) {
 		require.NoError(t, Migrate(t.Context(), db))
 		_, err := db.ExecContext(t.Context(), `
 			INSERT INTO customers (kind, name) VALUES ('business', 'Acme Example');
-			INSERT INTO invoices (customer_id, invoice_date, due_date, net_cents, vat_cents, gross_cents)
-				VALUES (1, DATE '2026-03-10', DATE '2026-03-10', 1, 0, 1);
+			INSERT INTO invoices (customer_id, invoice_date, due_date, gross_cents)
+				VALUES (1, DATE '2026-03-10', DATE '2026-03-10', 1);
 			INSERT INTO payments (invoice_id, paid_on, amount_cents, method) VALUES (1, DATE '2026-03-10', 1, 'cash');`)
 		require.NoError(t, err)
 		provider, err := newProvider(db)
