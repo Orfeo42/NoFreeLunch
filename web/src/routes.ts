@@ -74,6 +74,13 @@ export const routes: RouteObject[] = [
                   return { Component: module.CompanyPage };
                 },
               },
+              {
+                path: "vat-rates",
+                lazy: async (): Promise<Pick<RouteObject, "Component">> => {
+                  const module = await import("./vatRates/VatRatesPage");
+                  return { Component: module.VatRatesPage };
+                },
+              },
             ],
           },
           ...developmentRoutes,

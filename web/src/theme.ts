@@ -4,6 +4,7 @@ import {
   DEFAULT_THEME,
   Input,
   InputWrapper,
+  Modal,
   NavLink,
   createTheme,
 } from "@mantine/core";
@@ -45,6 +46,9 @@ export const theme: MantineThemeOverride = createTheme({
         },
       }),
       styles: { root: { textTransform: "none" } },
+    }),
+    Modal: Modal.extend({
+      styles: { body: { overflowWrap: "anywhere" } },
     }),
     NavLink: NavLink.extend({
       styles: { label: { fontSize: "var(--mantine-font-size-md)" } },

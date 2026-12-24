@@ -225,7 +225,7 @@ export const CustomerForm = ({ customer, query }: Props): JSX.Element => {
               onChange={(value) => {
                 form.setFieldValue("payment_terms_days", value);
               }}
-              path="payment_terms_days"
+              data-path="payment_terms_days"
             />
           </TitledCard>
           <TitledCard title={t("customersPage.notes")}>
