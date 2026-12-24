@@ -6,8 +6,8 @@ import { api, ApiError } from "../api/client";
 import { APP_NAME } from "../appName";
 import { PageHeader } from "../ui/PageHeader";
 import { QueryState } from "../ui/QueryState";
+import { EditableSettings } from "./EditableSettings";
 import { SETTINGS_KEY } from "./queryKeys";
-import { SettingsForms } from "./SettingsForms";
 import { SettingsHistory } from "./SettingsHistory";
 
 export const SettingsPage = (): JSX.Element => {
@@ -27,7 +27,9 @@ export const SettingsPage = (): JSX.Element => {
   return (
     <>
       <PageHeader title={t("settingsPage.title")} />
-      <QueryState query={settings}>{(data) => <SettingsForms settings={data.items} />}</QueryState>
+      <QueryState query={settings}>
+        {(data) => <EditableSettings settings={data.items} />}
+      </QueryState>
       <SettingsHistory />
     </>
   );

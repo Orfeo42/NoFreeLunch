@@ -90,8 +90,7 @@ export const english: typeof italian = {
       name: "Payment terms",
       description:
         "Days after the invoice date within which payment is expected. Used when the customer has no terms of their own.",
-      unit_one: "day",
-      unit_other: "days",
+      unit: { one: "day", other: "days" },
     },
   },
   apiError: {

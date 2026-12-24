@@ -1,150 +1,163 @@
 import { Alert, Card, Stack, Title } from "@mantine/core";
 import { useForm } from "@mantine/form";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { IconAlertCircle } from "@tabler/icons-react";
-import { useEffect, useEffectEvent, useId } from "react";
+import { useEffect, useEffectEvent, useId, useRef } from "react";
 import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
-import { api, ApiError } from "../api/client";
 import { errorMessage } from "../api/errorMessage";
 import { fieldErrors } from "../api/fieldErrors";
-import type { components } from "../api/schema";
 import { FormActions } from "../ui/FormActions";
-import { SETTING_CHANGES_KEY, SETTINGS_KEY } from "./queryKeys";
+import { toInput, toValue } from "./formSetting";
+import type { FieldInput, FormSetting, Update } from "./formSetting";
 import { SettingField } from "./SettingField";
-import type { FieldValue, Setting } from "./SettingField";
 
-type UpdateBody = components["schemas"]["UpdateSettingsBody"];
-
-type FormValues = {
-  values: { key: Setting["key"]; value: FieldValue }[];
+type Props<K extends string, S extends string> = {
+  section: S;
+  title: string;
+  settings: FormSetting<K, S>[];
+  onSave: (updates: Update<K>[]) => Promise<void>;
+  onUnsavedChange: (section: S, unsaved: boolean) => void;
 };
 
-type Props = {
-  section: Setting["section"];
-  settings: Setting[];
-  onUnsavedChange: (section: Setting["section"], unsaved: boolean) => void;
+type Rejection = {
+  fields: Record<string, string>;
+  unmatched: boolean;
 };
 
-const toFormValues = (settings: Setting[]): FormValues => ({
-  values: settings.map(({ key, value }) => ({ key, value })),
-});
+const toInputs = (settings: FormSetting<string, string>[]): Record<string, FieldInput> =>
+  Object.fromEntries(settings.map(({ key, value }) => [key, toInput(value)]));
 
-export const SettingsSection = ({ section, settings, onUnsavedChange }: Props): JSX.Element => {
+const rejection = (error: unknown, sent: Update<string>[]): Rejection => {
+  const errors = Object.entries(fieldErrors(error));
+  const matched = errors.flatMap(([path, text]) => {
+    const index = /^values\.(\d+)\.value$/.exec(path)?.[1];
+    const update = index === undefined ? undefined : sent[Number(index)];
+    return update === undefined ? [] : [[update.key, text] as const];
+  });
+  return {
+    fields: Object.fromEntries(matched),
+    unmatched: errors.length === 0 || matched.length < errors.length,
+  };
+};
+
+export const SettingsSection = <K extends string, S extends string>({
+  section,
+  title,
+  settings,
+  onSave,
+  onUnsavedChange,
+}: Props<K, S>): JSX.Element => {
   const { t } = useTranslation();
   const titleId = useId();
-  const queryClient = useQueryClient();
-  const form = useForm<FormValues>({
-    initialValues: toFormValues(settings),
-    validate: {
-      values: {
-        value: (value) => {
-          if (value === "") {
-            return t("fieldErrors.required");
-          }
-          return Number.isSafeInteger(Number(value)) ? null : t("fieldErrors.invalid");
-        },
-      },
-    },
+  const loaded = useRef(toInputs(settings));
+  const form = useForm<Record<string, FieldInput>>({
+    initialValues: toInputs(settings),
+    validate: (values) =>
+      Object.fromEntries(
+        Object.entries(values)
+          .filter(([, input]) => toValue(input) === null)
+          .map(([key, input]) => [
+            key,
+            String(input).trim() === "" ? t("fieldErrors.required") : t("fieldErrors.invalid"),
+          ]),
+      ),
   });
-  const changed = form.isDirty();
+  const inputOf = (setting: FormSetting<K, S>): FieldInput =>
+    form.values[setting.key] ?? toInput(setting.value);
+  const changed = settings.filter((setting) => toValue(inputOf(setting)) !== setting.value);
 
   const save = useMutation({
-    mutationFn: async (body: UpdateBody) => {
-      const { data, response } = await api.PATCH("/api/v1/settings", { body });
-      if (data === undefined) {
-        throw new ApiError(response.status, null);
+    mutationFn: onSave,
+    onSuccess: (_, sent) => {
+      for (const { key, value } of sent) {
+        const path: string = key;
+        loaded.current[path] = toInput(value);
+        const input = form.getValues()[path];
+        if (input !== undefined && toValue(input) === value) {
+          form.setFieldValue(path, toInput(value));
+        }
       }
-      return data;
     },
-    onSuccess: async (answer, body) => {
-      await queryClient.cancelQueries({ queryKey: SETTINGS_KEY });
-      form.resetDirty(body);
-      queryClient.setQueryData(SETTINGS_KEY, answer);
-      void queryClient.invalidateQueries({ queryKey: SETTING_CHANGES_KEY });
-    },
-    onError: (error) => {
-      form.setErrors(fieldErrors(error));
+    onError: (error, sent) => {
+      form.setErrors(rejection(error, sent).fields);
     },
   });
 
-  const takeLoadedValues = useEffectEvent((loaded: Setting[]) => {
-    const next = toFormValues(loaded);
-    const merged = next.values.map((item, index) =>
-      form.isDirty(`values.${String(index)}.value`)
-        ? (form.getValues().values[index] ?? item)
-        : item,
-    );
-    form.resetDirty(next);
-    form.setValues({ values: merged });
+  const takeLoadedValues = useEffectEvent((next: Record<string, FieldInput>) => {
+    for (const [key, value] of Object.entries(next)) {
+      const before = loaded.current[key];
+      if (before === value) {
+        continue;
+      }
+      const input = form.getValues()[key];
+      if (input === undefined || before === undefined || toValue(input) === toValue(before)) {
+        form.setFieldValue(key, value);
+      }
+      loaded.current[key] = value;
+    }
   });
 
   useEffect(() => {
-    takeLoadedValues(settings);
+    takeLoadedValues(toInputs(settings));
   }, [settings]);
 
+  const unsaved = changed.length > 0;
   useEffect(() => {
-    onUnsavedChange(section, changed);
+    onUnsavedChange(section, unsaved);
     return () => {
       onUnsavedChange(section, false);
     };
-  }, [section, changed, onUnsavedChange]);
-
-  const forgetSaved = (): void => {
-    if (save.isSuccess) {
-      save.reset();
-    }
-  };
-
-  const rejected = Object.keys(fieldErrors(save.error));
-  const fields = settings.map((_, index) => `values.${String(index)}.value`);
-  const general =
-    save.isError && (rejected.length === 0 || rejected.some((path) => !fields.includes(path)));
+  }, [section, unsaved, onUnsavedChange]);
 
   return (
     <Card withBorder radius="md" padding="lg">
       <form
         noValidate
         aria-labelledby={titleId}
-        onSubmit={form.onSubmit(({ values }) => {
-          save.mutate({
-            values: values.map(({ key, value }) => ({
-              key,
-              value: typeof value === "boolean" ? value : Number(value),
-            })),
-          });
+        onSubmit={form.onSubmit(() => {
+          save.mutate(
+            changed.flatMap((setting) => {
+              const value = toValue(inputOf(setting));
+              return value === null ? [] : [{ key: setting.key, value }];
+            }),
+          );
         })}
       >
         <Stack gap="lg">
           <Title order={3} id={titleId}>
-            {t(`settingSections.${section}`)}
+            {title}
           </Title>
-          {settings.map((setting, index) => {
-            const path = `values.${String(index)}.value`;
+          {settings.map((setting) => {
+            const path: string = setting.key;
             return (
               <SettingField
-                key={setting.key}
+                key={path}
                 setting={setting}
-                value={form.values.values[index]?.value ?? setting.value}
+                value={inputOf(setting)}
                 error={form.errors[path]}
                 onChange={(value) => {
-                  forgetSaved();
+                  if (save.isSuccess) {
+                    save.reset();
+                  }
                   form.setFieldValue(path, value);
                 }}
               />
             );
           })}
-          {general ? (
+          {save.isError && rejection(save.error, save.variables).unmatched ? (
             <Alert color="red" icon={<IconAlertCircle aria-hidden />}>
               {errorMessage(save.error)}
             </Alert>
           ) : null}
           <FormActions
-            changed={changed}
+            changed={unsaved}
             saving={save.isPending}
-            saved={save.isSuccess && !changed}
+            saved={save.isSuccess && !unsaved}
             onDiscard={() => {
-              form.reset();
+              loaded.current = toInputs(settings);
+              form.setValues(loaded.current);
+              form.clearErrors();
               save.reset();
             }}
           />

@@ -1,27 +1,24 @@
-import { Button, Group, NumberInput, Stack, Switch, Text } from "@mantine/core";
+import { Button, Group, Stack, Switch, Text } from "@mantine/core";
 import { useRef } from "react";
 import type { JSX, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import type { components } from "../api/schema";
-import { settingValueText } from "./settingValue";
-
-export type Setting = components["schemas"]["Setting"];
-
-export type FieldValue = number | string | boolean;
+import { parseWholeNumber } from "../ui/wholeNumber";
+import { WholeNumberInput } from "../ui/WholeNumberInput";
+import { toInput, toValue } from "./formSetting";
+import type { FieldInput, FormSetting } from "./formSetting";
+import { settingValueText, unitFor } from "./settingValue";
 
 type Props = {
-  setting: Setting;
-  value: FieldValue;
+  setting: FormSetting<string, string>;
+  value: FieldInput;
   error: ReactNode;
-  onChange: (value: FieldValue) => void;
+  onChange: (value: FieldInput) => void;
 };
 
 export const SettingField = ({ setting, value, error, onChange }: Props): JSX.Element => {
   const { t } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
-  const { key, minimum, maximum } = setting;
-  const name = t(`settings.${key}.name`);
-  const description = t(`settings.${key}.description`);
+  const { name, description, unit, minimum, maximum, defaultValue } = setting;
 
   const range = (): string => {
     if (minimum !== undefined && maximum !== undefined) {
@@ -35,26 +32,20 @@ export const SettingField = ({ setting, value, error, onChange }: Props): JSX.El
 
   const control = (): JSX.Element => {
     switch (setting.type) {
-      case "integer":
+      case "integer": {
+        const text = String(value);
         return (
-          <NumberInput
+          <WholeNumberInput
             ref={input}
             label={name}
             description={`${description} ${range()}`.trim()}
             error={error}
-            suffix={` ${t(`settings.${key}.unit`, { count: Number(value) })}`}
-            min={minimum}
-            max={maximum}
-            clampBehavior="none"
-            allowDecimal={false}
-            allowNegative={minimum === undefined || minimum < 0}
-            allowLeadingZeros={false}
-            value={typeof value === "boolean" ? "" : value}
-            onChange={(next) => {
-              onChange(typeof next === "bigint" ? String(next) : next);
-            }}
+            unit={unit === undefined ? undefined : unitFor(unit, parseWholeNumber(text))}
+            value={text}
+            onChange={onChange}
           />
         );
+      }
       case "boolean":
         return (
           <Switch
@@ -78,18 +69,16 @@ export const SettingField = ({ setting, value, error, onChange }: Props): JSX.El
       {control()}
       <Group gap="sm" justify="space-between">
         <Text size="sm" c="dimmed">
-          {t("settingsPage.defaultValue", {
-            value: settingValueText(key, setting.default_value),
-          })}
+          {t("settingsPage.defaultValue", { value: settingValueText(defaultValue, unit) })}
         </Text>
-        {value === setting.default_value ? null : (
+        {toValue(value) === defaultValue ? null : (
           <Button
             variant="subtle"
             size="compact-sm"
             aria-label={t("settingsPage.restoreDefaultOf", { name })}
             onClick={() => {
               input.current?.focus();
-              onChange(setting.default_value);
+              onChange(toInput(defaultValue));
             }}
           >
             {t("settingsPage.restoreDefault")}

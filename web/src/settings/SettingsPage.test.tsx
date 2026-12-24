@@ -149,7 +149,7 @@ describe("SettingsPage", () => {
 
     expect(screen.getByRole("heading", { level: 2, name: "Impostazioni" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 3, name: "Fatture" })).toBeInTheDocument();
-    expect(field()).toHaveValue("30 giorni");
+    expect(field()).toHaveValue("30");
     expect(field()).toHaveAccessibleDescription(
       "Giorni dopo la data della fattura entro cui è atteso il pagamento. Si usa quando il cliente non ha termini propri. Valori ammessi: da 0 a 365.",
     );
@@ -174,7 +174,7 @@ describe("SettingsPage", () => {
       expect(screen.getByRole("status")).toHaveTextContent("Salvato");
     });
     expect(server.patched).toEqual([{ values: [{ key: "payment_terms_days", value: 45 }] }]);
-    expect(field()).toHaveValue("45 giorni");
+    expect(field()).toHaveValue("45");
     expect(field()).toHaveFocus();
     expect(saveButton()).toHaveAttribute("aria-disabled", "true");
     expect(await screen.findByRole("cell", { name: "2 giorni" })).toBeInTheDocument();
@@ -204,10 +204,82 @@ describe("SettingsPage", () => {
       expect(saveButton()).toHaveAttribute("aria-disabled", "false");
     });
     expect(server.patched).toHaveLength(1);
-    expect(field()).toHaveValue("50 giorni");
+    expect(field()).toHaveValue("50");
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
     await user.click(screen.getByRole("button", { name: "Annulla modifiche" }));
-    expect(field()).toHaveValue("45 giorni");
+    expect(field()).toHaveValue("45");
+  });
+
+  const WRITTEN = [
+    { text: "-5", sent: -5 },
+    { text: "030", sent: 30 },
+    { text: " 30 ", sent: 30 },
+    { text: "30,5", sent: null },
+    { text: "30.5", sent: null },
+    { text: "1e3", sent: null },
+    { text: "1.000", sent: null },
+    { text: "99999999999999999999", sent: null },
+  ];
+
+  it.each(["typed", "pasted"].flatMap((way) => WRITTEN.map((entry) => ({ way, ...entry }))))(
+    "sends $sent or refuses for $text $way",
+    async ({ way, text, sent }) => {
+      const user = userEvent.setup();
+      server.value = 45;
+      server.patch = () => Promise.resolve(problem(SERVER_ERROR, "internal_error"));
+      await open();
+
+      await user.clear(field());
+      if (way === "typed") {
+        await user.type(field(), text);
+      } else {
+        await user.paste(text);
+      }
+      expect(field()).toHaveValue(text);
+      await user.keyboard("{Enter}");
+
+      if (sent === null) {
+        expect(screen.getByText("Valore non valido.")).toBeInTheDocument();
+        expect(field()).toBeInvalid();
+        expect(server.patched).toEqual([]);
+      } else {
+        await screen.findByRole("alert");
+        expect(server.patched).toEqual([{ values: [{ key: "payment_terms_days", value: sent }] }]);
+      }
+      expect(field()).toHaveValue(text);
+    },
+  );
+
+  it("shows the saved number in place of what was written", async () => {
+    const user = userEvent.setup();
+    await open();
+
+    await type(user, " 030 ");
+    expect(saveButton()).toHaveAttribute("aria-disabled", "true");
+    await type(user, "045");
+    await user.keyboard("{Enter}");
+
+    await waitFor(() => {
+      expect(field()).toHaveValue("45");
+    });
+  });
+
+  it("keeps the old value typed back while the new one is being saved", async () => {
+    const user = userEvent.setup();
+    const pending = deferred();
+    server.patch = () => pending.promise;
+    await open();
+
+    await type(user, "45");
+    await user.keyboard("{Enter}");
+    await type(user, "30");
+    server.value = 45;
+    pending.resolve(Response.json(list(45)));
+
+    await waitFor(() => {
+      expect(saveButton()).toHaveAttribute("aria-disabled", "false");
+    });
+    expect(field()).toHaveValue("30");
   });
 
   it("sends nothing while nothing changed", async () => {
@@ -235,7 +307,7 @@ describe("SettingsPage", () => {
     await type(user, "90");
     await user.click(screen.getByRole("button", { name: "Annulla modifiche" }));
 
-    expect(field()).toHaveValue("45 giorni");
+    expect(field()).toHaveValue("45");
   });
 
   it("shows a field error from the server next to the field", async () => {
@@ -253,7 +325,7 @@ describe("SettingsPage", () => {
 
     expect(await screen.findByText("Valore fuori dai limiti ammessi.")).toBeInTheDocument();
     expect(field()).toBeInvalid();
-    expect(field()).toHaveValue("999 giorni");
+    expect(field()).toHaveValue("999");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await type(user, "99");
     expect(screen.queryByText("Valore fuori dai limiti ammessi.")).not.toBeInTheDocument();
@@ -278,7 +350,7 @@ describe("SettingsPage", () => {
     await user.keyboard("{Enter}");
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Alcuni dati non sono validi.");
-    expect(field()).toHaveValue("45 giorni");
+    expect(field()).toHaveValue("45");
     expect(saveButton()).toHaveAttribute("aria-disabled", "false");
   });
 
@@ -312,7 +384,7 @@ describe("SettingsPage", () => {
     await open();
 
     await user.click(restoreButton() ?? document.body);
-    expect(field()).toHaveValue("30 giorni");
+    expect(field()).toHaveValue("30");
     expect(field()).toHaveFocus();
     expect(restoreButton()).not.toBeInTheDocument();
     expect(server.patched).toEqual([]);
@@ -334,7 +406,7 @@ describe("SettingsPage", () => {
 
     await user.click(screen.getByRole("button", { name: "Annulla modifiche" }));
 
-    expect(field()).toHaveValue("30 giorni");
+    expect(field()).toHaveValue("30");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(saveButton()).toHaveAttribute("aria-disabled", "true");
   });
@@ -345,15 +417,15 @@ describe("SettingsPage", () => {
 
     server.value = 10;
     await refetch();
-    expect(field()).toHaveValue("10 giorni");
+    expect(field()).toHaveValue("10");
     expect(saveButton()).toHaveAttribute("aria-disabled", "true");
 
     await type(user, "45");
     server.value = 20;
     await refetch();
-    expect(field()).toHaveValue("45 giorni");
+    expect(field()).toHaveValue("45");
     await user.click(screen.getByRole("button", { name: "Annulla modifiche" }));
-    expect(field()).toHaveValue("20 giorni");
+    expect(field()).toHaveValue("20");
   });
 
   it("asks before leaving with unsaved changes", async () => {
@@ -365,7 +437,7 @@ describe("SettingsPage", () => {
     await user.click(home);
     await user.click(await screen.findByRole("button", { name: "Resta" }));
     expect(router.state.location.pathname).toBe("/settings");
-    expect(field()).toHaveValue("45 giorni");
+    expect(field()).toHaveValue("45");
     expect(home).toHaveFocus();
 
     await user.click(home);
@@ -412,7 +484,7 @@ describe("SettingsPage", () => {
     server.changesStatus = SERVER_ERROR;
     testRoutes(routes, "/settings");
 
-    expect(await screen.findByRole("textbox")).toHaveValue("30 giorni");
+    expect(await screen.findByRole("textbox")).toHaveValue("30");
     expect(await screen.findByRole("alert")).toHaveTextContent("Errore interno del server.");
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
@@ -432,7 +504,7 @@ describe("SettingsPage", () => {
     server.changes = [{ ...change(1), old_value: true, new_value: false }];
     testRoutes(routes, "/settings");
 
-    expect(await screen.findByRole("textbox", { name: "Payment terms" })).toHaveValue("30 days");
+    expect(await screen.findByRole("textbox", { name: "Payment terms" })).toHaveValue("30");
     expect(screen.getByRole("heading", { level: 2, name: "Settings" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 3, name: "Invoices" })).toBeInTheDocument();
     expect(screen.getByText("Default: 30 days")).toBeInTheDocument();

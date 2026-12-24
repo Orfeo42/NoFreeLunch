@@ -12,6 +12,7 @@ import { ErrorState } from "../ui/ErrorState";
 import { Loading } from "../ui/Loading";
 import { PageHeader } from "../ui/PageHeader";
 import { StatusBadge } from "../ui/StatusBadge";
+import { WholeNumberInput } from "../ui/WholeNumberInput";
 import { DemoForm } from "./DemoForm";
 import { DemoQueries } from "./DemoQueries";
 import { DemoTables } from "./DemoTables";
@@ -27,6 +28,7 @@ const Section = ({ name, children }: { name: string; children: ReactNode }): JSX
 
 export const ComponentsPage = (): JSX.Element => {
   const [confirmed, setConfirmed] = useState(0);
+  const [days, setDays] = useState("30");
   useDocumentTitle("Componenti");
 
   return (
@@ -88,6 +90,9 @@ export const ComponentsPage = (): JSX.Element => {
       </Section>
       <Section name="FormActions e UnsavedGuard">
         <DemoForm />
+      </Section>
+      <Section name="WholeNumberInput">
+        <WholeNumberInput label="Numero intero" unit="giorni" value={days} onChange={setDays} />
       </Section>
       <Section name="Loading">
         <Loading />

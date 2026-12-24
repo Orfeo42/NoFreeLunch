@@ -2,15 +2,28 @@ import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { testRender } from "../ui/testRender";
+import type { FormSetting } from "./formSetting";
 import { SettingField } from "./SettingField";
-import type { Setting } from "./SettingField";
 
-const SWITCH: Setting = {
-  key: "payment_terms_days",
-  section: "invoices",
+const SWITCH: FormSetting<string, string> = {
+  key: "invented_switch",
+  section: "invented",
+  sectionTitle: "Sezione di prova",
+  name: "Interruttore di prova",
+  description: "Descrizione di prova.",
   type: "boolean",
   value: false,
-  default_value: true,
+  defaultValue: true,
+};
+
+const NUMBER: FormSetting<string, string> = {
+  ...SWITCH,
+  key: "invented_number",
+  name: "Numero di prova",
+  type: "integer",
+  unit: { one: "pezzo", other: "pezzi" },
+  value: 1,
+  defaultValue: 1,
 };
 
 describe("SettingField", () => {
@@ -18,13 +31,13 @@ describe("SettingField", () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     testRender(<SettingField setting={SWITCH} value={false} error={null} onChange={onChange} />);
-    const control = screen.getByRole("switch", { name: "Giorni di pagamento" });
+    const control = screen.getByRole("switch", { name: "Interruttore di prova" });
     expect(control).not.toBeChecked();
     expect(screen.getByText("Predefinito: Attivo")).toBeInTheDocument();
 
     await user.click(control);
     await user.click(
-      screen.getByRole("button", { name: "Ripristina predefinito: Giorni di pagamento" }),
+      screen.getByRole("button", { name: "Ripristina predefinito: Interruttore di prova" }),
     );
 
     expect(onChange.mock.calls).toEqual([[true], [true]]);
@@ -38,16 +51,29 @@ describe("SettingField", () => {
   ])("describes the limits $minimum to $maximum", ({ minimum, maximum, range }) => {
     testRender(
       <SettingField
-        setting={{ ...SWITCH, type: "integer", value: 1, default_value: 1, minimum, maximum }}
-        value={1}
+        setting={{ ...NUMBER, minimum, maximum }}
+        value="1"
         error={null}
         onChange={() => undefined}
       />,
     );
 
-    const field = screen.getByRole("textbox", { name: "Giorni di pagamento" });
-    expect(field).toHaveValue("1 giorno");
-    expect(field).toHaveAccessibleDescription(new RegExp(`propri\\.\\s*${range}$`));
+    const field = screen.getByRole("textbox", { name: "Numero di prova" });
+    expect(field).toHaveValue("1");
+    expect(screen.getByText("pezzo")).toBeInTheDocument();
+    expect(field).toHaveAccessibleDescription(`Descrizione di prova. ${range}`.trim());
     expect(screen.queryByRole("button", { name: /Ripristina/ })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { value: "2", unit: "pezzi" },
+    { value: "-1", unit: "pezzo" },
+    { value: "due", unit: "pezzi" },
+  ])("follows what is typed with the unit: $value", ({ value, unit }) => {
+    testRender(
+      <SettingField setting={NUMBER} value={value} error={null} onChange={() => undefined} />,
+    );
+
+    expect(screen.getByText(unit)).toBeInTheDocument();
   });
 });

@@ -5,11 +5,21 @@ type FieldCode = components["schemas"]["FieldError"]["code"];
 type SettingKey = components["schemas"]["SettingKey"];
 type SettingSection = components["schemas"]["Setting"]["section"];
 
-type SettingText = {
+type SettingKinds = {
+  payment_terms_days: "integer";
+};
+
+type PlainText = {
   name: string;
   description: string;
-  unit_one: string;
-  unit_other: string;
+};
+
+type NumberText = PlainText & {
+  unit: { one: string; other: string };
+};
+
+type SettingTexts = {
+  [K in SettingKey]: SettingKinds[K] extends "integer" ? NumberText : PlainText;
 };
 
 export const italian = {
@@ -102,10 +112,9 @@ export const italian = {
       name: "Giorni di pagamento",
       description:
         "Giorni dopo la data della fattura entro cui è atteso il pagamento. Si usa quando il cliente non ha termini propri.",
-      unit_one: "giorno",
-      unit_other: "giorni",
+      unit: { one: "giorno", other: "giorni" },
     },
-  } satisfies Record<SettingKey, SettingText>,
+  } satisfies SettingTexts,
   apiError: {
     unreachable: "Il server non è raggiungibile.",
     generic: "Si è verificato un errore imprevisto.",
