@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
+	"github.com/Orfeo42/NoFreeLunch/internal/testdb/testserver"
 )
 
 const (
@@ -19,24 +20,9 @@ const (
 	checkTimeout         = 3 * time.Second
 )
 
-func emptyDatabase(t *testing.T, name string) *sqlx.DB {
+func emptyDatabase(t *testing.T) *sqlx.DB {
 	t.Helper()
-	if testing.Short() {
-		t.Skip("integration test needs postgres")
-	}
-	admin, err := Open(t.Context(), testConfig)
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, admin.Close()) })
-	_, err = admin.ExecContext(t.Context(), "CREATE DATABASE "+name)
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		_, err := admin.ExecContext(context.Background(), "DROP DATABASE "+name+" WITH (FORCE)")
-		require.NoError(t, err)
-	})
-
-	cfg := testConfig
-	cfg.Database = name
-	db, err := Open(t.Context(), cfg)
+	db, err := Open(t.Context(), testserver.NewDatabase(t))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	return db
@@ -52,34 +38,39 @@ func exists(t *testing.T, db *sqlx.DB, query string) bool {
 const (
 	collationQuery    = "SELECT EXISTS (SELECT 1 FROM pg_collation WHERE collname = 'italian')"
 	versionTableQuery = "SELECT to_regclass('goose_db_version') IS NOT NULL"
+	settingsQuery     = "SELECT to_regclass('settings') IS NOT NULL AND to_regclass('setting_changes') IS NOT NULL " +
+		"AND to_regclass('setting_changes_newest') IS NOT NULL"
 )
 
 func TestMigrate(t *testing.T) {
 	t.Run("up, down to zero and up again", func(t *testing.T) {
-		db := emptyDatabase(t, "migrate_round_trip")
+		db := emptyDatabase(t)
 
 		require.NoError(t, Migrate(t.Context(), db))
 		assert.True(t, exists(t, db, collationQuery))
+		assert.True(t, exists(t, db, settingsQuery))
 
 		provider, err := newProvider(db)
 		require.NoError(t, err)
 		_, err = provider.DownTo(t.Context(), 0)
 		require.NoError(t, err)
 		assert.False(t, exists(t, db, collationQuery))
+		assert.False(t, exists(t, db, settingsQuery))
 
 		require.NoError(t, Migrate(t.Context(), db))
 		assert.True(t, exists(t, db, collationQuery))
+		assert.True(t, exists(t, db, settingsQuery))
 	})
 
 	t.Run("up twice", func(t *testing.T) {
-		db := emptyDatabase(t, "migrate_twice")
+		db := emptyDatabase(t)
 
 		require.NoError(t, Migrate(t.Context(), db))
 		require.NoError(t, Migrate(t.Context(), db))
 	})
 
 	t.Run("concurrent calls both succeed", func(t *testing.T) {
-		db := emptyDatabase(t, "migrate_concurrent")
+		db := emptyDatabase(t)
 		var wg sync.WaitGroup
 		results := make(chan error, concurrentMigrations)
 
@@ -96,7 +87,7 @@ func TestMigrate(t *testing.T) {
 	})
 
 	t.Run("italian collation sorts accented names", func(t *testing.T) {
-		db := emptyDatabase(t, "migrate_collation")
+		db := emptyDatabase(t)
 		require.NoError(t, Migrate(t.Context(), db))
 
 		var names []string
@@ -109,7 +100,7 @@ func TestMigrate(t *testing.T) {
 
 func TestCheckMigrated(t *testing.T) {
 	t.Run("refuses an empty database without writing to it", func(t *testing.T) {
-		db := emptyDatabase(t, "check_empty")
+		db := emptyDatabase(t)
 
 		require.ErrorIs(t, CheckMigrated(t.Context(), db), apperr.ErrConflict)
 
@@ -117,7 +108,7 @@ func TestCheckMigrated(t *testing.T) {
 	})
 
 	t.Run("refuses a database with a pending migration", func(t *testing.T) {
-		db := emptyDatabase(t, "check_pending")
+		db := emptyDatabase(t)
 		require.NoError(t, Migrate(t.Context(), db))
 		provider, err := newProvider(db)
 		require.NoError(t, err)
@@ -128,14 +119,14 @@ func TestCheckMigrated(t *testing.T) {
 	})
 
 	t.Run("accepts a migrated database", func(t *testing.T) {
-		db := emptyDatabase(t, "check_current")
+		db := emptyDatabase(t)
 		require.NoError(t, Migrate(t.Context(), db))
 
 		require.NoError(t, CheckMigrated(t.Context(), db))
 	})
 
 	t.Run("accepts a database ahead of the binary", func(t *testing.T) {
-		db := emptyDatabase(t, "check_ahead")
+		db := emptyDatabase(t)
 		require.NoError(t, Migrate(t.Context(), db))
 		_, err := db.ExecContext(t.Context(),
 			"INSERT INTO goose_db_version (version_id, is_applied) VALUES (99999, true)")
@@ -146,7 +137,7 @@ func TestCheckMigrated(t *testing.T) {
 	})
 
 	t.Run("does not wait for the migration lock", func(t *testing.T) {
-		db := emptyDatabase(t, "check_locked")
+		db := emptyDatabase(t)
 		require.NoError(t, Migrate(t.Context(), db))
 		locker, err := lock.NewPostgresSessionLocker()
 		require.NoError(t, err)
