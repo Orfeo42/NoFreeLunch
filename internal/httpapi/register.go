@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -19,28 +18,38 @@ func Register[I, O any](api huma.API, op huma.Operation, handler func(context.Co
 			return output, nil
 		}
 
-		kind, _ := errors.AsType[apperr.KindError](err)
-		status := cmp.Or(map[apperr.KindError]int{
-			apperr.ErrNotFound:     http.StatusNotFound,
-			apperr.ErrValidation:   http.StatusUnprocessableEntity,
-			apperr.ErrConflict:     http.StatusConflict,
-			apperr.ErrUnauthorized: http.StatusUnauthorized,
-			apperr.ErrForbidden:    http.StatusForbidden,
-		}[kind], http.StatusInternalServerError)
-		detail := cmp.Or(apperr.PublicMessage(err), defaultDetail(status))
+		code, _ := errors.AsType[apperr.CodeError](err)
+		status, listed := map[apperr.CodeError]int{
+			apperr.ErrBadRequest:           http.StatusBadRequest,
+			apperr.ErrUnauthorized:         http.StatusUnauthorized,
+			apperr.ErrForbidden:            http.StatusForbidden,
+			apperr.ErrNotFound:             http.StatusNotFound,
+			apperr.ErrNotAcceptable:        http.StatusNotAcceptable,
+			apperr.ErrRequestTimeout:       http.StatusRequestTimeout,
+			apperr.ErrConflict:             http.StatusConflict,
+			apperr.ErrPayloadTooLarge:      http.StatusRequestEntityTooLarge,
+			apperr.ErrUnsupportedMediaType: http.StatusUnsupportedMediaType,
+			apperr.ErrValidation:           http.StatusUnprocessableEntity,
+			apperr.ErrInternal:             http.StatusInternalServerError,
+		}[code]
+		if !listed {
+			code, status = apperr.ErrInternal, http.StatusInternalServerError
+		}
 
-		var response huma.StatusError = &handledError{&huma.ErrorModel{
-			Title:  http.StatusText(status),
-			Status: status,
-			Detail: detail,
-		}}
+		var response huma.StatusError = &problem{
+			Title:   http.StatusText(status),
+			Status:  status,
+			Code:    code,
+			handled: true,
+		}
 		var causes []slog.Attr
 		if statusErr, ok := errors.AsType[huma.StatusError](err); ok {
 			response = statusErr
-			if model, ok := errors.AsType[*huma.ErrorModel](statusErr); ok {
+			if model, ok := errors.AsType[*problem](statusErr); ok {
 				redacted := *model
+				redacted.handled = true
 				causes = redactServerError(&redacted)
-				response = &handledError{&redacted}
+				response = &redacted
 			}
 		}
 

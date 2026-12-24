@@ -55,7 +55,7 @@ func New(version string, registrars ...Registrar) (http.Handler, *huma.OpenAPI) 
 	cfg.DocsPath = ""
 	cfg.SchemasPath = ""
 	cfg.CreateHooks = nil
-	cfg.Transformers = append(cfg.Transformers, translateRejection)
+	cfg.Transformers = append(cfg.Transformers, logRejection)
 	api := humago.New(mux, cfg)
 	group := huma.NewGroup(api, basePath)
 
@@ -73,7 +73,11 @@ func New(version string, registrars ...Registrar) (http.Handler, *huma.OpenAPI) 
 		writeProblem(r.Context(), w, http.StatusNotFound)
 	})
 
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return Recover(mux), api.OpenAPI()
+}
+
+func Recover(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		tracked := &trackedWriter{ResponseWriter: w}
 		defer func() {
@@ -92,7 +96,6 @@ func New(version string, registrars ...Registrar) (http.Handler, *huma.OpenAPI) 
 			}
 			writeProblem(ctx, w, http.StatusInternalServerError)
 		}()
-		mux.ServeHTTP(tracked, r)
+		next.ServeHTTP(tracked, r)
 	})
-	return handler, api.OpenAPI()
 }

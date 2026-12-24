@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,62 +9,113 @@ import (
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
 )
 
-const internalDetail = "Errore interno, riprova più tardi"
-
-type handledError struct {
-	*huma.ErrorModel
+func init() {
+	huma.NewError = newProblem
 }
 
-func defaultDetail(status int) string {
-	detail, known := map[int]string{
-		http.StatusBadRequest:            "Richiesta non leggibile",
-		http.StatusUnauthorized:          "Accesso richiesto",
-		http.StatusForbidden:             "Operazione non consentita",
-		http.StatusNotFound:              "Elemento non trovato",
-		http.StatusNotAcceptable:         "Formato di risposta non disponibile",
-		http.StatusRequestTimeout:        "Tempo scaduto durante l'invio della richiesta",
-		http.StatusConflict:              "Operazione in conflitto con i dati esistenti",
-		http.StatusRequestEntityTooLarge: "Richiesta troppo grande",
-		http.StatusUnsupportedMediaType:  "Formato della richiesta non supportato",
-		http.StatusUnprocessableEntity:   "Dati non validi",
+type problem struct {
+	Title  string              `json:"title"`
+	Status int                 `json:"status"`
+	Code   apperr.CodeError    `json:"code"`
+	Errors []*huma.ErrorDetail `json:"errors,omitempty"`
+
+	message string
+	handled bool
+}
+
+func (p *problem) Error() string {
+	return cmp.Or(p.message, string(p.Code))
+}
+
+func (p *problem) GetStatus() int {
+	return p.Status
+}
+
+func (p *problem) ContentType(contentType string) string {
+	if contentType == "application/json" {
+		return "application/problem+json"
+	}
+	return contentType
+}
+
+func (p *problem) TransformSchema(_ huma.Registry, schema *huma.Schema) *huma.Schema {
+	codes := apperr.Codes()
+	code := schema.Properties["code"]
+	code.Enum = make([]any, 0, len(codes))
+	for _, value := range codes {
+		code.Enum = append(code.Enum, string(value))
+	}
+	return schema
+}
+
+func newProblem(status int, message string, errs ...error) huma.StatusError {
+	var details []*huma.ErrorDetail
+	for _, err := range errs {
+		if err == nil {
+			continue
+		}
+		detail, ok := errors.AsType[*huma.ErrorDetail](err)
+		if !ok {
+			detail = &huma.ErrorDetail{Message: err.Error()}
+		}
+		details = append(details, detail)
+	}
+	return &problem{
+		Title:   http.StatusText(status),
+		Status:  status,
+		Code:    defaultCode(status),
+		Errors:  details,
+		message: message,
+	}
+}
+
+func defaultCode(status int) apperr.CodeError {
+	code, known := map[int]apperr.CodeError{
+		http.StatusUnauthorized:          apperr.ErrUnauthorized,
+		http.StatusForbidden:             apperr.ErrForbidden,
+		http.StatusNotFound:              apperr.ErrNotFound,
+		http.StatusNotAcceptable:         apperr.ErrNotAcceptable,
+		http.StatusRequestTimeout:        apperr.ErrRequestTimeout,
+		http.StatusConflict:              apperr.ErrConflict,
+		http.StatusRequestEntityTooLarge: apperr.ErrPayloadTooLarge,
+		http.StatusUnsupportedMediaType:  apperr.ErrUnsupportedMediaType,
+		http.StatusUnprocessableEntity:   apperr.ErrValidation,
 	}[status]
 	switch {
 	case known:
-		return detail
+		return code
 	case status < http.StatusInternalServerError:
-		return "Richiesta non valida"
+		return apperr.ErrBadRequest
 	default:
-		return internalDetail
+		return apperr.ErrInternal
 	}
 }
 
-func translateRejection(ctx huma.Context, _ string, body any) (any, error) {
-	model, rejected := body.(*huma.ErrorModel)
-	if !rejected {
+func logRejection(ctx huma.Context, _ string, body any) (any, error) {
+	model, rejected := body.(*problem)
+	if !rejected || model.handled {
 		return body, nil
 	}
 	causes := redactServerError(model)
-	model.Detail = defaultDetail(model.Status)
 	slog.LogAttrs(ctx.Context(), failureLevel(ctx.Context(), model.Status), "request rejected", append(causes,
 		slog.String("operation_id", ctx.Operation().OperationID),
 		slog.Int("status", model.Status))...)
 	return model, nil
 }
 
-func redactServerError(model *huma.ErrorModel) []slog.Attr {
+func redactServerError(model *problem) []slog.Attr {
 	if model.Status < http.StatusInternalServerError {
 		return nil
 	}
 	var causes []string
 	for _, detail := range model.Errors {
-		if detail != nil {
-			causes = append(causes, detail.Message)
-		}
+		causes = append(causes, detail.Message)
 	}
 	model.Errors = nil
-	model.Detail = defaultDetail(model.Status)
 	return []slog.Attr{slog.Any("causes", causes)}
 }
 
@@ -77,10 +129,10 @@ func failureLevel(ctx context.Context, status int) slog.Level {
 func writeProblem(ctx context.Context, w http.ResponseWriter, status int) {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(&huma.ErrorModel{
+	if err := json.NewEncoder(w).Encode(&problem{
 		Title:  http.StatusText(status),
 		Status: status,
-		Detail: defaultDetail(status),
+		Code:   defaultCode(status),
 	}); err != nil {
 		slog.LogAttrs(ctx, slog.LevelInfo, "problem response not written", slog.Any("error", err))
 	}

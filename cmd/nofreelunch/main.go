@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -15,6 +16,7 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
 	"github.com/Orfeo42/NoFreeLunch/internal/postgres"
 	"github.com/Orfeo42/NoFreeLunch/internal/server"
+	"github.com/Orfeo42/NoFreeLunch/internal/webui"
 )
 
 const (
@@ -81,6 +83,17 @@ func serve(ctx context.Context) error {
 	if err != nil {
 		return apperr.Wrap(err, "load configuration")
 	}
+	handler, _ := httpapi.New(cfg.Version)
+	if cfg.WebDir != "" {
+		ui, err := webui.NewHandler(cfg.WebDir)
+		if err != nil {
+			return apperr.Wrap(err, "open web interface")
+		}
+		mux := http.NewServeMux()
+		mux.Handle("/api/", handler)
+		mux.Handle("/", ui)
+		handler = httpapi.Recover(mux)
+	}
 	db, err := postgres.Open(ctx, cfg.Postgres)
 	if err != nil {
 		return apperr.Wrap(err, "open database")
@@ -88,9 +101,8 @@ func serve(ctx context.Context) error {
 	if err := postgres.CheckMigrated(ctx, db); err != nil {
 		return apperr.Wrap(errors.Join(err, db.Close()), "check database")
 	}
-	api, _ := httpapi.New(cfg.Version)
 	err = server.Run(ctx,
-		server.New(cfg.HTTPPort, api),
+		server.New(cfg.HTTPPort, handler),
 		server.New(cfg.HealthPort, health.NewHandler(db.DB)))
 	return errors.Join(err, apperr.Wrap(db.Close(), "close database"))
 }

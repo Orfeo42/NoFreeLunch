@@ -1,0 +1,76 @@
+components:
+  schemas:
+    ErrorDetail:
+      additionalProperties: false
+      properties:
+        location:
+          description: Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id'
+          type: string
+        message:
+          description: Error message text
+          type: string
+        value:
+          description: The value at the given location
+      type: object
+    Problem:
+      additionalProperties: false
+      properties:
+        code:
+          enum:
+            - bad_request
+            - conflict
+            - forbidden
+            - internal_error
+            - not_acceptable
+            - not_found
+            - payload_too_large
+            - request_timeout
+            - unauthorized
+            - unsupported_media_type
+            - validation_failed
+          type: string
+        errors:
+          items:
+            $ref: "#/components/schemas/ErrorDetail"
+          type:
+            - array
+            - "null"
+        status:
+          format: int64
+          type: integer
+        title:
+          type: string
+      required:
+        - title
+        - status
+        - code
+      type: object
+    VersionBody:
+      additionalProperties: false
+      properties:
+        version:
+          type: string
+      required:
+        - version
+      type: object
+info:
+  title: NoFreeLunch
+  version: dev
+openapi: 3.1.0
+paths:
+  /api/v1/version:
+    get:
+      operationId: get-version
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VersionBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
