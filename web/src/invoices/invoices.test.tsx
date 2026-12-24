@@ -170,6 +170,7 @@ const issued = (change: Partial<Invoice> = {}): Invoice =>
 
 const server = {
   order: order(),
+  sums: { gross_cents: 0, owed_cents: 0 },
   orders: [] as OrderSummary[],
   invoice: invoice(),
   summaries: [] as InvoiceSummary[],
@@ -245,7 +246,11 @@ const respond = async (request: Request): Promise<Response> => {
   }
   if (path === "invoices" && request.method === "GET") {
     server.queries.push(url.search);
-    return Response.json({ items: server.summaries, total: server.summaries.length });
+    return Response.json({
+      items: server.summaries,
+      total: server.summaries.length,
+      ...server.sums,
+    });
   }
   if (path.startsWith("invoices")) {
     if (request.method === "GET") {
@@ -337,6 +342,7 @@ beforeEach(() => {
   server.orders = [];
   server.invoice = invoice();
   server.summaries = [summary()];
+  server.sums = { gross_cents: 0, owed_cents: 0 };
   server.customer = CUSTOMER;
   server.terms = 30;
   server.proposalFails = false;
@@ -407,6 +413,22 @@ describe("invoice list", () => {
     );
     expect(server.queries[0]).toBe("?sort=date&direction=desc&page=1&page_size=20");
     expect(screen.getByRole("combobox", { name: "Stato" })).toHaveValue("all");
+  });
+
+  it("sums what the filters find above the table", async () => {
+    server.sums = { gross_cents: 123456, owed_cents: 2300 };
+    testRoutes(routes, "/invoices");
+
+    expect(await screen.findByText("Totale fatture emesse: 1.234,56 €")).toBeInTheDocument();
+    expect(screen.getByText("Da incassare: 23,00 €")).toBeInTheDocument();
+  });
+
+  it("leaves out what is to collect when nothing is owed", async () => {
+    server.sums = { gross_cents: 976, owed_cents: 0 };
+    testRoutes(routes, "/invoices");
+
+    expect(await screen.findByText("Totale fatture emesse: 9,76 €")).toBeInTheDocument();
+    expect(screen.queryByText(/Da incassare:/)).not.toBeInTheDocument();
   });
 
   it("reads the filters and the due date order from the address", async () => {

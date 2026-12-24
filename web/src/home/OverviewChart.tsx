@@ -1,15 +1,16 @@
 import { LineChart } from "@mantine/charts";
-import { Switch, Table, Text, useComputedColorScheme } from "@mantine/core";
+import "@mantine/charts/styles.css";
+import { Switch, Table, useComputedColorScheme } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
 import { Amount } from "../ui/Amount";
 import { formatAmount, formatCompactAmount, formatMonth } from "../ui/format";
 import { TitledCard } from "../ui/TitledCard";
+import { CHART_HEIGHT } from "./overview";
 import type { Overview } from "./overview";
 import classes from "./OverviewChart.module.css";
 
-const CHART_HEIGHT = 300;
 const AXIS_WIDTH = 72;
 const EDGE_PADDING = 12;
 const RECEIPTS_DASH = "6 4";
@@ -55,11 +56,16 @@ export const OverviewChart = ({ months }: Props): JSX.Element => {
       />
       <Switch size="md" label={t("home.showTable")} checked={table} onChange={toggle} />
       {table ? (
-        <Table.ScrollContainer minWidth={0}>
-          <Table tabularNums horizontalSpacing={4} aria-label={t("home.chart")}>
+        <Table.ScrollContainer minWidth={0} className={classes.numbers}>
+          <Table
+            tabularNums
+            horizontalSpacing={4}
+            aria-label={t("home.chart")}
+            className={classes.table}
+          >
             <Table.Thead>
               <Table.Tr>
-                <Table.Th>{t("home.monthColumn")}</Table.Th>
+                <Table.Th className={classes.month}>{t("home.monthColumn")}</Table.Th>
                 {series.map((item) => (
                   <Table.Th key={item.name} ta="right">
                     {item.label}
@@ -71,12 +77,7 @@ export const OverviewChart = ({ months }: Props): JSX.Element => {
               {months.map((month) => (
                 <Table.Tr key={month.month}>
                   <Table.Th scope="row" fw={400} className={classes.month}>
-                    <Text inherit visibleFrom="sm">
-                      {formatMonth(month.month, "long")}
-                    </Text>
-                    <Text inherit hiddenFrom="sm">
-                      {formatMonth(month.month, "short")}
-                    </Text>
+                    {formatMonth(month.month, "long")}
                   </Table.Th>
                   <Table.Td>
                     <Amount cents={month.invoiced_cents} />

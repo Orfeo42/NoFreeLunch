@@ -682,3 +682,29 @@ func TestUpdateWithMovements(t *testing.T) {
 		assertFields(t, <-done, field("body.track_stock", apperr.FieldInUse))
 	})
 }
+
+func TestExists(t *testing.T) {
+	db := testdb.New(t)
+
+	t.Run("after the first product", func(t *testing.T) {
+		service := reset(t, db)
+		before, err := service.Exists(t.Context())
+		require.NoError(t, err)
+		create(t, service, draft())
+
+		after, err := service.Exists(t.Context())
+
+		require.NoError(t, err)
+		assert.False(t, before)
+		assert.True(t, after)
+	})
+
+	t.Run("fails without a database", func(t *testing.T) {
+		closed := testdb.New(t)
+		require.NoError(t, closed.Close())
+
+		_, err := product.NewService(closed).Exists(t.Context())
+
+		require.Error(t, err)
+	})
+}

@@ -612,3 +612,29 @@ func TestLockUsable(t *testing.T) {
 		assert.False(t, unknown)
 	})
 }
+
+func TestExists(t *testing.T) {
+	db := testdb.New(t)
+
+	t.Run("after the first customer", func(t *testing.T) {
+		service := reset(t, db)
+		before, err := service.Exists(t.Context())
+		require.NoError(t, err)
+		create(t, service, named("Example"))
+
+		after, err := service.Exists(t.Context())
+
+		require.NoError(t, err)
+		assert.False(t, before)
+		assert.True(t, after)
+	})
+
+	t.Run("fails without a database", func(t *testing.T) {
+		closed := testdb.New(t)
+		require.NoError(t, closed.Close())
+
+		_, err := customer.NewService(closed).Exists(t.Context())
+
+		require.Error(t, err)
+	})
+}

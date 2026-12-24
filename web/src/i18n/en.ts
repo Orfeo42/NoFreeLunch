@@ -65,9 +65,10 @@ export const english: typeof italian = {
     customerLink: "New customer",
     productStep: "Add a product or service",
     productLink: "New product",
-    documentStep: "Create the first order or invoice",
+    documentStep: "Issue the first invoice or record a cash receipt",
     orderLink: "New order",
-    invoiceLink: "New invoice",
+    invoiceLink: "Invoice list",
+    receiptsLink: "Cash receipts",
   },
   notFound: {
     title: "Page not found",
@@ -316,6 +317,8 @@ export const english: typeof italian = {
     allOfCustomer_other: "See all orders ({{count}})",
   },
   invoicesPage: {
+    billed: "Total of issued invoices: {{amount}}",
+    toCollect: "To collect: {{amount}}",
     title: "Invoices",
     tabsLabel: "Kind of revenue",
     newInvoice: "New invoice",

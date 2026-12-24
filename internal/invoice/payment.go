@@ -37,10 +37,6 @@ const (
 		FROM invoices AS i
 		JOIN invoice_balances AS b ON b.invoice_id = i.id
 		WHERE i.customer_id = :customer_id`
-	selectOverdueCents = `SELECT CAST(coalesce(sum(b.owed_cents), 0) AS bigint)
-		FROM invoices AS i
-		JOIN invoice_balances AS b ON b.invoice_id = i.id
-		WHERE ` + paymentStatusColumn + ` = 'overdue'`
 )
 
 type PaymentStatus string
@@ -173,22 +169,6 @@ func (s *Service) CustomerBalance(ctx context.Context, customerID int64) (Custom
 		return CustomerBalance{}, apperr.Wrap(err, "read customer balance")
 	}
 	return found, nil
-}
-
-func (s *Service) OverdueCents(ctx context.Context) (amount.Money, error) {
-	today, err := s.today()
-	if err != nil {
-		return 0, err
-	}
-	query, args, err := s.db.BindNamed(selectOverdueCents, balanceQuery{Today: today})
-	if err != nil {
-		return 0, apperr.Wrap(err, "bind overdue amount")
-	}
-	var owed amount.Money
-	if err := s.db.GetContext(ctx, &owed, query, args...); err != nil {
-		return 0, apperr.Wrap(err, "sum overdue amount")
-	}
-	return owed, nil
 }
 
 func (s *Service) today() (string, error) {

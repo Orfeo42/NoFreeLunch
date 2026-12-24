@@ -23,6 +23,7 @@ const (
 )
 
 const (
+	selectAny     = "SELECT EXISTS (SELECT 1 FROM products)"
 	selectProduct = `SELECT p.id, p.code, p.name, p.description, p.unit, p.net_unit_price, p.kind, p.track_stock,
 			p.archived_at IS NOT NULL AS archived, p.version, p.minimum_quantity,
 			r.id AS "vat_rate.id", r.percentage AS "vat_rate.percentage", r.description AS "vat_rate.description",
@@ -182,6 +183,14 @@ func (s *Service) List(ctx context.Context, filter Filter) (Page, error) {
 		return Page{}, apperr.Wrap(err, "read products")
 	}
 	return page, nil
+}
+
+func (s *Service) Exists(ctx context.Context) (bool, error) {
+	var found bool
+	if err := s.db.GetContext(ctx, &found, selectAny); err != nil {
+		return false, apperr.Wrap(err, "look up products")
+	}
+	return found, nil
 }
 
 func (s *Service) Get(ctx context.Context, id int64) (Product, error) {

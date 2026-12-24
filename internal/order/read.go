@@ -13,6 +13,7 @@ import (
 )
 
 const (
+	selectAny    = "SELECT EXISTS (SELECT 1 FROM orders)"
 	orderColumns = `o.id, o.number, o.year, o.customer_id, c.name AS customer_name,
 			to_char(o.order_date, 'YYYY-MM-DD') AS order_date,
 			to_char(o.expected_delivery_date, 'YYYY-MM-DD') AS expected_delivery_date,
@@ -182,6 +183,14 @@ func (s *Service) List(ctx context.Context, filter Filter) (Page, error) {
 		return Page{}, apperr.Wrap(err, "read orders")
 	}
 	return page, nil
+}
+
+func (s *Service) Exists(ctx context.Context) (bool, error) {
+	var found bool
+	if err := s.db.GetContext(ctx, &found, selectAny); err != nil {
+		return false, apperr.Wrap(err, "look up orders")
+	}
+	return found, nil
 }
 
 func (s *Service) Get(ctx context.Context, id int64) (Order, error) {

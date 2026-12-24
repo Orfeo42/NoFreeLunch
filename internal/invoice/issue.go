@@ -176,17 +176,7 @@ func (s *Service) checkComplete(ctx context.Context, tx *sqlx.Tx, draft header) 
 }
 
 func checkParties(seller company.Company, buyer customer.Customer) []apperr.FieldError {
-	country := seller.Address.Country
-	if seller.Version == 0 {
-		country = ""
-	}
 	required := []requiredValue{
-		{location: "company.name", value: seller.Name},
-		{location: "company.vat_number", value: seller.VATNumber},
-		{location: "company.address.street", value: seller.Address.Street},
-		{location: "company.address.postal_code", value: seller.Address.PostalCode},
-		{location: "company.address.city", value: seller.Address.City},
-		{location: "company.address.country", value: country},
 		{location: "customer.address.street", value: buyer.Address.Street},
 		{location: "customer.address.city", value: buyer.Address.City},
 		{location: "customer.address.country", value: buyer.Address.Country},
@@ -200,7 +190,7 @@ func checkParties(seller company.Company, buyer customer.Customer) []apperr.Fiel
 			requiredValue{location: "customer.address.postal_code", value: buyer.Address.PostalCode},
 			requiredValue{location: location, value: buyer.VATNumber + buyer.TaxCode})
 	}
-	var fields []apperr.FieldError
+	fields := seller.MissingForInvoice()
 	for _, needed := range required {
 		if needed.value == "" {
 			fields = append(fields, apperr.FieldError{Location: needed.location, Code: apperr.FieldRequired})

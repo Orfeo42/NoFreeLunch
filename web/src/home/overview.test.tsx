@@ -29,16 +29,26 @@ const MONTHS = [
 ];
 
 const NOTHING = { items: [], total: 0 };
+const NO_INVOICES = { ...NOTHING, gross_cents: 0, owed_cents: 0 };
 
 const overview = (change: Partial<Overview> = {}): Overview => ({
   today: "2026-02-10",
   month: {
+    from: "2026-02-01",
+    to: "2026-02-28",
     invoiced_cents: 123456789,
     collected_cents: 2000,
     owed_cents: 3000,
     receipts_cents: 4000,
   },
-  year: { invoiced_cents: 5000, collected_cents: 6000, owed_cents: 7000, receipts_cents: 8000 },
+  year: {
+    from: "2026-01-01",
+    to: "2026-12-31",
+    invoiced_cents: 5000,
+    collected_cents: 6000,
+    owed_cents: 7000,
+    receipts_cents: 8000,
+  },
   months: MONTHS.map((month) => ({
     month,
     invoiced_cents: month === "2026-03" ? 111100 : 0,
@@ -65,6 +75,8 @@ const overview = (change: Partial<Overview> = {}): Overview => ({
       },
     ],
     total: OVERDUE_TOTAL,
+    gross_cents: 90000,
+    owed_cents: 99900,
   },
   overdue_cents: 99900,
   to_invoice: {
@@ -114,7 +126,7 @@ const overview = (change: Partial<Overview> = {}): Overview => ({
 
 const empty = (change: Partial<Overview["setup"]> = {}): Overview =>
   overview({
-    overdue: NOTHING,
+    overdue: NO_INVOICES,
     to_invoice: NOTHING,
     below_minimum: NOTHING,
     setup: {
@@ -191,8 +203,9 @@ describe("overview page", () => {
     expect(hrefs(card("Incassato"))).toEqual([]);
   });
 
-  it("ends December on the last day", async () => {
-    answer(overview({ today: "2026-12-24" }));
+  it("links to the dates the server gives", async () => {
+    const data = overview();
+    answer({ ...data, month: { ...data.month, from: "2026-12-01", to: "2026-12-31" } });
     testRoutes(routes);
 
     const invoiced = await screen.findByRole("region", { name: "Fatturato" });
@@ -204,11 +217,12 @@ describe("overview page", () => {
     const user = userEvent.setup();
     answer(overview());
     testRoutes(routes);
-    const chart = await screen.findByRole("region", { name: "Ultimi 12 mesi" });
+    const toggle = await screen.findByRole("switch", { name: "Mostra i numeri in tabella" });
+    const chart = card("Ultimi 12 mesi");
 
     expect(chart).toHaveTextContent("mar 26");
     expect(within(chart).queryByRole("table")).not.toBeInTheDocument();
-    await user.click(within(chart).getByRole("switch", { name: "Mostra i numeri in tabella" }));
+    await user.click(toggle);
 
     const table = within(chart).getByRole("table", { name: "Ultimi 12 mesi" });
     expect(within(table).getAllByRole("row")).toHaveLength(MONTHS.length + 1);
@@ -260,7 +274,7 @@ describe("overview page", () => {
   });
 
   it("says in one line that nothing needs attention", async () => {
-    answer(overview({ overdue: NOTHING, to_invoice: NOTHING, below_minimum: NOTHING }));
+    answer(overview({ overdue: NO_INVOICES, to_invoice: NOTHING, below_minimum: NOTHING }));
     testRoutes(routes);
 
     const overdue = await screen.findByRole("region", { name: "Fatture scadute" });
@@ -282,7 +296,8 @@ describe("overview page", () => {
       "/customers/new",
       "/products/new",
       "/orders/new",
-      "/invoices/new",
+      "/invoices",
+      "/cash-receipts",
     ]);
     expect(within(steps).getAllByText("Da fare")).toHaveLength(4);
     expect(within(steps).queryByText("Fatto")).not.toBeInTheDocument();
@@ -297,8 +312,8 @@ describe("overview page", () => {
 
     const steps = await screen.findByRole("region", { name: "Primi passi" });
 
-    expect(within(steps).getAllByText("Fatto")).toHaveLength(3);
-    expect(within(steps).getAllByText("Da fare")).toHaveLength(1);
+    expect(within(steps).getAllByText("Fatto")).toHaveLength(2);
+    expect(within(steps).getAllByText("Da fare")).toHaveLength(2);
     expect(card("Ordini da fatturare")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Fatturato" })).not.toBeInTheDocument();
   });
@@ -309,6 +324,37 @@ describe("overview page", () => {
 
     expect(await screen.findByRole("region", { name: "Primi passi" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Fatturato" })).not.toBeInTheDocument();
+  });
+
+  it("leaves the last step open with an order and no invoice", async () => {
+    answer(empty({ company: true, customers: true, products: true, orders: true }));
+    testRoutes(routes);
+
+    const steps = await screen.findByRole("region", { name: "Primi passi" });
+
+    expect(within(steps).getAllByText("Fatto")).toHaveLength(3);
+    expect(within(steps).getAllByRole("listitem")[3]).toHaveTextContent(
+      "Emetti la prima fattura o registra un incassoDa fare",
+    );
+  });
+
+  it("leaves the last step open with a draft invoice", async () => {
+    answer(empty({ company: true, customers: true, products: true, invoices: true }));
+    testRoutes(routes);
+
+    const steps = await screen.findByRole("region", { name: "Primi passi" });
+
+    expect(within(steps).getAllByRole("listitem")[3]).toHaveTextContent("Da fare");
+  });
+
+  it("marks the last step done with a cash receipt only", async () => {
+    answer(empty({ figures: true }));
+    testRoutes(routes);
+
+    const steps = await screen.findByRole("region", { name: "Primi passi" });
+
+    expect(within(steps).getAllByRole("listitem")[3]).toHaveTextContent("Fatto");
+    expect(card("Incassi senza fattura")).toBeInTheDocument();
   });
 
   it("keeps the steps beside the figures until the company profile is filled", async () => {
@@ -380,7 +426,7 @@ describe("overview page", () => {
     expect(await screen.findByRole("region", { name: "Cash receipts" })).toHaveTextContent(
       "€40.00",
     );
-    await user.click(screen.getByRole("switch", { name: "Show the numbers as a table" }));
+    await user.click(await screen.findByRole("switch", { name: "Show the numbers as a table" }));
 
     expect(screen.getByRole("row", { name: /March 2026/ })).toHaveTextContent("€1,111.00");
     expect(card("Overdue invoices")).toHaveTextContent("Total overdue: €999.00");

@@ -88,9 +88,10 @@ export const italian = {
     customerLink: "Nuovo cliente",
     productStep: "Aggiungi un prodotto o servizio",
     productLink: "Nuovo prodotto",
-    documentStep: "Crea il primo ordine o la prima fattura",
+    documentStep: "Emetti la prima fattura o registra un incasso",
     orderLink: "Nuovo ordine",
-    invoiceLink: "Nuova fattura",
+    invoiceLink: "Elenco fatture",
+    receiptsLink: "Incassi senza fattura",
   },
   notFound: {
     title: "Pagina non trovata",
@@ -341,6 +342,8 @@ export const italian = {
     allOfCustomer_other: "Vedi tutti gli ordini ({{count}})",
   },
   invoicesPage: {
+    billed: "Totale fatture emesse: {{amount}}",
+    toCollect: "Da incassare: {{amount}}",
     title: "Fatture",
     tabsLabel: "Tipo di incasso",
     newInvoice: "Nuova fattura",

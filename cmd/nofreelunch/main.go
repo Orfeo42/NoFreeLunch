@@ -100,19 +100,24 @@ func registrars(db *sqlx.DB, store *storage.Store) []httpapi.Registrar {
 	customerService := customer.NewService(db)
 	stockService := stock.NewService(db, settingsService, time.Now)
 	orderService := order.NewService(db)
+	companyService := company.NewService(db, store)
+	productService := product.NewService(db)
 	invoiceService := invoice.NewService(db, customerService, settingsService, stockService)
+	receiptService := cashreceipt.NewService(db, stockService)
+	overviewService := overview.NewService(invoiceService, orderService, stockService, receiptService,
+		companyService, customerService, productService)
 	return []httpapi.Registrar{
 		settingsService.Register,
-		company.NewService(db, store).Register,
+		companyService.Register,
 		customerService.Register,
 		vatRateService.Register,
-		product.NewService(db).Register,
+		productService.Register,
 		stockService.Register,
 		pricing.NewService(vatRateService).Register,
 		orderService.Register,
 		invoiceService.Register,
-		cashreceipt.NewService(db, stockService).Register,
-		overview.NewService(db, invoiceService, orderService, stockService).Register,
+		receiptService.Register,
+		overviewService.Register,
 	}
 }
 

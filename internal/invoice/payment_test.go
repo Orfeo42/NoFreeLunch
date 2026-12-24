@@ -545,41 +545,67 @@ func TestCustomerBalance(t *testing.T) {
 	})
 }
 
-func TestOverdueCents(t *testing.T) {
+func TestListSums(t *testing.T) {
 	db := testdb.New(t)
-
-	t.Run("what is owed on overdue invoices only", func(t *testing.T) {
-		service := seedPaid(t, db)
-
-		owed, err := service.OverdueCents(t.Context())
-
+	sums := func(t *testing.T, service *invoice.Service, asked invoice.Filter) (amount.Money, amount.Money) {
+		t.Helper()
+		page, err := service.List(t.Context(), asked)
 		require.NoError(t, err)
-		assert.Equal(t, gross, owed)
+		return page.GrossCents, page.OwedCents
+	}
+
+	t.Run("gross of issued and owed, without drafts and cancelled", func(t *testing.T) {
+		billed, owed := sums(t, seedPaid(t, db), filter())
+
+		assert.Equal(t, 4*gross, billed)
+		assert.Equal(t, 2*gross+rest, owed)
 	})
 
-	t.Run("grows when more invoices pass their due date", func(t *testing.T) {
+	t.Run("over every page of the filtered rows", func(t *testing.T) {
+		asked := filter()
+		asked.Paging.PageSize = 1
+
+		billed, owed := sums(t, seedPaid(t, db), asked)
+
+		assert.Equal(t, 4*gross, billed)
+		assert.Equal(t, 2*gross+rest, owed)
+	})
+
+	t.Run("drafts only", func(t *testing.T) {
+		asked := filter()
+		asked.Status = invoice.StatusDraft
+
+		billed, owed := sums(t, seedPaid(t, db), asked)
+
+		assert.Zero(t, billed)
+		assert.Zero(t, owed)
+	})
+
+	t.Run("paid only", func(t *testing.T) {
+		asked := filter()
+		asked.PaymentStatus = invoice.PaymentStatusPaid
+
+		billed, owed := sums(t, seedPaid(t, db), asked)
+
+		assert.Equal(t, gross, billed)
+		assert.Zero(t, owed)
+	})
+
+	t.Run("overdue grows when more invoices pass their due date", func(t *testing.T) {
+		asked := filter()
+		asked.PaymentStatus = invoice.PaymentStatusOverdue
 		seedPaid(t, db)
 
-		owed, err := on(t, db, "2026-04-10").OverdueCents(t.Context())
+		_, owed := sums(t, on(t, db, "2026-04-10"), asked)
 
-		require.NoError(t, err)
 		assert.Equal(t, 2*gross+rest, owed)
 	})
 
 	t.Run("nothing to sum", func(t *testing.T) {
-		owed, err := ready(t, db).OverdueCents(t.Context())
+		billed, owed := sums(t, ready(t, db), filter())
 
-		require.NoError(t, err)
+		assert.Zero(t, billed)
 		assert.Zero(t, owed)
-	})
-
-	t.Run("fails without a database", func(t *testing.T) {
-		closed := testdb.New(t)
-		require.NoError(t, closed.Close())
-
-		_, err := newService(closed).OverdueCents(t.Context())
-
-		require.Error(t, err)
 	})
 }
 

@@ -1,3 +1,30 @@
 .month {
   white-space: nowrap;
 }
+
+@media (max-width: calc($mantine-breakpoint-sm - 0.1px)) {
+  .numbers {
+    margin-inline: calc(-1 * var(--mantine-spacing-xs));
+  }
+
+  .table {
+    font-size: var(--mantine-font-size-xs);
+  }
+
+  .table tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: end;
+  }
+
+  .table th,
+  .table td {
+    text-align: right;
+    padding-inline: 2px;
+  }
+
+  .table .month {
+    grid-column: 1 / -1;
+    text-align: left;
+  }
+}

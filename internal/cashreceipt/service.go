@@ -55,6 +55,14 @@ const (
 			CASE WHEN :direction = 'desc' THEN r.id END DESC
 		LIMIT :limit OFFSET :offset`
 
+	selectMonthlyTotals = `SELECT to_char(date_trunc('month', CAST(receipt_date AS timestamp)), 'YYYY-MM-DD') AS first_day,
+			CAST(sum(gross_cents) AS bigint) AS gross_cents
+		FROM cash_receipts
+		WHERE cancelled_at IS NULL AND receipt_date BETWEEN CAST(:from_date AS date) AND CAST(:to_date AS date)
+		GROUP BY 1
+		ORDER BY 1`
+	selectActive = `SELECT EXISTS (SELECT 1 FROM cash_receipts WHERE cancelled_at IS NULL)`
+
 	selectActiveRate = `SELECT percentage FROM vat_rates
 		WHERE id = :vat_rate_id AND archived_at IS NULL FOR SHARE`
 	insertReceipt = `INSERT INTO cash_receipts (receipt_date, gross_cents, vat_rate_id, vat_percentage, vat_cents,
@@ -123,6 +131,16 @@ type Page struct {
 	Items      []CashReceipt `db:"-"`
 	Total      int64         `db:"total"`
 	GrossCents amount.Money  `db:"gross_cents"`
+}
+
+type MonthlyTotal struct {
+	FirstDay   string       `db:"first_day"`
+	GrossCents amount.Money `db:"gross_cents"`
+}
+
+type period struct {
+	From string `db:"from_date"`
+	To   string `db:"to_date"`
 }
 
 type listQuery struct {
@@ -204,6 +222,26 @@ func (s *Service) List(ctx context.Context, filter Filter) (Page, error) {
 		page.Items = append(page.Items, stored.toCashReceipt())
 	}
 	return page, nil
+}
+
+func (s *Service) MonthlyTotals(ctx context.Context, from, to string) ([]MonthlyTotal, error) {
+	query, args, err := s.db.BindNamed(selectMonthlyTotals, period{From: from, To: to})
+	if err != nil {
+		return nil, apperr.Wrap(err, "bind monthly cash receipt totals")
+	}
+	var totals []MonthlyTotal
+	if err := s.db.SelectContext(ctx, &totals, query, args...); err != nil {
+		return nil, apperr.Wrap(err, "read monthly cash receipt totals")
+	}
+	return totals, nil
+}
+
+func (s *Service) HasActive(ctx context.Context) (bool, error) {
+	var found bool
+	if err := s.db.GetContext(ctx, &found, selectActive); err != nil {
+		return false, apperr.Wrap(err, "look up cash receipts")
+	}
+	return found, nil
 }
 
 func (s *Service) Record(ctx context.Context, draft Draft) (CashReceipt, error) {

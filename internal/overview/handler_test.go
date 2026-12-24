@@ -17,8 +17,8 @@ const (
 	overviewPath  = "/api/v1/overview"
 	emptyOverview = `{
 		"today": "2026-03-10",
-		"month": {"invoiced_cents":0,"receipts_cents":0,"collected_cents":0,"owed_cents":0},
-		"year": {"invoiced_cents":0,"receipts_cents":0,"collected_cents":0,"owed_cents":0},
+		"month": {"from":"2026-03-01","to":"2026-03-31","invoiced_cents":0,"receipts_cents":0,"collected_cents":0,"owed_cents":0},
+		"year": {"from":"2026-01-01","to":"2026-12-31","invoiced_cents":0,"receipts_cents":0,"collected_cents":0,"owed_cents":0},
 		"months": [
 			{"month":"2025-04","invoiced_cents":0,"receipts_cents":0,"collected_cents":0},
 			{"month":"2025-05","invoiced_cents":0,"receipts_cents":0,"collected_cents":0},
@@ -33,7 +33,7 @@ const (
 			{"month":"2026-02","invoiced_cents":0,"receipts_cents":0,"collected_cents":0},
 			{"month":"2026-03","invoiced_cents":0,"receipts_cents":0,"collected_cents":0}
 		],
-		"overdue": {"items":[],"total":0},
+		"overdue": {"items":[],"total":0,"gross_cents":0,"owed_cents":0},
 		"overdue_cents": 0,
 		"to_invoice": {"items":[],"total":0},
 		"below_minimum": {"items":[],"total":0},

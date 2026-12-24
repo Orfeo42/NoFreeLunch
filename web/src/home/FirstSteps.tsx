@@ -34,10 +34,11 @@ export const FirstSteps = ({ setup }: Props): JSX.Element => {
     },
     {
       key: "document",
-      done: setup.orders || setup.invoices,
+      done: setup.figures,
       links: [
         { path: `/orders/${NEW_ID}`, text: t("home.orderLink") },
-        { path: `/invoices/${NEW_ID}`, text: t("home.invoiceLink") },
+        { path: "/invoices", text: t("home.invoiceLink") },
+        { path: "/cash-receipts", text: t("home.receiptsLink") },
       ],
     },
   ] as const;

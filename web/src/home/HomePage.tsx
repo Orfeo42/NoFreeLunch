@@ -1,18 +1,25 @@
-import "@mantine/charts/styles.css";
-import { Stack } from "@mantine/core";
+import { Skeleton, Stack } from "@mantine/core";
 import { useDocumentTitle } from "@mantine/hooks";
 import { useQuery } from "@tanstack/react-query";
+import { lazy, Suspense } from "react";
 import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
 import { api, ApiError } from "../api/client";
 import { APP_NAME } from "../appName";
 import { PageHeader } from "../ui/PageHeader";
 import { QueryState } from "../ui/QueryState";
+import { TitledCard } from "../ui/TitledCard";
 import { AttentionLists } from "./AttentionLists";
 import { FirstSteps } from "./FirstSteps";
-import { OVERVIEW_KEY } from "./overview";
-import { OverviewChart } from "./OverviewChart";
+import { CHART_HEIGHT, OVERVIEW_KEY } from "./overview";
 import { OverviewFigures } from "./OverviewFigures";
+
+const SWITCH_HEIGHT = 24;
+
+const OverviewChart = lazy(async () => {
+  const module = await import("./OverviewChart");
+  return { default: module.OverviewChart };
+});
 
 export const HomePage = (): JSX.Element => {
   const { t } = useTranslation();
@@ -42,7 +49,18 @@ export const HomePage = (): JSX.Element => {
                 <AttentionLists overview={data} />
               ) : null}
               {recorded ? <OverviewFigures overview={data} /> : null}
-              {recorded ? <OverviewChart months={data.months} /> : null}
+              {recorded ? (
+                <Suspense
+                  fallback={
+                    <TitledCard title={t("home.chart")}>
+                      <Skeleton h={CHART_HEIGHT} />
+                      <Skeleton h={SWITCH_HEIGHT} />
+                    </TitledCard>
+                  }
+                >
+                  <OverviewChart months={data.months} />
+                </Suspense>
+              ) : null}
             </Stack>
           );
         }}

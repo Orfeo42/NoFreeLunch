@@ -49,8 +49,10 @@ type invoiceInput struct {
 type invoiceSummary Summary
 
 type InvoicePage struct {
-	Items []invoiceSummary `json:"items" nullable:"false"`
-	Total int64            `json:"total"`
+	Items      []invoiceSummary `json:"items" nullable:"false"`
+	Total      int64            `json:"total"`
+	GrossCents amount.Money     `json:"gross_cents"`
+	OwedCents  amount.Money     `json:"owed_cents"`
 }
 
 type listInput struct {
@@ -329,7 +331,7 @@ func ToInvoicePage(page Page) InvoicePage {
 	for _, summary := range page.Items {
 		items = append(items, invoiceSummary(summary))
 	}
-	return InvoicePage{Items: items, Total: page.Total}
+	return InvoicePage{Items: items, Total: page.Total, GrossCents: page.GrossCents, OwedCents: page.OwedCents}
 }
 
 func toDraft(input invoiceInput) Draft {

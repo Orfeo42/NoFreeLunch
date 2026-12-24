@@ -497,3 +497,32 @@ func TestGet(t *testing.T) {
 		require.Error(t, err)
 	})
 }
+
+func TestExists(t *testing.T) {
+	db := testdb.New(t)
+
+	t.Run("after the first order", func(t *testing.T) {
+		service := reset(t, db)
+		before, err := service.Exists(t.Context())
+		require.NoError(t, err)
+		_, err = service.Create(t.Context(), draft(order.LineDraft{
+			Description: "Widget", Quantity: "1", NetUnitPrice: "1", VatRateID: 1,
+		}), 0)
+		require.NoError(t, err)
+
+		after, err := service.Exists(t.Context())
+
+		require.NoError(t, err)
+		assert.False(t, before)
+		assert.True(t, after)
+	})
+
+	t.Run("fails without a database", func(t *testing.T) {
+		closed := testdb.New(t)
+		require.NoError(t, closed.Close())
+
+		_, err := order.NewService(closed).Exists(t.Context())
+
+		require.Error(t, err)
+	})
+}

@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Orfeo42/NoFreeLunch/internal/amount"
+	"github.com/Orfeo42/NoFreeLunch/internal/cashreceipt"
 	"github.com/Orfeo42/NoFreeLunch/internal/check"
 	"github.com/Orfeo42/NoFreeLunch/internal/company"
 	"github.com/Orfeo42/NoFreeLunch/internal/customer"
@@ -90,7 +91,8 @@ func wire(db *sqlx.DB, now func() time.Time) services {
 	invoices := invoice.NewService(db, customer.NewService(db), config, stocks)
 	orders := order.NewService(db)
 	return services{
-		overview: overview.NewService(db, invoices, orders, stocks),
+		overview: overview.NewService(invoices, orders, stocks, cashreceipt.NewService(db, stocks),
+			company.NewService(db, nil), customer.NewService(db), product.NewService(db)),
 		invoices: invoices, orders: orders, stocks: stocks,
 	}
 }
@@ -201,12 +203,14 @@ func TestGetFigures(t *testing.T) {
 
 	t.Run("month is the complete calendar month", func(t *testing.T) {
 		assert.Equal(t, overview.OverviewPeriod{
+			From: "2026-03-01", To: "2026-03-31",
 			InvoicedCents: 230, ReceiptsCents: 24, CollectedCents: 400, OwedCents: 230,
 		}, found.Month)
 	})
 
 	t.Run("year is the complete calendar year", func(t *testing.T) {
 		assert.Equal(t, overview.OverviewPeriod{
+			From: "2026-01-01", To: "2026-12-31",
 			InvoicedCents: 6239, ReceiptsCents: 43, CollectedCents: 1400, OwedCents: 5839,
 		}, found.Year)
 	})
@@ -398,8 +402,8 @@ func TestGetSetup(t *testing.T) {
 		found := get(t, wire(db, clock).overview)
 
 		assert.Equal(t, overview.OverviewSetup{}, found.Setup)
-		assert.Equal(t, overview.OverviewPeriod{}, found.Month)
-		assert.Equal(t, overview.OverviewPeriod{}, found.Year)
+		assert.Equal(t, overview.OverviewPeriod{From: "2026-03-01", To: "2026-03-31"}, found.Month)
+		assert.Equal(t, overview.OverviewPeriod{From: "2026-01-01", To: "2026-12-31"}, found.Year)
 		assert.Zero(t, found.OverdueCents)
 		assert.Equal(t, []overview.OverviewMonth{
 			{Month: "2025-04"},
@@ -441,8 +445,38 @@ func TestGetSetup(t *testing.T) {
 		found := get(t, wired.overview)
 
 		assert.Equal(t, overview.OverviewSetup{
-			Company: true, Customers: true, Products: true, Orders: true, Invoices: true,
+			Customers: true, Products: true, Orders: true, Invoices: true,
 		}, found.Setup)
+	})
+
+	t.Run("the company counts once an invoice could be issued with it", func(t *testing.T) {
+		wired := reset(t, db)
+		require.NoError(t, company.NewService(db, nil).Update(t.Context(), company.Profile{
+			Name: "Example Seller", VATNumber: "12345678903",
+			Address: check.Address{Street: "Via Esempio 1", PostalCode: "00100", City: "Roma", Country: "IT"},
+		}, 0))
+
+		assert.True(t, get(t, wired.overview).Setup.Company)
+	})
+
+	t.Run("an order without an invoice gives no figures", func(t *testing.T) {
+		wired := reset(t, db)
+		placed(t, wired, today)
+
+		found := get(t, wired.overview)
+
+		assert.True(t, found.Setup.Orders)
+		assert.False(t, found.Setup.Figures)
+	})
+
+	t.Run("a draft invoice gives no figures", func(t *testing.T) {
+		wired := reset(t, db)
+		addInvoice(t, db, invoiceRow{Date: today, Due: today, Gross: 1, State: draftState})
+
+		found := get(t, wired.overview)
+
+		assert.True(t, found.Setup.Invoices)
+		assert.False(t, found.Setup.Figures)
 	})
 
 	t.Run("figures need an issued invoice or an active receipt", func(t *testing.T) {

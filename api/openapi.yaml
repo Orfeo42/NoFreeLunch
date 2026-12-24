@@ -775,16 +775,24 @@ components:
     InvoicePage:
       additionalProperties: false
       properties:
+        gross_cents:
+          format: int64
+          type: integer
         items:
           items:
             $ref: "#/components/schemas/InvoiceSummary"
           type: array
+        owed_cents:
+          format: int64
+          type: integer
         total:
           format: int64
           type: integer
       required:
         - items
         - total
+        - gross_cents
+        - owed_cents
       type: object
     InvoiceSummary:
       additionalProperties: false
@@ -1230,6 +1238,9 @@ components:
         collected_cents:
           format: int64
           type: integer
+        from:
+          format: date
+          type: string
         invoiced_cents:
           format: int64
           type: integer
@@ -1239,7 +1250,12 @@ components:
         receipts_cents:
           format: int64
           type: integer
+        to:
+          format: date
+          type: string
       required:
+        - from
+        - to
         - invoiced_cents
         - receipts_cents
         - collected_cents

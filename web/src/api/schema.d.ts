@@ -923,7 +923,11 @@ export interface components {
             vat_rate_id: number;
         };
         InvoicePage: {
+            /** Format: int64 */
+            gross_cents: number;
             items: components["schemas"]["InvoiceSummary"][];
+            /** Format: int64 */
+            owed_cents: number;
             /** Format: int64 */
             total: number;
         };
@@ -1088,12 +1092,16 @@ export interface components {
         OverviewPeriod: {
             /** Format: int64 */
             collected_cents: number;
+            /** Format: date */
+            from: string;
             /** Format: int64 */
             invoiced_cents: number;
             /** Format: int64 */
             owed_cents: number;
             /** Format: int64 */
             receipts_cents: number;
+            /** Format: date */
+            to: string;
         };
         OverviewSetup: {
             company: boolean;

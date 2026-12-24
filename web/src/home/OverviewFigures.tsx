@@ -12,25 +12,7 @@ type Props = {
   overview: Overview;
 };
 
-type Period = {
-  key: "month" | "year";
-  from: string;
-  to: string;
-};
-
-const MONTH_LENGTH = "yyyy-mm".length;
-const YEAR_LENGTH = "yyyy".length;
-const DATE_LENGTH = "yyyy-mm-dd".length;
-
-const periodsOf = (today: string): Period[] => {
-  const year = today.slice(0, YEAR_LENGTH);
-  const month = today.slice(0, MONTH_LENGTH);
-  const lastDay = new Date(Date.UTC(Number(year), Number(month.slice(YEAR_LENGTH + 1)), 0));
-  return [
-    { key: "month", from: `${month}-01`, to: lastDay.toISOString().slice(0, DATE_LENGTH) },
-    { key: "year", from: `${year}-01-01`, to: `${year}-12-31` },
-  ];
-};
+const PERIODS = ["month", "year"] as const;
 
 const FIGURES = [
   { key: "invoiced", field: "invoiced_cents", list: "/invoices?status=issued" },
@@ -42,7 +24,6 @@ const FIGURES = [
 export const OverviewFigures = ({ overview }: Props): JSX.Element => {
   const { t } = useTranslation();
   const titleId = useId();
-  const periods = periodsOf(overview.today);
 
   return (
     <section aria-labelledby={titleId}>
@@ -70,12 +51,13 @@ export const OverviewFigures = ({ overview }: Props): JSX.Element => {
                 </Text>
               </div>
               <dl>
-                {periods.map((period) => {
-                  const amount = formatAmount(overview[period.key][figure.field]);
+                {PERIODS.map((key) => {
+                  const period = overview[key];
+                  const amount = formatAmount(period[figure.field]);
                   return (
-                    <div key={period.key}>
+                    <div key={key}>
                       <Text component="dt" size="sm" c="dimmed">
-                        {t(`home.${period.key}`)}
+                        {t(`home.${key}`)}
                       </Text>
                       <Text component="dd" size="lg" fw={600} m={0} className={classes.value}>
                         {figure.list === null ? (
@@ -88,7 +70,7 @@ export const OverviewFigures = ({ overview }: Props): JSX.Element => {
                             underline="always"
                             aria-label={t("home.figureLink", {
                               figure: t(`home.${figure.key}`),
-                              period: t(`home.${period.key}`),
+                              period: t(`home.${key}`),
                               amount,
                             })}
                           >
