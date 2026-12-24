@@ -69,6 +69,7 @@ const order = (change: Partial<Order> = {}): Order => ({
   customer_name: "Alfa",
   date: "2026-03-05",
   lines: [line(1), line(2)],
+  actions: ["cancel", "edit", "invoice"],
   totals: { net_cents: 4000, vat_cents: 880, gross_cents: 4880, vat_summary: [] },
   version: 1,
   ...change,
@@ -148,7 +149,7 @@ const respond = async (request: Request): Promise<Response> => {
     }
     server.order =
       body === null
-        ? { ...server.order, status: "cancelled", version: server.order.version + 1 }
+        ? { ...server.order, status: "cancelled", actions: [], version: server.order.version + 1 }
         : stored(body);
     return Response.json(server.order, { status: request.method === "POST" ? CREATED : 200 });
   }
@@ -460,7 +461,7 @@ describe("saved order", () => {
     await user.click(save());
 
     expect(await screen.findByRole("alert")).toHaveTextContent("L'ordine non è più aperto");
-    server.order = order({ status: "cancelled", version: 2 });
+    server.order = order({ status: "cancelled", actions: [], version: 2 });
     await user.click(screen.getByRole("button", { name: "Ricarica" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Ricarica" }));
 
@@ -640,7 +641,7 @@ describe("cancelling", () => {
   });
 
   it("shows a cancelled order as text", async () => {
-    server.order = order({ status: "cancelled", notes: "Consegnare al piano" });
+    server.order = order({ status: "cancelled", actions: [], notes: "Consegnare al piano" });
     testRoutes(routes, "/orders/4");
 
     const table = await screen.findByRole("table", { name: "Righe" });

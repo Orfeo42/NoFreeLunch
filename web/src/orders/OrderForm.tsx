@@ -143,8 +143,7 @@ export const OrderForm = ({ order, query, rates }: Props): JSX.Element => {
   const { form, changeLine, addLine, removeLine } = state;
   const totals = useDocumentTotals(form.values.lines);
 
-  const editable = order.status !== "cancelled" && order.status !== "closed";
-  const readOnly = !editable && !state.changed;
+  const readOnly = !order.actions.includes("edit") && !state.changed;
   const view = useRef<HTMLDivElement>(null);
   const wasReadOnly = useRef(readOnly);
   useEffect(() => {
@@ -165,7 +164,6 @@ export const OrderForm = ({ order, query, rates }: Props): JSX.Element => {
   };
 
   const invoiced = order.lines.some((line) => Number(line.invoiced_quantity) > 0);
-  const remaining = order.lines.some((line) => Number(line.remaining_quantity) > 0);
   const progress = new Map(
     invoiced
       ? order.lines.map((line) => [
@@ -186,7 +184,7 @@ export const OrderForm = ({ order, query, rates }: Props): JSX.Element => {
   );
 
   const actions = [
-    ...(order.status === "open" || (order.status === "closed" && !invoiced)
+    ...(order.actions.includes("cancel")
       ? [
           {
             name: "cancel" as const,
@@ -199,7 +197,7 @@ export const OrderForm = ({ order, query, rates }: Props): JSX.Element => {
           },
         ]
       : []),
-    ...(order.status === "partly_invoiced"
+    ...(order.actions.includes("close")
       ? [
           {
             name: "close" as const,
@@ -211,7 +209,7 @@ export const OrderForm = ({ order, query, rates }: Props): JSX.Element => {
           },
         ]
       : []),
-    ...(order.status === "closed"
+    ...(order.actions.includes("reopen")
       ? [{ name: "reopen" as const, label: t("ordersPage.reopen") }]
       : []),
   ];
@@ -230,7 +228,7 @@ export const OrderForm = ({ order, query, rates }: Props): JSX.Element => {
             state={order.status}
             badge={<OrderStatusBadge status={order.status} />}
             link={
-              editable && remaining
+              order.actions.includes("invoice")
                 ? {
                     label: t("ordersPage.createInvoice"),
                     to: `/invoices/new?order=${String(order.id)}`,

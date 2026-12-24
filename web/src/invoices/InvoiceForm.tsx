@@ -3,13 +3,11 @@ import { formRootRule } from "@mantine/form";
 import type { FormValidateInput } from "@mantine/form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { api, ApiError } from "../api/client";
-import { CUSTOMERS_KEY } from "../customers/customer";
-import { loadCustomer } from "../customers/loadCustomer";
 import { CustomerPicker } from "../documents/CustomerPicker";
 import {
   blankLine,
@@ -22,12 +20,12 @@ import {
 import type { LineValues, VatRate } from "../documents/documentLine";
 import { DocumentLines } from "../documents/DocumentLines";
 import { DocumentTotals } from "../documents/DocumentTotals";
+import { useDocumentForm } from "../documents/useDocumentForm";
 import { useDocumentTotals } from "../documents/useDocumentTotals";
 import { useRefreshDocuments } from "../documents/useRefreshDocuments";
 import { i18n } from "../i18n/i18n";
 import { orderNumber } from "../orders/order";
 import type { Order } from "../orders/order";
-import { useSettings } from "../settings/useSettings";
 import { AnnounceContext } from "../ui/announce";
 import { DateInput } from "../ui/DateInput";
 import { parseDecimal } from "../ui/decimal";
@@ -38,19 +36,17 @@ import { RecordActions } from "../ui/RecordActions";
 import { RecordForm } from "../ui/RecordForm";
 import { recordKey } from "../ui/recordState";
 import { TitledCard } from "../ui/TitledCard";
-import { addDays, today } from "../ui/today";
+import { today } from "../ui/today";
 import { useOpenCreated } from "../ui/useOpenCreated";
-import { useRecordForm } from "../ui/useRecordForm";
 import { parseWholeNumber } from "../ui/wholeNumber";
 import { VAT_RATE_LIST_KEY } from "../vatRates/queryKeys";
-import { availableQuantity, fromOrderLine, INVOICES_KEY } from "./invoice";
+import { fromOrderLine, INVOICES_KEY } from "./invoice";
 import type { Invoice, InvoiceInput } from "./invoice";
 import { InvoiceStatusBadge } from "./InvoiceStatusBadge";
 
 const NOTES_LENGTH = 2000;
 const NOTES_ROWS = 3;
 const FIRST_LINE_KEY = "first";
-const TERMS_SETTING = "payment_terms_days";
 
 type InvoiceValues = {
   customer_id: string;
@@ -65,16 +61,14 @@ type Props = {
   query: UseQueryResult<Invoice>;
   rates: VatRate[];
   order: Order | null;
+  available: ReadonlyMap<number, string>;
 };
 
-const rules = (
-  termsKnown: boolean,
-  available: ReadonlyMap<number, string>,
-): FormValidateInput<InvoiceValues> => ({
+const rules = (available: ReadonlyMap<number, string>): FormValidateInput<InvoiceValues> => ({
   customer_id: (value) => (value === "" ? i18n.t("fieldErrors.required") : null),
   date: (value) => (value === "" ? i18n.t("fieldErrors.required") : null),
   due_date: (value, values) => {
-    if (value === "" || (value === null && !termsKnown)) {
+    if (value === "") {
       return i18n.t("fieldErrors.required");
     }
     return value !== null && value < values.date ? i18n.t("invoicesPage.dueBeforeDate") : null;
@@ -99,7 +93,7 @@ const rules = (
   },
 });
 
-export const InvoiceForm = ({ invoice, query, rates, order }: Props): JSX.Element => {
+export const InvoiceForm = ({ invoice, query, rates, order, available }: Props): JSX.Element => {
   const { t } = useTranslation();
   const openCreated = useOpenCreated("/invoices");
   const queryClient = useQueryClient();
@@ -113,21 +107,15 @@ export const InvoiceForm = ({ invoice, query, rates, order }: Props): JSX.Elemen
     const customer = parseWholeNumber(params.get("customer") ?? "") ?? 0;
     return customer > 0 ? String(customer) : "";
   });
-  const [keys] = useState(() => new Map<number, string>());
   const refresh = useRefreshDocuments();
 
-  const available = useMemo(
-    () => new Map(order?.lines.map((line) => [line.id, availableQuantity(line, invoice)]) ?? []),
-    [order, invoice],
-  );
-  const [termsKnown, setTermsKnown] = useState(false);
-  const validate = useMemo(() => rules(termsKnown, available), [termsKnown, available]);
+  const validate = useMemo(() => rules(available), [available]);
 
-  const state = useRecordForm<InvoiceValues, Invoice>({
+  const state = useDocumentForm<InvoiceValues, Invoice>({
     record: invoice,
     query,
     queryKey: ({ id }) => recordKey(INVOICES_KEY, String(id)),
-    toValues: (record) =>
+    toValues: (record, keys) =>
       record.id === 0
         ? {
             customer_id: order === null ? preselected : String(order.customer_id),
@@ -138,8 +126,8 @@ export const InvoiceForm = ({ invoice, query, rates, order }: Props): JSX.Elemen
               order === null
                 ? [blankLine(rates, FIRST_LINE_KEY)]
                 : order.lines
-                    .filter((line) => Number(line.remaining_quantity) > 0)
-                    .map((line) => fromOrderLine(line, line.remaining_quantity)),
+                    .filter((line) => Number(available.get(line.id)) > 0)
+                    .map((line) => fromOrderLine(line, available.get(line.id) ?? "0")),
           }
         : {
             customer_id: String(record.customer_id),
@@ -156,7 +144,7 @@ export const InvoiceForm = ({ invoice, query, rates, order }: Props): JSX.Elemen
         order_id: order?.id ?? null,
         customer_id: Number(values.customer_id),
         date: values.date,
-        due_date: values.due_date ?? proposed,
+        due_date: values.due_date,
         notes: values.notes,
         lines: values.lines.map((line) => ({
           ...toLineInput(line),
@@ -171,12 +159,6 @@ export const InvoiceForm = ({ invoice, query, rates, order }: Props): JSX.Elemen
         if (data === undefined) {
           throw new ApiError(response.status, null);
         }
-        values.lines.forEach((line, index) => {
-          const stored = data.lines[index];
-          if (stored !== undefined) {
-            keys.set(stored.id, line.key);
-          }
-        });
         return data;
       } catch (error: unknown) {
         void queryClient.invalidateQueries({ queryKey: VAT_RATE_LIST_KEY });
@@ -193,57 +175,39 @@ export const InvoiceForm = ({ invoice, query, rates, order }: Props): JSX.Elemen
     validate,
     errorTexts: { due_date: { invalid: t("invoicesPage.dueBeforeDate") } },
   });
-  const { form } = state;
-  const { setFieldValue, insertListItem, removeListItem, clearFieldError } = form;
+  const { form, changeLine, addLine, removeLine } = state;
   const totals = useDocumentTotals(form.values.lines);
 
   const customerId = form.values.customer_id === "" ? null : Number(form.values.customer_id);
-  const customer = useQuery({
-    queryKey: recordKey(CUSTOMERS_KEY, String(customerId)),
-    queryFn: ({ signal }) => loadCustomer(customerId ?? 0, signal),
-    enabled: customerId !== null,
-  });
-  const settings = useSettings();
-  const fallback = settings.data?.items.find((item) => item.key === TERMS_SETTING)?.value;
-  const own = customer.data?.payment_terms_days;
-  const terms =
-    own === undefined ? null : (own ?? (typeof fallback === "number" ? fallback : null));
-  const proposed =
-    terms === null || form.values.date === "" ? "" : addDays(form.values.date, terms);
-  if (termsKnown !== (terms !== null)) {
-    setTermsKnown(terms !== null);
-  }
-  const hint =
-    form.values.due_date !== null || terms === null
-      ? undefined
-      : t(own === null ? "invoicesPage.termsDefault" : "invoicesPage.termsCustomer", {
-          count: terms,
-        });
-
-  const changeLine = useCallback(
-    (index: number, patch: Partial<LineValues>): void => {
-      for (const [field, value] of Object.entries(patch)) {
-        setFieldValue(`lines.${String(index)}.${field}`, value);
+  const untouchedDue = form.values.due_date === null;
+  const askable = untouchedDue && customerId !== null && form.values.date !== "";
+  const proposal = useQuery({
+    queryKey: ["proposed-due-date", customerId, form.values.date],
+    queryFn: async ({ signal }) => {
+      const { data, response } = await api.GET("/api/v1/proposed-due-date", {
+        params: { query: { customer_id: customerId ?? 0, date: form.values.date } },
+        signal,
+      });
+      if (data === undefined) {
+        throw new ApiError(response.status, null);
       }
+      return data;
     },
-    [setFieldValue],
-  );
-  const addLine = useCallback(
-    (line: LineValues): void => {
-      clearFieldError("lines");
-      insertListItem("lines", line);
-    },
-    [insertListItem, clearFieldError],
-  );
-  const removeLine = useCallback(
-    (index: number): void => {
-      clearFieldError("lines");
-      removeListItem("lines", index);
-    },
-    [removeListItem, clearFieldError],
-  );
+    enabled: askable,
+  });
+  const proposed = askable ? proposal.data : undefined;
+  let hint: string | undefined;
+  if (proposed !== undefined) {
+    hint = t(
+      proposed.source === "default" ? "invoicesPage.termsDefault" : "invoicesPage.termsCustomer",
+      { count: proposed.days },
+    );
+  } else if (askable) {
+    hint = t("invoicesPage.dueOnSave");
+  }
 
   const restored = useRef<number | null>(null);
+  const restorations = useRef(0);
   useEffect(() => {
     const index = restored.current;
     if (index === null) {
@@ -369,7 +333,7 @@ export const InvoiceForm = ({ invoice, query, rates, order }: Props): JSX.Elemen
                 label={t("invoicesPage.dueDate")}
                 description={hint}
                 inputWrapperOrder={HINT_BELOW}
-                value={form.values.due_date ?? proposed}
+                value={form.values.due_date ?? proposed?.due_date ?? ""}
                 onChange={(value) => {
                   form.setFieldValue("due_date", value);
                 }}
@@ -408,7 +372,11 @@ export const InvoiceForm = ({ invoice, query, rates, order }: Props): JSX.Elemen
                     disabled={form.values.lines.length >= MAX_LINES}
                     onClick={() => {
                       restored.current = form.values.lines.length;
-                      addLine(fromOrderLine(line, available.get(line.id) ?? "0"));
+                      restorations.current += 1;
+                      addLine({
+                        ...fromOrderLine(line, available.get(line.id) ?? "0"),
+                        key: `restored-${String(restorations.current)}`,
+                      });
                     }}
                   >
                     {t("invoicesPage.restore")}

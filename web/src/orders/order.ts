@@ -26,6 +26,7 @@ export const NEW_ORDER: Order = {
   expected_delivery_date: null,
   notes: "",
   status: "open",
+  actions: ["edit"],
   lines: [],
   totals: { net_cents: 0, vat_cents: 0, gross_cents: 0, vat_summary: [] },
   version: 0,

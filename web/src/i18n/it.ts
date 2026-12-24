@@ -322,6 +322,7 @@ export const italian = {
     termsDefault_one: "{{count}} giorno, predefinito",
     termsDefault_other: "{{count}} giorni, predefinito",
     dueBeforeDate: "La scadenza non può precedere la data.",
+    dueOnSave: "Sarà compilata al salvataggio.",
     lineRemaining: "Ordinato {{ordered}}, da fatturare {{remaining}}",
     missing: "Righe dell'ordine non incluse",
     restore: "Aggiungi",

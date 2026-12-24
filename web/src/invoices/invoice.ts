@@ -12,8 +12,6 @@ export type InvoiceInput = components["schemas"]["InvoiceInput"];
 export const INVOICES_KEY = ["invoices"] as const;
 export const INVOICE_LIST_KEY = [...INVOICES_KEY, "list"] as const;
 
-const THOUSANDTHS = 1000;
-
 export const NEW_INVOICE: Invoice = {
   id: 0,
   order_id: null,
@@ -36,13 +34,3 @@ export const fromOrderLine = (line: Order["lines"][number], quantity: string): L
   order_line_id: line.id,
   quantity: decimalText(quantity, i18n.resolvedLanguage ?? "it"),
 });
-
-export const availableQuantity = (line: Order["lines"][number], invoice: Invoice): string => {
-  const thousandths = invoice.lines
-    .filter((held) => held.order_line_id === line.id)
-    .reduce(
-      (sum, held) => sum + Math.round(Number(held.quantity) * THOUSANDTHS),
-      Math.round(Number(line.remaining_quantity) * THOUSANDTHS),
-    );
-  return String(thousandths / THOUSANDTHS);
-};

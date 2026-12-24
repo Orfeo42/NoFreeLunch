@@ -297,6 +297,7 @@ export const english: typeof italian = {
     termsDefault_one: "{{count}} day, default",
     termsDefault_other: "{{count}} days, default",
     dueBeforeDate: "The due date cannot be before the date.",
+    dueOnSave: "It will be filled in on saving.",
     lineRemaining: "Ordered {{ordered}}, to invoice {{remaining}}",
     missing: "Order lines left out",
     restore: "Add",

@@ -23,6 +23,7 @@ import type { Invoice } from "./invoice";
 import { InvoiceForm } from "./InvoiceForm";
 
 const ICON_SIZE = 28;
+const NOTHING_AVAILABLE: ReadonlyMap<number, string> = new Map();
 
 type Props = {
   invoice: Invoice;
@@ -42,10 +43,10 @@ const loadInvoice = async (id: number, signal: AbortSignal): Promise<Invoice> =>
 };
 
 const blockedBy = (order: Order): "orderNotOpen" | "nothingLeft" | null => {
-  if (order.status === "cancelled" || order.status === "closed") {
-    return "orderNotOpen";
+  if (order.actions.includes("invoice")) {
+    return null;
   }
-  return order.lines.some((line) => Number(line.remaining_quantity) > 0) ? null : "nothingLeft";
+  return order.status === "cancelled" || order.status === "closed" ? "orderNotOpen" : "nothingLeft";
 };
 
 const OrderDraft = ({ orderId, ...props }: Props & { orderId: number }): JSX.Element => {
@@ -55,12 +56,32 @@ const OrderDraft = ({ orderId, ...props }: Props & { orderId: number }): JSX.Ele
     queryFn: ({ signal }) => loadOrder(orderId, signal),
     refetchOnMount: "always",
   });
+  const invoiceId = props.invoice.id === 0 ? undefined : props.invoice.id;
+  const invoiceable = useQuery({
+    queryKey: [...ORDERS_KEY, "invoiceable", orderId, invoiceId ?? null],
+    queryFn: async ({ signal }) => {
+      const { data, response } = await api.GET("/api/v1/orders/{id}/invoiceable-lines", {
+        params: { path: { id: orderId }, query: { invoice_id: invoiceId } },
+        signal,
+      });
+      if (data === undefined) {
+        throw new ApiError(response.status, null);
+      }
+      return new Map(data.items.map((line) => [line.order_line_id, line.available_quantity]));
+    },
+    refetchOnMount: "always",
+  });
   const [entry, setEntry] = useState<{ blocked: ReturnType<typeof blockedBy> } | null>(null);
-  if (entry === null && order.isFetchedAfterMount && order.data !== undefined) {
+  if (
+    entry === null &&
+    order.isFetchedAfterMount &&
+    order.data !== undefined &&
+    invoiceable.isFetchedAfterMount
+  ) {
     setEntry({ blocked: props.invoice.id === 0 ? blockedBy(order.data) : null });
   }
 
-  if (entry === null && !order.isError) {
+  if (entry === null && !order.isError && !invoiceable.isError) {
     return <Loading />;
   }
 
@@ -78,7 +99,9 @@ const OrderDraft = ({ orderId, ...props }: Props & { orderId: number }): JSX.Ele
             </Stack>
           </>
         ) : (
-          <InvoiceForm {...props} order={data} />
+          <QueryState query={invoiceable}>
+            {(available) => <InvoiceForm {...props} order={data} available={available} />}
+          </QueryState>
         )
       }
     </QueryState>
@@ -93,7 +116,7 @@ const Draft = (props: Props): JSX.Element => {
   return orderId > 0 ? (
     <OrderDraft {...props} orderId={orderId} />
   ) : (
-    <InvoiceForm {...props} order={null} />
+    <InvoiceForm {...props} order={null} available={NOTHING_AVAILABLE} />
   );
 };
 

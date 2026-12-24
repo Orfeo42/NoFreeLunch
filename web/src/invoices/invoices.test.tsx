@@ -9,7 +9,7 @@ import { NEW_ORDER } from "../orders/order";
 import type { Order, OrderSummary } from "../orders/order";
 import { routes } from "../routes";
 import { testRoutes } from "../ui/testRender";
-import { addDays, today } from "../ui/today";
+import { today } from "../ui/today";
 import { NEW_INVOICE } from "./invoice";
 import type { Invoice, InvoiceInput, InvoiceSummary } from "./invoice";
 
@@ -22,6 +22,13 @@ const CONFLICT = 409;
 const UNPROCESSABLE = 422;
 const FAILED = 500;
 const PAUSE_MS = 50;
+const CUSTOMER_TERMS = 60;
+
+const later = (date: string, days: number): string => {
+  const moved = new Date(`${date}T00:00:00Z`);
+  moved.setUTCDate(moved.getUTCDate() + days);
+  return moved.toISOString().slice(0, 10);
+};
 
 const RATE = {
   id: 1,
@@ -56,6 +63,7 @@ const order = (change: Partial<Order> = {}): Order => ({
   customer_name: "Alfa",
   date: "2026-03-05",
   lines: [orderLine(1), orderLine(2)],
+  actions: ["cancel", "edit", "invoice"],
   version: 1,
   ...change,
 });
@@ -115,7 +123,9 @@ const server = {
   summaries: [] as InvoiceSummary[],
   customer: CUSTOMER,
   terms: 30,
-  settingsFail: false,
+  proposalFails: false,
+  proposalHeld: false,
+  available: {} as Record<number, string>,
   queries: [] as string[],
   sent: [] as { method: string; path: string; body: InvoiceInput | null }[],
   write: null as (() => Response) | null,
@@ -129,7 +139,7 @@ const stored = (body: InvoiceInput): Invoice =>
     order_id: body.order_id,
     customer_id: body.customer_id,
     date: body.date,
-    due_date: body.due_date,
+    due_date: body.due_date ?? later(body.date, CUSTOMER_TERMS),
     notes: body.notes,
     version: body.version + 1,
     lines: body.lines.map((sent, index) =>
@@ -167,6 +177,15 @@ const respond = async (request: Request): Promise<Response> => {
     server.queries.push(`orders${url.search}`);
     return Response.json({ items: server.orders, total: server.orders.length });
   }
+  if (path.endsWith("/invoiceable-lines")) {
+    server.queries.push(`invoiceable${url.search}`);
+    return Response.json({
+      items: server.order.lines.map((line) => ({
+        order_line_id: line.id,
+        available_quantity: server.available[line.id] ?? line.remaining_quantity,
+      })),
+    });
+  }
   if (path.startsWith("orders/")) {
     if (request.method === "GET") {
       return Response.json(server.order);
@@ -178,6 +197,7 @@ const respond = async (request: Request): Promise<Response> => {
     server.order = {
       ...server.order,
       status: path.endsWith("/close") ? "closed" : "partly_invoiced",
+      actions: path.endsWith("/close") ? ["reopen"] : ["close", "edit", "invoice"],
       version: server.order.version + 1,
     };
     return Response.json(server.order);
@@ -198,18 +218,23 @@ const respond = async (request: Request): Promise<Response> => {
     return Response.json({ items: [server.customer], total: 1 });
   }
   if (path === "settings") {
-    return server.settingsFail
-      ? problem(FAILED, "internal_error")
-      : Response.json({
-          items: [
-            {
-              key: "payment_terms_days",
-              section: "invoices",
-              value: server.terms,
-              default_value: 30,
-            },
-          ],
-        });
+    return Response.json({ items: [] });
+  }
+  if (path === "proposed-due-date") {
+    server.queries.push(`proposed${url.search}`);
+    if (server.proposalHeld) {
+      return new Promise<Response>(() => undefined);
+    }
+    if (server.proposalFails) {
+      return problem(FAILED, "internal_error");
+    }
+    const own = server.customer.payment_terms_days;
+    const days = own ?? server.terms;
+    return Response.json({
+      due_date: later(url.searchParams.get("date") ?? "", days),
+      days,
+      source: own === null ? "default" : "customer",
+    });
   }
   return Response.json({ version: "1.2.3" });
 };
@@ -221,7 +246,9 @@ beforeEach(() => {
   server.summaries = [summary()];
   server.customer = CUSTOMER;
   server.terms = 30;
-  server.settingsFail = false;
+  server.proposalFails = false;
+  server.proposalHeld = false;
+  server.available = {};
   server.queries = [];
   server.sent = [];
   server.write = null;
@@ -301,7 +328,7 @@ describe("due date", () => {
     const user = userEvent.setup();
     await openForm("/invoices/new?customer=1");
 
-    expect(due()).toHaveValue(addDays(today(), 60));
+    expect(due()).toHaveValue(later(today(), 60));
     expect(due()).toHaveAccessibleDescription("60 giorni, dal cliente");
 
     await retype(user, date(), "2026-01-31");
@@ -329,19 +356,27 @@ describe("due date", () => {
     expect(due()).toHaveAccessibleDescription(hint);
   });
 
-  it("stays empty and required when the terms cannot be loaded", async () => {
+  it.each([
+    ["is loading", { proposalHeld: true, proposalFails: false }],
+    ["has failed", { proposalHeld: false, proposalFails: true }],
+  ])("saves when the proposal %s, then shows the stored date", async (_name, proposal) => {
     const user = userEvent.setup();
-    server.customer = { ...CUSTOMER, payment_terms_days: null };
-    server.settingsFail = true;
+    Object.assign(server, proposal);
     await openForm("/invoices/new?customer=1");
+
+    expect(due()).toHaveValue("");
+    expect(due()).toHaveAccessibleDescription("Sarà compilata al salvataggio.");
 
     await user.type(field("Descrizione, riga 1"), "Posa");
     await user.type(field("Prezzo netto, riga 1"), "1");
     await user.click(save());
 
-    expect(due()).toHaveValue("");
-    expect(due()).toBeInvalid();
-    expect(server.sent).toEqual([]);
+    await screen.findByRole("heading", { level: 2, name: "Bozza fattura" });
+    expect(server.sent[0]?.body?.due_date).toBeNull();
+    await waitFor(() => {
+      expect(due()).toHaveValue(later(today(), CUSTOMER_TERMS));
+    });
+    expect(due()).not.toHaveAccessibleDescription();
   });
 
   it("cannot be before the date", async () => {
@@ -380,7 +415,7 @@ describe("draft without an order", () => {
       order_id: null,
       customer_id: 1,
       date: today(),
-      due_date: addDays(today(), 60),
+      due_date: null,
       notes: "",
       version: 0,
       lines: [
@@ -396,7 +431,7 @@ describe("draft without an order", () => {
         },
       ],
     });
-    expect(due()).toHaveValue(addDays(today(), 60));
+    expect(due()).toHaveValue(later(today(), 60));
   });
 });
 
@@ -502,6 +537,7 @@ describe("draft from an order", () => {
       order_id: 4,
       lines: [invoiceLine(1, { order_line_id: 1, quantity: "4.5" })],
     });
+    server.available = { 1: "10" };
     await openForm("/invoices/7");
 
     expect(screen.getByText("Ordinato 10 pz, da fatturare 10 pz")).toBeInTheDocument();
@@ -511,15 +547,47 @@ describe("draft from an order", () => {
     await screen.findByText("Salvato");
     expect(server.sent[0]?.method).toBe("PUT");
     expect(sentLines()).toEqual([[1, "10"]]);
+    expect(server.queries).toContain("invoiceable?invoice_id=7");
+  });
+
+  it("limits a draft of a closed order to what it holds", async () => {
+    const user = userEvent.setup();
+    server.order = order({ status: "closed", actions: ["reopen"] });
+    server.invoice = invoice({
+      order_id: 4,
+      lines: [invoiceLine(1, { order_line_id: 1, quantity: "4" })],
+    });
+    server.available = { 1: "4", 2: "0" };
+    await openForm("/invoices/7");
+
+    expect(screen.getByText("Ordinato 10 pz, da fatturare 4 pz")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("region", { name: "Righe dell'ordine non incluse" }),
+    ).not.toBeInTheDocument();
+    await retype(user, field("Quantità, riga 1"), "5");
+    await user.click(save());
+
+    expect(field("Quantità, riga 1")).toHaveAccessibleDescription(
+      "Più di quanto resta da fatturare.",
+    );
+    expect(server.sent).toEqual([]);
   });
 
   it.each([
     [
       "nothing is left",
-      order({ status: "invoiced", lines: [orderLine(1, { remaining_quantity: "0" })] }),
+      order({
+        status: "invoiced",
+        actions: ["edit"],
+        lines: [orderLine(1, { remaining_quantity: "0" })],
+      }),
       "Sull'ordine non resta nulla da fatturare.",
     ],
-    ["the order is closed", order({ status: "closed" }), "L'ordine non è aperto"],
+    [
+      "the order is closed",
+      order({ status: "closed", actions: ["reopen"] }),
+      "L'ordine non è aperto",
+    ],
   ])("says so when %s", async (_name, loaded, text) => {
     server.order = loaded;
 
@@ -602,6 +670,7 @@ describe("order with invoices", () => {
   const partly = (change: Partial<Order> = {}): Order =>
     order({
       status: "partly_invoiced",
+      actions: ["close", "edit", "invoice"],
       lines: [orderLine(1, { invoiced_quantity: "4", remaining_quantity: "6" })],
       ...change,
     });
@@ -651,6 +720,14 @@ describe("order with invoices", () => {
     expect(server.sent.map((item) => item.path)).toEqual(["orders/4/close", "orders/4/reopen"]);
   });
 
+  it("offers to close an order invoiced only with a free line", async () => {
+    server.order = order({ actions: ["close", "edit", "invoice"] });
+    await openOrder();
+
+    expect(button("Chiudi ordine")).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Annulla ordine" })).not.toBeInTheDocument();
+  });
+
   it("says why an invoiced order cannot be cancelled", async () => {
     const user = userEvent.setup();
     server.write = () => problem(CONFLICT, "order_invoiced");
@@ -670,7 +747,7 @@ describe("order with invoices", () => {
     ["closed", "Chiuso"],
     ["cancelled", "Annullato"],
   ] as const)("names the status %s", async (status, label) => {
-    server.order = order({ status });
+    server.order = order({ status, actions: [] });
 
     testRoutes(routes, "/orders/4");
 
