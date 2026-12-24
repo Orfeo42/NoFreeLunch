@@ -12,7 +12,7 @@ type Versioned = { version: number };
 type Options<Values, Loaded> = {
   record: Loaded;
   query: UseQueryResult<Loaded>;
-  queryKey: QueryKey;
+  queryKey: (record: Loaded) => QueryKey;
   toValues: (record: Loaded) => Values;
   send: (values: Values, version: number) => Promise<Loaded>;
   validate?: FormValidateInput<Values>;
@@ -110,15 +110,17 @@ export const useRecordForm = <Values extends object, Loaded extends Versioned>({
     }
   };
 
+  const store = async (saved: Loaded): Promise<void> => {
+    await queryClient.cancelQueries({ queryKey: queryKey(saved) });
+    queryClient.setQueryData(queryKey(saved), saved);
+  };
+
   const save = useMutation({
     mutationFn: (sent: { values: Values; version: number }) => send(sent.values, sent.version),
     onSuccess: async (answer, sent) => {
-      await queryClient.cancelQueries({ queryKey });
+      await store(answer);
       form.resetDirty(sent.values);
       version.current = answer.version;
-      queryClient.setQueryData<Loaded>(queryKey, (current) =>
-        current === undefined ? current : answer,
-      );
       take(answer);
     },
     onError: (error) => {
@@ -178,13 +180,10 @@ export const useRecordForm = <Values extends object, Loaded extends Versioned>({
       )(event);
     },
     adopt: async (answer) => {
-      await queryClient.cancelQueries({ queryKey });
+      await store(answer);
       if (answer.version === version.current + 1) {
         version.current = answer.version;
       }
-      queryClient.setQueryData<Loaded>(queryKey, (current) =>
-        current === undefined ? current : answer,
-      );
     },
     discard: () => {
       form.reset();

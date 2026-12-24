@@ -5,7 +5,7 @@ import { IconUserQuestion } from "@tabler/icons-react";
 import { useState } from "react";
 import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useLocation, useParams } from "react-router";
+import { Link, NavigationType, useLocation, useNavigationType, useParams } from "react-router";
 import { api, ApiError } from "../api/client";
 import { APP_NAME } from "../appName";
 import { EmptyState } from "../ui/EmptyState";
@@ -78,9 +78,13 @@ const CustomerRecord = ({ id }: { id: string }): JSX.Element => {
 export const CustomerPage = (): JSX.Element => {
   const { id = "" } = useParams();
   const location = useLocation();
+  const navigation = useNavigationType();
   const [shown, setShown] = useState({ id, generation: 0 });
   if (shown.id !== id) {
-    const created = shown.id === NEW_ID && location.state === CREATED_STATE;
+    const created =
+      shown.id === NEW_ID &&
+      navigation === NavigationType.Replace &&
+      location.state === CREATED_STATE;
     setShown({ id, generation: created ? shown.generation : shown.generation + 1 });
   }
 

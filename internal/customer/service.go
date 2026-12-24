@@ -44,11 +44,13 @@ const (
 		WHERE id = :id AND archived_at IS NOT NULL
 		RETURNING ` + customerColumns
 	selectDuplicate = `SELECT EXISTS (SELECT 1 FROM customers
-			WHERE country = :address.country AND vat_number = :vat_number AND archived_at IS NULL AND id <> :id)
+			WHERE vat_identity(country, vat_number) = vat_identity(:address.country, :vat_number)
+				AND archived_at IS NULL AND id <> :id)
 		AND NOT EXISTS (SELECT 1 FROM customers WHERE id = :id AND archived_at IS NOT NULL)`
 	listedCustomers = ` FROM customers
 		WHERE (:status = 'all' OR (archived_at IS NOT NULL) = (:status = 'archived'))
-			AND contains_all_words(concat_ws(' ', name, vat_number, tax_code, email, city), :search)`
+			AND contains_all_words(concat_ws(' ', name, vat_number, tax_code, email, city,
+				CASE WHEN :search ~ '[0-9]' THEN vat_identity(country, vat_number) END), :search)`
 	countCustomers  = "SELECT count(*)" + listedCustomers
 	selectCustomers = "SELECT " + customerColumns + listedCustomers + `
 		ORDER BY
@@ -116,17 +118,12 @@ type listParameters struct {
 	Offset    int               `db:"offset"`
 }
 
-type DefaultPaymentTerms interface {
-	PaymentTermsDays(ctx context.Context) (int, error)
-}
-
 type Service struct {
-	db       *sqlx.DB
-	defaults DefaultPaymentTerms
+	db *sqlx.DB
 }
 
-func NewService(db *sqlx.DB, defaults DefaultPaymentTerms) *Service {
-	return &Service{db: db, defaults: defaults}
+func NewService(db *sqlx.DB) *Service {
+	return &Service{db: db}
 }
 
 func (s *Service) List(ctx context.Context, filter Filter) (Page, error) {
@@ -221,21 +218,6 @@ func (s *Service) Restore(ctx context.Context, id int64) (Customer, error) {
 	default:
 		return customer, err
 	}
-}
-
-func (s *Service) PaymentTermsDays(ctx context.Context, id int64) (int, error) {
-	customer, err := s.Get(ctx, id)
-	if err != nil {
-		return 0, err
-	}
-	if customer.PaymentTermsDays != nil {
-		return *customer.PaymentTermsDays, nil
-	}
-	days, err := s.defaults.PaymentTermsDays(ctx)
-	if err != nil {
-		return 0, apperr.Wrap(err, "read default payment terms")
-	}
-	return days, nil
 }
 
 func (s *Service) queryOne(ctx context.Context, statement string, parameters Customer) (Customer, error) {

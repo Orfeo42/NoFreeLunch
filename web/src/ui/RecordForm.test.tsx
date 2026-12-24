@@ -44,7 +44,7 @@ const Form = ({ item, query }: { item: Item; query: ReturnType<typeof useQuery<I
   const state = useRecordForm<Values, Item>({
     record: item,
     query,
-    queryKey: KEY,
+    queryKey: () => KEY,
     toValues,
     send,
   });

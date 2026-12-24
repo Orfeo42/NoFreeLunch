@@ -88,7 +88,7 @@ func registrars(db *sqlx.DB) []httpapi.Registrar {
 	return []httpapi.Registrar{
 		settingsService.Register,
 		company.NewService(db).Register,
-		customer.NewService(db, settingsService).Register,
+		customer.NewService(db).Register,
 	}
 }
 

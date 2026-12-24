@@ -75,7 +75,7 @@ export const CompanyForm = ({ company, query }: Props): JSX.Element => {
   const state = useRecordForm<CompanyValues, Company>({
     record: company,
     query,
-    queryKey: COMPANY_KEY,
+    queryKey: () => COMPANY_KEY,
     toValues,
     send,
     validate: rules(),

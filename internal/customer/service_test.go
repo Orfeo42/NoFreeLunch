@@ -11,7 +11,6 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/check"
 	"github.com/Orfeo42/NoFreeLunch/internal/customer"
 	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
-	"github.com/Orfeo42/NoFreeLunch/internal/settings"
 	"github.com/Orfeo42/NoFreeLunch/internal/testdb"
 )
 
@@ -30,7 +29,7 @@ func reset(t *testing.T, db *sqlx.DB) *customer.Service {
 	t.Helper()
 	_, err := db.ExecContext(t.Context(), "TRUNCATE customers, settings, setting_changes")
 	require.NoError(t, err)
-	return customer.NewService(db, settings.NewService(db))
+	return customer.NewService(db)
 }
 
 func named(name string) customer.Details {
@@ -114,6 +113,19 @@ func taken() apperr.FieldError {
 	return field("body.vat_number", apperr.FieldAlreadyUsed)
 }
 
+func abroad(country, number string) customer.Details {
+	details := taxed("Example", number)
+	details.Address.Country = country
+	return details
+}
+
+func assertSameNumber(t *testing.T, service *customer.Service, first, second customer.Details) {
+	t.Helper()
+	create(t, service, first)
+	_, err := service.Create(t.Context(), second, 0)
+	assertFields(t, err, taken())
+}
+
 func TestCreate(t *testing.T) {
 	db := testdb.New(t)
 
@@ -192,6 +204,42 @@ func TestCreate(t *testing.T) {
 		foreign.Address.Country = "DE"
 
 		create(t, service, foreign)
+	})
+
+	t.Run("refuses the same VAT number: German with and without the prefix", func(t *testing.T) {
+		assertSameNumber(t, reset(t, db), abroad("DE", "DE136695976"), abroad("DE", "136 695 976"))
+	})
+
+	t.Run("refuses the same VAT number: German from another address", func(t *testing.T) {
+		assertSameNumber(t, reset(t, db), abroad("DE", "136695976"), abroad("FR", "DE136695976"))
+	})
+
+	t.Run("refuses the same VAT number: Italian from an address abroad", func(t *testing.T) {
+		assertSameNumber(t, reset(t, db), abroad("IT", vatNumber), abroad("FR", "IT"+vatNumber))
+	})
+
+	t.Run("refuses the same VAT number: Greek with either prefix", func(t *testing.T) {
+		assertSameNumber(t, reset(t, db), abroad("GR", "EL094259216"), abroad("GR", "GR094259216"))
+	})
+
+	t.Run("refuses the same VAT number: Greek without the prefix", func(t *testing.T) {
+		assertSameNumber(t, reset(t, db), abroad("GR", "094259216"), abroad("GR", "EL094259216"))
+	})
+
+	t.Run("refuses the same VAT number: Swiss with and without the prefix", func(t *testing.T) {
+		assertSameNumber(t, reset(t, db), abroad("CH", "CHE123456789"), abroad("CH", "123 456 789"))
+	})
+
+	t.Run("refuses the same VAT number: Swiss with the country code", func(t *testing.T) {
+		assertSameNumber(t, reset(t, db), abroad("CH", "CH123456789"), abroad("CH", "123456789"))
+	})
+
+	t.Run("refuses the same VAT number: Swiss with the tax suffix", func(t *testing.T) {
+		assertSameNumber(t, reset(t, db), abroad("CH", "CHE123456789TVA"), abroad("CH", "CHE123456789"))
+	})
+
+	t.Run("refuses the same VAT number: Monaco with and without the French prefix", func(t *testing.T) {
+		assertSameNumber(t, reset(t, db), abroad("MC", "FR12345678901"), abroad("MC", "12345678901"))
 	})
 
 	t.Run("accepts the VAT number of an archived customer", func(t *testing.T) {
@@ -492,10 +540,35 @@ func TestList(t *testing.T) {
 
 		assert.Equal(t, []string{"Società Àlfa"}, search(t, service, "  alfa SOCIETA "))
 		assert.Equal(t, []string{"Società Àlfa"}, search(t, service, "456789"))
+		assert.Equal(t, []string{"Società Àlfa"}, search(t, service, "IT"+vatNumber))
 		assert.Equal(t, []string{"Società Àlfa"}, search(t, service, "example.com forli"))
 		assert.Equal(t, []string{"Beta"}, search(t, service, "mra80"))
+		assert.Empty(t, search(t, service, "it"))
 		assert.Empty(t, search(t, service, "alfa beta"))
 		assert.Equal(t, []string{"Beta", "Società Àlfa"}, search(t, service, "   "))
+	})
+
+	t.Run("finds a VAT number typed with its country prefix", func(t *testing.T) {
+		service := reset(t, db)
+		create(t, service, taxed("Italian", vatNumber))
+		dutch := abroad("NL", "123456789B01")
+		dutch.Name = "Dutch"
+		create(t, service, dutch)
+
+		assert.Equal(t, []string{"Italian"}, search(t, service, "it"+vatNumber))
+		assert.Equal(t, []string{"Italian"}, search(t, service, "IT "+vatNumber))
+		assert.Equal(t, []string{"Italian"}, search(t, service, "IT"+vatNumber[:4]))
+		assert.Equal(t, []string{"Dutch"}, search(t, service, "NL123456789B01"))
+		assert.Empty(t, search(t, service, "FR"+vatNumber))
+	})
+
+	t.Run("finds an email address with letters and digits", func(t *testing.T) {
+		service := reset(t, db)
+		details := named("Example")
+		details.Email = "info-it2026001@example.com"
+		create(t, service, details)
+
+		assert.Equal(t, []string{"Example"}, search(t, service, details.Email))
 	})
 
 	t.Run("takes pattern characters literally", func(t *testing.T) {
@@ -506,52 +579,5 @@ func TestList(t *testing.T) {
 		assert.Equal(t, []string{"100% a_b c\\d"}, search(t, service, "0%"))
 		assert.Equal(t, []string{"100% a_b c\\d"}, search(t, service, "a_b"))
 		assert.Equal(t, []string{"100% a_b c\\d"}, search(t, service, "c\\d"))
-	})
-}
-
-func TestPaymentTermsDays(t *testing.T) {
-	db := testdb.New(t)
-
-	t.Run("own terms", func(t *testing.T) {
-		service := reset(t, db)
-		details := named("Example")
-		details.PaymentTermsDays = new(0)
-		created := create(t, service, details)
-
-		days, err := service.PaymentTermsDays(t.Context(), created.ID)
-
-		require.NoError(t, err)
-		assert.Zero(t, days)
-	})
-
-	t.Run("falls back to the settings", func(t *testing.T) {
-		service := reset(t, db)
-		created := create(t, service, named("Example"))
-		require.NoError(t, settings.NewService(db).Update(t.Context(), []settings.Update{
-			{Key: settings.KeyPaymentTermsDays, Value: settings.Integer(45)},
-		}))
-
-		days, err := service.PaymentTermsDays(t.Context(), created.ID)
-
-		require.NoError(t, err)
-		assert.Equal(t, 45, days)
-	})
-
-	t.Run("unknown id", func(t *testing.T) {
-		_, err := reset(t, db).PaymentTermsDays(t.Context(), missingID)
-
-		require.ErrorIs(t, err, apperr.ErrNotFound)
-	})
-
-	t.Run("settings not readable", func(t *testing.T) {
-		service := reset(t, db)
-		created := create(t, service, named("Example"))
-		closed := testdb.New(t)
-		require.NoError(t, closed.Close())
-		broken := customer.NewService(db, settings.NewService(closed))
-
-		_, err := broken.PaymentTermsDays(t.Context(), created.ID)
-
-		require.ErrorContains(t, err, "read default payment terms")
 	})
 }

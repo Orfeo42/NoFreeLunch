@@ -1,7 +1,6 @@
 import { Input, SegmentedControl, SimpleGrid, Stack, Textarea, TextInput } from "@mantine/core";
 import { hasLength } from "@mantine/form";
 import type { FormValidateInput } from "@mantine/form";
-import { useQueryClient } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
@@ -21,7 +20,7 @@ import { TitledCard } from "../ui/TitledCard";
 import { useRecordForm } from "../ui/useRecordForm";
 import { parseWholeNumber } from "../ui/wholeNumber";
 import { WholeNumberInput } from "../ui/WholeNumberInput";
-import { CUSTOMERS_KEY, NEW_ID } from "./customer";
+import { CUSTOMERS_KEY } from "./customer";
 import type { Customer } from "./customer";
 
 const NAME_LENGTH = 200;
@@ -86,13 +85,12 @@ const toValues = (customer: Customer): CustomerValues => ({
 export const CustomerForm = ({ customer, query }: Props): JSX.Element => {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const creating = customer.id === 0;
   const settings = useSettings();
   const state = useRecordForm<CustomerValues, Customer>({
     record: customer,
     query,
-    queryKey: [...CUSTOMERS_KEY, "detail", creating ? NEW_ID : String(customer.id)],
+    queryKey: ({ id }) => [...CUSTOMERS_KEY, "detail", String(id)],
     toValues,
     send: async (values, version) => {
       const body: CustomerInput = {
@@ -113,8 +111,11 @@ export const CustomerForm = ({ customer, query }: Props): JSX.Element => {
     },
     onSaved: (saved) => {
       if (creating) {
-        queryClient.setQueryData([...CUSTOMERS_KEY, "detail", String(saved.id)], saved);
-        void navigate(`/customers/${String(saved.id)}`, { replace: true, state: CREATED_STATE });
+        void navigate(`/customers/${String(saved.id)}`, {
+          replace: true,
+          state: CREATED_STATE,
+          flushSync: true,
+        });
       }
     },
     validate: rules(),

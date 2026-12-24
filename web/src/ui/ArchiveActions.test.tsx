@@ -60,6 +60,47 @@ describe("ArchiveActions", () => {
     expect(screen.getByText("Prima salva o annulla le modifiche.")).toBeInTheDocument();
   });
 
+  it("shows a failure that arrives while the user is typing, until the changes are saved", async () => {
+    const user = userEvent.setup();
+    let refuse: (error: Error) => void = () => undefined;
+    const send = vi.fn(
+      () =>
+        new Promise<boolean>((_resolve, reject) => {
+          refuse = reject;
+        }),
+    );
+    const Typing = (): JSX.Element => {
+      const [unsaved, setUnsaved] = useState(false);
+      return (
+        <>
+          <Harness unsaved={unsaved} send={send} />
+          <button
+            onClick={() => {
+              setUnsaved(!unsaved);
+            }}
+          >
+            Scrivi
+          </button>
+        </>
+      );
+    };
+    testRender(<Typing />);
+    const type = screen.getByRole("button", { name: "Scrivi" });
+
+    await user.click(screen.getByRole("button", { name: "Archivia" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Archivia" }));
+    await user.click(type);
+    await user.click(type);
+    expect(screen.getByRole("button", { name: "Archivia" })).toHaveAttribute("data-loading");
+    await user.click(type);
+    refuse(new ApiError(CONFLICT, { title: "x", status: CONFLICT, code: "vat_number_in_use" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("stessa partita IVA");
+    await user.click(type);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(send).toHaveBeenCalledOnce();
+  });
+
   it("shows why it failed", async () => {
     const user = userEvent.setup();
     const send = vi.fn(() =>

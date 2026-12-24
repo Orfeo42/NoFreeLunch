@@ -447,19 +447,6 @@ describe("new customer", () => {
     expect(server.sent[0]?.body).toMatchObject({ payment_terms_days: 60 });
   });
 
-  it("shows that the VAT number is taken", async () => {
-    const user = userEvent.setup();
-    server.write = () => Promise.resolve(problem(CONFLICT, "vat_number_in_use"));
-    const { router } = await openRecord("/customers/new");
-
-    await user.type(field("Ragione sociale"), "Ditta{Enter}");
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Un altro cliente attivo ha la stessa partita IVA.",
-    );
-    expect(router.state.location.pathname).toBe("/customers/new");
-  });
-
   it("shows a used value next to its field", async () => {
     const user = userEvent.setup();
     server.write = () =>
@@ -513,6 +500,47 @@ describe("customer record", () => {
     expect(server.sent[1]?.body).toMatchObject({ version: 2 });
     expect(server.sent[3]?.body).toMatchObject({ version: 4 });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("explains a refused restore until the customer is changed", async () => {
+    const user = userEvent.setup();
+    server.customers = [customer(1, { name: "Alfa", archived: true })];
+    await openRecord("/customers/1");
+    server.write = () => Promise.resolve(problem(CONFLICT, "vat_number_in_use"));
+
+    await user.click(screen.getByRole("button", { name: "Ripristina" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Un altro cliente attivo ha la stessa partita IVA.",
+    );
+    server.write = null;
+    await user.type(field("Telefono"), "1{Enter}");
+    await saved();
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ripristina" })).toBeEnabled();
+  });
+
+  it("opens an empty form after a create, and the created customer as it is when going back", async () => {
+    const user = userEvent.setup();
+    const { router } = await openRecord("/customers/new");
+    await user.type(field("Ragione sociale"), "Alfa{Enter}");
+    await saved();
+    const address = router.state.location.pathname;
+    await act(() => router.navigate("/customers"));
+    await act(() => router.navigate("/customers/new"));
+    expect(field("Ragione sociale")).toHaveValue("");
+    await user.type(field("Ragione sociale"), "Altra");
+
+    act(() => {
+      void router.navigate(-2);
+    });
+    await user.click(await screen.findByRole("button", { name: "Abbandona modifiche" }));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(address);
+      expect(field("Ragione sociale")).toHaveValue("Alfa");
+    });
+    expect(saveButton()).toHaveAttribute("aria-disabled", "true");
   });
 
   it("keeps the new version for input typed while archiving", async () => {

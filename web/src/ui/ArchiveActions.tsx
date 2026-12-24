@@ -1,7 +1,7 @@
 import { Alert, Button, Group, Stack, Text } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
 import { IconAlertCircle } from "@tabler/icons-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
 import { errorMessage } from "../api/errorMessage";
@@ -37,6 +37,15 @@ export const ArchiveActions = <T,>({
       await onDone(answer);
     },
   });
+
+  const forgetError = useEffectEvent(() => {
+    if (change.isError) {
+      change.reset();
+    }
+  });
+  useEffect(() => {
+    forgetError();
+  }, [unsaved]);
 
   useEffect(() => {
     if (acted.current) {
