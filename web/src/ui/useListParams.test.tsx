@@ -103,3 +103,39 @@ describe("useListParams", () => {
     expect(shown()).toEqual({ ...DEFAULTS, status: "all" });
   });
 });
+
+const Descending = (): JSX.Element => {
+  const list = useListParams(["date", "name"], "desc");
+
+  return (
+    <>
+      <output>{list.direction}</output>
+      {(["asc", "desc"] as const).map((direction) => (
+        <button
+          key={direction}
+          type="button"
+          onClick={() => {
+            list.setSort({ field: "date", direction });
+          }}
+        >
+          {direction}
+        </button>
+      ))}
+    </>
+  );
+};
+
+describe("useListParams with a descending default", () => {
+  it("keeps the default direction out of the address", async () => {
+    const { router } = testRoutes([{ path: "*", element: <Descending /> }], "/?direction=up");
+    expect(screen.getByRole("status")).toHaveTextContent("desc");
+
+    await change("asc");
+    expect(router.state.location.search).toBe("?direction=asc");
+    expect(screen.getByRole("status")).toHaveTextContent("asc");
+
+    await change("desc");
+    expect(router.state.location.search).toBe("");
+    expect(screen.getByRole("status")).toHaveTextContent("desc");
+  });
+});

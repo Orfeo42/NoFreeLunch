@@ -1,3 +1,7 @@
+.badge {
+  min-width: max-content;
+}
+
 .neutral {
   color: var(--mantine-color-dimmed);
 }

@@ -6,3 +6,14 @@
 .table :global(.mantine-datatable-header-cell-sortable-unsorted-icon) {
   color: var(--mantine-color-dimmed);
 }
+
+@media (max-width: $mantine-breakpoint-sm) {
+  .table th,
+  .table td {
+    padding-inline: calc(var(--mantine-spacing-xs) / 2);
+  }
+
+  .table :global(.mantine-datatable-header-cell-sortable-text) {
+    white-space: normal;
+  }
+}

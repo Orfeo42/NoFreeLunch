@@ -4,7 +4,6 @@ import type { FormValidateInput } from "@mantine/form";
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router";
 import { api, ApiError } from "../api/client";
 import type { components } from "../api/schema";
 import { i18n } from "../i18n/i18n";
@@ -15,8 +14,9 @@ import { ArchiveActions } from "../ui/ArchiveActions";
 import type { ArchiveAction } from "../ui/ArchiveActions";
 import { PageHeader } from "../ui/PageHeader";
 import { RecordForm } from "../ui/RecordForm";
-import { CREATED_STATE } from "../ui/recordState";
+import { recordKey } from "../ui/recordState";
 import { TitledCard } from "../ui/TitledCard";
+import { useOpenCreated } from "../ui/useOpenCreated";
 import { useRecordForm } from "../ui/useRecordForm";
 import { parseWholeNumber } from "../ui/wholeNumber";
 import { WholeNumberInput } from "../ui/WholeNumberInput";
@@ -84,13 +84,13 @@ const toValues = (customer: Customer): CustomerValues => ({
 
 export const CustomerForm = ({ customer, query }: Props): JSX.Element => {
   const { t } = useTranslation();
-  const navigate = useNavigate();
+  const openCreated = useOpenCreated("/customers");
   const creating = customer.id === 0;
   const settings = useSettings();
   const state = useRecordForm<CustomerValues, Customer>({
     record: customer,
     query,
-    queryKey: ({ id }) => [...CUSTOMERS_KEY, "detail", String(id)],
+    queryKey: ({ id }) => recordKey(CUSTOMERS_KEY, String(id)),
     toValues,
     send: async (values, version) => {
       const body: CustomerInput = {
@@ -111,11 +111,7 @@ export const CustomerForm = ({ customer, query }: Props): JSX.Element => {
     },
     onSaved: (saved) => {
       if (creating) {
-        void navigate(`/customers/${String(saved.id)}`, {
-          replace: true,
-          state: CREATED_STATE,
-          flushSync: true,
-        });
+        openCreated(saved.id);
       }
     },
     validate: rules(),
@@ -225,7 +221,7 @@ export const CustomerForm = ({ customer, query }: Props): JSX.Element => {
               onChange={(value) => {
                 form.setFieldValue("payment_terms_days", value);
               }}
-              path="payment_terms_days"
+              data-path="payment_terms_days"
             />
           </TitledCard>
           <TitledCard title={t("customersPage.notes")}>

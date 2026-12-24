@@ -1,7 +1,10 @@
 import { i18n } from "../i18n/i18n";
 
-const CENTS_PER_UNIT = 100;
+const CENTS_DECIMALS = 2;
+const PRICE_MIN_DECIMALS = 2;
+const PRICE_MAX_DECIMALS = 4;
 const QUANTITY_DECIMALS = 3;
+const PERCENTAGE_DECIMALS = 2;
 
 const locale = (): string => (i18n.resolvedLanguage === "en" ? "en-GB" : "it-IT");
 
@@ -22,15 +25,37 @@ export const formatDateTime = (instant: string): string =>
     minute: "2-digit",
   }).format(new Date(instant));
 
-export const formatAmount = (cents: number): string =>
-  new Intl.NumberFormat(locale(), {
+const isNumericText = (text: string): text is Intl.StringNumericLiteral =>
+  /^-?\d+(\.\d+)?$/.test(text);
+
+const formatDecimal = (text: string, options: Intl.NumberFormatOptions): string =>
+  isNumericText(text)
+    ? new Intl.NumberFormat(locale(), { useGrouping: "always", ...options }).format(text)
+    : text;
+
+export const formatAmount = (cents: number): string => {
+  const digits = String(Math.abs(cents)).padStart(CENTS_DECIMALS + 1, "0");
+  const sign = cents < 0 ? "-" : "";
+  return formatDecimal(
+    `${sign}${digits.slice(0, -CENTS_DECIMALS)}.${digits.slice(-CENTS_DECIMALS)}`,
+    { style: "currency", currency: "EUR" },
+  );
+};
+
+export const formatPrice = (value: string): string =>
+  formatDecimal(value, {
     style: "currency",
     currency: "EUR",
-    useGrouping: "always",
-  }).format(cents / CENTS_PER_UNIT);
+    minimumFractionDigits: PRICE_MIN_DECIMALS,
+    maximumFractionDigits: PRICE_MAX_DECIMALS,
+  });
 
-export const formatQuantity = (value: string | number): string =>
-  new Intl.NumberFormat(locale(), {
-    maximumFractionDigits: QUANTITY_DECIMALS,
-    useGrouping: "always",
-  }).format(Number(value));
+export const formatQuantity = (value: string): string =>
+  formatDecimal(value, { maximumFractionDigits: QUANTITY_DECIMALS });
+
+export const formatPercentage = (value: string): string =>
+  formatDecimal(value, {
+    style: "unit",
+    unit: "percent",
+    maximumFractionDigits: PERCENTAGE_DECIMALS,
+  });

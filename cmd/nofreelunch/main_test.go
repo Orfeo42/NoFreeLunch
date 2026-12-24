@@ -57,6 +57,8 @@ func TestRegistrars(t *testing.T) {
 		assert.Contains(t, spec.Paths, "/api/v1/settings")
 		assert.Contains(t, spec.Paths, "/api/v1/company")
 		assert.Contains(t, spec.Paths, "/api/v1/customers")
+		assert.Contains(t, spec.Paths, "/api/v1/vat-rates")
+		assert.Contains(t, spec.Paths, "/api/v1/products")
 	})
 }
 
@@ -84,6 +86,8 @@ func TestRun(t *testing.T) {
 		assert.Contains(t, stdout.String(), "operationId: update-customer")
 		assert.Contains(t, stdout.String(), "operationId: archive-customer")
 		assert.Contains(t, stdout.String(), "operationId: restore-customer")
+		assert.Contains(t, stdout.String(), "operationId: list-vat-rates")
+		assert.Contains(t, stdout.String(), "operationId: list-products")
 	})
 
 	t.Run("refuses unknown command", func(t *testing.T) {

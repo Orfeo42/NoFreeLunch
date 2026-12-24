@@ -1,7 +1,11 @@
 import { ActionIcon, VisuallyHidden } from "@mantine/core";
 import { IconChevronRight } from "@tabler/icons-react";
 import { DataTable as MantineDataTable } from "mantine-datatable";
-import type { DataTableColumn, DataTableSortProps } from "mantine-datatable";
+import type {
+  DataTableColumn,
+  DataTablePaginationProps,
+  DataTableSortProps,
+} from "mantine-datatable";
 import type { JSX, KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
@@ -15,14 +19,14 @@ export type Sort = {
   direction: "asc" | "desc";
 };
 
-type Props<T> = {
+type Paging =
+  | { total: number; page: number; pageSize: number; onPageChange: (page: number) => void }
+  | { total?: never; page?: never; pageSize?: never; onPageChange?: never };
+
+type Props<T> = Paging & {
   columns: DataTableColumn<T>[];
   records: T[];
-  total: number;
-  page: number;
-  pageSize: number;
   sort?: Sort | null;
-  onPageChange: (page: number) => void;
   onSortChange?: (sort: Sort) => void;
   loading: boolean;
   emptyText: string;
@@ -33,16 +37,13 @@ type Props<T> = {
 export const DataTable = <T extends { id: string | number }>({
   columns,
   records,
-  total,
-  page,
-  pageSize,
   sort,
-  onPageChange,
   onSortChange,
   loading,
   emptyText,
   onRowClick,
   rowHref,
+  ...paging
 }: Props<T>): JSX.Element => {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -92,6 +93,25 @@ export const DataTable = <T extends { id: string | number }>({
           },
         };
 
+  const pagination: DataTablePaginationProps =
+    paging.page === undefined
+      ? {}
+      : {
+          totalRecords: paging.total,
+          page: paging.page,
+          recordsPerPage: paging.pageSize,
+          onPageChange: paging.onPageChange,
+          loadingText: t("common.loading"),
+          paginationText: ({ from, to, totalRecords }) =>
+            t("table.range", { from, to, total: totalRecords }),
+          getPaginationControlProps: (control) => ({
+            "aria-label": control === "previous" ? t("table.previousPage") : t("table.nextPage"),
+          }),
+          getPaginationItemProps: (item) => ({
+            "aria-label": t("table.page", { page: item }),
+          }),
+        };
+
   return (
     <MantineDataTable<T>
       className={classes.table}
@@ -100,10 +120,7 @@ export const DataTable = <T extends { id: string | number }>({
       minHeight={records.length === 0 ? EMPTY_HEIGHT : undefined}
       columns={[...columns, ...linkColumn]}
       records={records}
-      totalRecords={total}
-      page={page}
-      recordsPerPage={pageSize}
-      onPageChange={onPageChange}
+      {...pagination}
       {...sorting}
       sortLabels={{
         unsorted: t("table.notSorted"),
@@ -111,17 +128,7 @@ export const DataTable = <T extends { id: string | number }>({
         descending: t("table.descending"),
       }}
       fetching={loading}
-      loadingText={t("common.loading")}
       noRecordsText={emptyText}
-      paginationText={({ from, to, totalRecords }) =>
-        t("table.range", { from, to, total: totalRecords })
-      }
-      getPaginationControlProps={(control) => ({
-        "aria-label": control === "previous" ? t("table.previousPage") : t("table.nextPage"),
-      })}
-      getPaginationItemProps={(item) => ({
-        "aria-label": t("table.page", { page: item }),
-      })}
       highlightOnHover={activate !== undefined}
       onRowClick={
         activate === undefined

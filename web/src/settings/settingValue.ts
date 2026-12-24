@@ -15,6 +15,6 @@ export const settingValueText = (value: SettingValue, unit: Unit | undefined): s
   if (typeof value === "boolean") {
     return i18n.t(value ? "settingsPage.enabled" : "settingsPage.disabled");
   }
-  const number = formatQuantity(value);
+  const number = formatQuantity(String(value));
   return unit === undefined ? number : `${number} ${unitFor(unit, value)}`;
 };
