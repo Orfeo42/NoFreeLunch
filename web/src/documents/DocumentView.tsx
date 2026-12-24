@@ -14,9 +14,10 @@ type Props = {
   lines: DocumentLine[];
   totals: Totals;
   notes: string;
+  lineNotes?: ReadonlyMap<number, string>;
 };
 
-export const DocumentView = ({ details, lines, totals, notes }: Props): JSX.Element => {
+export const DocumentView = ({ details, lines, totals, notes, lineNotes }: Props): JSX.Element => {
   const { t } = useTranslation();
 
   return (
@@ -50,6 +51,11 @@ export const DocumentView = ({ details, lines, totals, notes }: Props): JSX.Elem
                   <Table.Td data-label={t("documents.product")}>{line.product_code}</Table.Td>
                   <Table.Td data-label={t("documents.description")} className={classes.text}>
                     {line.description}
+                    {lineNotes?.has(line.id) === true ? (
+                      <Text size="sm" c="dimmed">
+                        {lineNotes.get(line.id)}
+                      </Text>
+                    ) : null}
                   </Table.Td>
                   <Table.Td data-label={t("documents.quantity")} className={classes.right}>
                     {formatStockQuantity(line.quantity, line.unit)}

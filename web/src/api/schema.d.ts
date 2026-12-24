@@ -116,6 +116,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/invoices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list-invoices"];
+        put?: never;
+        post: operations["create-invoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invoices/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get-invoice"];
+        put: operations["update-invoice"];
+        post?: never;
+        delete: operations["delete-invoice"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orders": {
         parameters: {
             query?: never;
@@ -158,6 +190,54 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["cancel-order"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/{id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["close-order"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/{id}/invoiceable-lines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list-invoiceable-lines"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/{id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reopen-order"];
         delete?: never;
         options?: never;
         head?: never;
@@ -254,6 +334,22 @@ export interface paths {
         get: operations["list-stock-movements"];
         put?: never;
         post: operations["create-stock-movement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/proposed-due-date": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get-proposed-due-date"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -481,10 +577,113 @@ export interface components {
         };
         FieldError: {
             /** @enum {string} */
-            code: "already_used" | "in_use" | "invalid" | "other_year" | "out_of_range" | "required" | "stock_too_low" | "too_long" | "wrong_check_digit";
+            code: "already_used" | "below_invoiced" | "in_use" | "invalid" | "more_than_remaining" | "other_year" | "out_of_range" | "required" | "stock_too_low" | "too_long" | "wrong_check_digit";
             location: string;
         };
+        Invoice: {
+            /** Format: int64 */
+            customer_id: number;
+            customer_name: string;
+            /** Format: date */
+            date: string;
+            /** Format: date */
+            due_date: string;
+            /** Format: int64 */
+            id: number;
+            lines: components["schemas"]["InvoiceLine"][];
+            notes: string;
+            /** Format: int64 */
+            order_id: number | null;
+            /** Format: int64 */
+            order_number: number | null;
+            /** Format: int64 */
+            order_year: number | null;
+            /** @enum {string} */
+            status: "draft";
+            totals: components["schemas"]["DocumentTotals"];
+            /** Format: int64 */
+            version: number;
+        };
+        InvoiceInput: {
+            /** Format: int64 */
+            customer_id: number;
+            /** Format: date */
+            date: string;
+            /** Format: date */
+            due_date: string | null;
+            lines: components["schemas"]["InvoiceLineInput"][];
+            notes: string;
+            /** Format: int64 */
+            order_id: number | null;
+            /** Format: int64 */
+            version: number;
+        };
+        InvoiceLine: {
+            description: string;
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            net_cents: number;
+            net_unit_price: string;
+            /** Format: int64 */
+            order_line_id: number | null;
+            product_code: string;
+            /** Format: int64 */
+            product_id: number | null;
+            quantity: string;
+            unit: string;
+            vat_rate: components["schemas"]["VatRate"];
+        };
+        InvoiceLineInput: {
+            description: string;
+            /** Format: int64 */
+            id: number | null;
+            net_unit_price: string;
+            /** Format: int64 */
+            order_line_id: number | null;
+            /** Format: int64 */
+            product_id: number | null;
+            quantity: string;
+            unit: string;
+            /** Format: int64 */
+            vat_rate_id: number;
+        };
+        InvoicePage: {
+            items: components["schemas"]["InvoiceSummary"][];
+            /** Format: int64 */
+            total: number;
+        };
+        InvoiceSummary: {
+            /** Format: int64 */
+            customer_id: number;
+            customer_name: string;
+            /** Format: date */
+            date: string;
+            /** Format: date */
+            due_date: string;
+            /** Format: int64 */
+            gross_cents: number;
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            order_id: number | null;
+            /** Format: int64 */
+            order_number: number | null;
+            /** Format: int64 */
+            order_year: number | null;
+            /** @enum {string} */
+            status: "draft";
+        };
+        InvoiceableLine: {
+            available_quantity: string;
+            /** Format: int64 */
+            order_line_id: number;
+        };
+        InvoiceableLineList: {
+            items: components["schemas"]["InvoiceableLine"][];
+        };
         Order: {
+            actions: ("cancel" | "close" | "edit" | "invoice" | "reopen")[];
             /** Format: int64 */
             customer_id: number;
             customer_name: string;
@@ -499,7 +698,7 @@ export interface components {
             /** Format: int64 */
             number: number;
             /** @enum {string} */
-            status: "cancelled" | "open";
+            status: "cancelled" | "closed" | "invoiced" | "open" | "partly_invoiced";
             totals: components["schemas"]["DocumentTotals"];
             /** Format: int64 */
             version: number;
@@ -522,6 +721,7 @@ export interface components {
             description: string;
             /** Format: int64 */
             id: number;
+            invoiced_quantity: string;
             /** Format: int64 */
             net_cents: number;
             net_unit_price: string;
@@ -529,6 +729,7 @@ export interface components {
             /** Format: int64 */
             product_id: number | null;
             quantity: string;
+            remaining_quantity: string;
             unit: string;
             vat_rate: components["schemas"]["VatRate"];
         };
@@ -564,13 +765,13 @@ export interface components {
             /** Format: int64 */
             number: number;
             /** @enum {string} */
-            status: "cancelled" | "open";
+            status: "cancelled" | "closed" | "invoiced" | "open" | "partly_invoiced";
             /** Format: int64 */
             year: number;
         };
         Problem: {
             /** @enum {string} */
-            code: "bad_request" | "conflict" | "forbidden" | "internal_error" | "not_acceptable" | "not_found" | "order_not_open" | "outdated" | "payload_too_large" | "request_timeout" | "storage_unavailable" | "unauthorized" | "unsupported_media_type" | "validation_failed" | "vat_number_in_use";
+            code: "bad_request" | "conflict" | "forbidden" | "internal_error" | "not_acceptable" | "not_found" | "order_invoiced" | "order_not_open" | "outdated" | "payload_too_large" | "request_timeout" | "storage_unavailable" | "unauthorized" | "unsupported_media_type" | "validation_failed" | "vat_number_in_use";
             errors?: components["schemas"]["FieldError"][] | null;
             /** Format: int64 */
             status: number;
@@ -612,6 +813,14 @@ export interface components {
             items: components["schemas"]["Product"][];
             /** Format: int64 */
             total: number;
+        };
+        ProposedDueDate: {
+            /** Format: int64 */
+            days: number;
+            /** Format: date */
+            due_date: string;
+            /** @enum {string} */
+            source: "customer" | "default";
         };
         Setting: {
             default_value: components["schemas"]["SettingValue"];
@@ -1133,6 +1342,174 @@ export interface operations {
             };
         };
     };
+    "list-invoices": {
+        parameters: {
+            query?: {
+                page?: number;
+                page_size?: number;
+                search?: string;
+                customer_id?: number;
+                order_id?: number;
+                status?: "all" | "draft";
+                from?: string;
+                to?: string;
+                sort?: "customer" | "date" | "due_date" | "gross";
+                direction?: "asc" | "desc";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoicePage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "create-invoice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvoiceInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invoice"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-invoice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invoice"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "update-invoice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvoiceInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invoice"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "delete-invoice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     "list-orders": {
         parameters: {
             query?: {
@@ -1140,7 +1517,7 @@ export interface operations {
                 page_size?: number;
                 search?: string;
                 customer_id?: number;
-                status?: "all" | "cancelled" | "open";
+                status?: "all" | "cancelled" | "closed" | "invoiced" | "open" | "partly_invoiced";
                 from?: string;
                 to?: string;
                 sort?: "customer" | "date" | "gross" | "number";
@@ -1272,6 +1649,101 @@ export interface operations {
         };
     };
     "cancel-order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "close-order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-invoiceable-lines": {
+        parameters: {
+            query?: {
+                invoice_id?: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceableLineList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "reopen-order": {
         parameters: {
             query?: never;
             header?: never;
@@ -1586,6 +2058,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StockLevel"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-proposed-due-date": {
+        parameters: {
+            query: {
+                customer_id: number;
+                date: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposedDueDate"];
                 };
             };
             /** @description Error */

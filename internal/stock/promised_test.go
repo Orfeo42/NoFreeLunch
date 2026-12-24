@@ -9,8 +9,11 @@ import (
 
 	"github.com/Orfeo42/NoFreeLunch/internal/check"
 	"github.com/Orfeo42/NoFreeLunch/internal/customer"
+	"github.com/Orfeo42/NoFreeLunch/internal/documentline"
 	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
+	"github.com/Orfeo42/NoFreeLunch/internal/invoice"
 	"github.com/Orfeo42/NoFreeLunch/internal/order"
+	"github.com/Orfeo42/NoFreeLunch/internal/settings"
 	"github.com/Orfeo42/NoFreeLunch/internal/stock"
 	"github.com/Orfeo42/NoFreeLunch/internal/testdb"
 )
@@ -59,4 +62,40 @@ func TestPromised(t *testing.T) {
 		assert.False(t, level.BelowMinimum)
 		assert.Equal(t, []stock.Level{level}, page.Items)
 	})
+}
+
+func TestPromisedInvoiced(t *testing.T) {
+	db := testdb.New(t)
+
+	t.Run("a draft does not reduce it and a closed order keeps the invoiced part", func(t *testing.T) {
+		service := reset(t, db)
+		id := add(t, db, "A", "Alpha", "0")
+		orderID := promise(t, db, id, "10")
+		source, err := order.NewService(db).Get(t.Context(), orderID)
+		require.NoError(t, err)
+		drafts := invoice.NewService(db, customer.NewService(db), settings.NewService(db))
+		_, err = drafts.Create(t.Context(), billed(source.CustomerID, &source.ID, &source.Lines[0].ID, id), 0)
+		require.NoError(t, err)
+		_, err = drafts.Create(t.Context(), billed(source.CustomerID, nil, nil, id), 0)
+		require.NoError(t, err)
+
+		open, err := service.Level(t.Context(), id)
+		require.NoError(t, err)
+		_, err = order.NewService(db).Close(t.Context(), orderID)
+		require.NoError(t, err)
+		closed, err := service.Level(t.Context(), id)
+
+		require.NoError(t, err)
+		assert.Equal(t, "10", open.Promised.String())
+		assert.Equal(t, "4", closed.Promised.String())
+	})
+}
+
+func billed(customerID int64, orderID, orderLineID *int64, productID int64) invoice.Draft {
+	return invoice.Draft{
+		OrderID: orderID, CustomerID: customerID, Date: today, DueDate: new(today),
+		Lines: []invoice.LineDraft{{OrderLineID: orderLineID, Draft: documentline.Draft{
+			ProductID: &productID, Description: "Widget", Quantity: "4", NetUnitPrice: "1", VatRateID: 1,
+		}}},
+	}
 }

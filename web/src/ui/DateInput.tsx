@@ -6,6 +6,8 @@ type Props = {
   value: string;
   onChange: (value: string) => void;
   error?: ReactNode;
+  description?: ReactNode;
+  inputWrapperOrder?: ("label" | "input" | "description" | "error")[];
   min?: string;
   max?: string;
   required?: boolean;

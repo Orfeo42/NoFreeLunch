@@ -27,7 +27,7 @@ const (
 
 func reset(t *testing.T, db *sqlx.DB) *customer.Service {
 	t.Helper()
-	_, err := db.ExecContext(t.Context(), "TRUNCATE order_lines, orders, customers, settings, setting_changes")
+	_, err := db.ExecContext(t.Context(), "TRUNCATE invoice_lines, invoices, order_lines, orders, customers, settings, setting_changes")
 	require.NoError(t, err)
 	return customer.NewService(db)
 }
@@ -579,5 +579,36 @@ func TestList(t *testing.T) {
 		assert.Equal(t, []string{"100% a_b c\\d"}, search(t, service, "0%"))
 		assert.Equal(t, []string{"100% a_b c\\d"}, search(t, service, "a_b"))
 		assert.Equal(t, []string{"100% a_b c\\d"}, search(t, service, "c\\d"))
+	})
+}
+
+func TestLockUsable(t *testing.T) {
+	db := testdb.New(t)
+
+	t.Run("active, archived, kept and unknown", func(t *testing.T) {
+		service := reset(t, db)
+		active, err := service.Create(t.Context(), named("Active Example"), 0)
+		require.NoError(t, err)
+		archived, err := service.Create(t.Context(), named("Archived Example"), 0)
+		require.NoError(t, err)
+		_, err = service.Archive(t.Context(), archived.ID)
+		require.NoError(t, err)
+		tx, err := db.BeginTxx(t.Context(), nil)
+		require.NoError(t, err)
+		defer func() { require.NoError(t, tx.Rollback()) }()
+
+		usable, err := customer.LockUsable(t.Context(), tx, active.ID, 0)
+		require.NoError(t, err)
+		refused, err := customer.LockUsable(t.Context(), tx, archived.ID, 0)
+		require.NoError(t, err)
+		kept, err := customer.LockUsable(t.Context(), tx, archived.ID, archived.ID)
+		require.NoError(t, err)
+		unknown, err := customer.LockUsable(t.Context(), tx, missingID, 0)
+
+		require.NoError(t, err)
+		assert.True(t, usable)
+		assert.False(t, refused)
+		assert.True(t, kept)
+		assert.False(t, unknown)
 	})
 }

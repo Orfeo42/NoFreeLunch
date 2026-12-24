@@ -1,0 +1,212 @@
+package invoice
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/Orfeo42/NoFreeLunch/internal/documentline"
+	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
+)
+
+const (
+	listPath        = "/invoices"
+	itemPath        = "/invoices/{id}"
+	invoiceablePath = "/orders/{id}/invoiceable-lines"
+	proposedDuePath = "/proposed-due-date"
+)
+
+type invoiceLineInput struct {
+	ID           *int64 `json:"id"`
+	OrderLineID  *int64 `json:"order_line_id"`
+	ProductID    *int64 `json:"product_id"`
+	Description  string `json:"description" minLength:"1" maxLength:"500"`
+	Quantity     string `json:"quantity" maxLength:"30"`
+	Unit         string `json:"unit" maxLength:"20"`
+	NetUnitPrice string `json:"net_unit_price" maxLength:"30"`
+	VatRateID    int64  `json:"vat_rate_id" minimum:"1"`
+}
+
+type invoiceInput struct {
+	OrderID    *int64             `json:"order_id"`
+	CustomerID int64              `json:"customer_id" minimum:"1"`
+	Date       string             `json:"date" format:"date"`
+	DueDate    *string            `json:"due_date" format:"date"`
+	Notes      string             `json:"notes" maxLength:"2000"`
+	Lines      []invoiceLineInput `json:"lines" minItems:"1" maxItems:"200" nullable:"false"`
+	Version    int64              `json:"version" minimum:"0"`
+}
+
+type invoiceSummary Summary
+
+type invoicePage struct {
+	Items []invoiceSummary `json:"items" nullable:"false"`
+	Total int64            `json:"total"`
+}
+
+type listInput struct {
+	httpapi.Paging
+
+	Search     string            `query:"search" maxLength:"100"`
+	CustomerID int64             `query:"customer_id" minimum:"1"`
+	OrderID    int64             `query:"order_id" minimum:"1"`
+	Status     Status            `query:"status" default:"all" enum:"all,draft"`
+	From       string            `query:"from" format:"date"`
+	To         string            `query:"to" format:"date"`
+	Sort       Sort              `query:"sort" default:"date" enum:"customer,date,due_date,gross"`
+	Direction  httpapi.Direction `query:"direction" default:"desc" enum:"asc,desc"`
+}
+
+type idInput struct {
+	ID int64 `path:"id" minimum:"1"`
+}
+
+type createInput struct {
+	Body invoiceInput
+}
+
+type updateInput struct {
+	ID   int64 `path:"id" minimum:"1"`
+	Body invoiceInput
+}
+
+type invoiceableInput struct {
+	ID        int64 `path:"id" minimum:"1"`
+	InvoiceID int64 `query:"invoice_id" minimum:"1"`
+}
+
+type invoiceableLineList struct {
+	Items []InvoiceableLine `json:"items" nullable:"false"`
+}
+
+type invoiceableOutput struct {
+	Body invoiceableLineList
+}
+
+type proposedDueInput struct {
+	CustomerID int64  `query:"customer_id" required:"true" minimum:"1"`
+	Date       string `query:"date" required:"true" format:"date"`
+}
+
+type proposedDueOutput struct {
+	Body ProposedDueDate
+}
+
+type invoiceOutput struct {
+	Body Invoice
+}
+
+type pageOutput struct {
+	Body invoicePage
+}
+
+func (s *Service) Register(api huma.API) {
+	httpapi.Register(api, huma.Operation{OperationID: "list-invoices", Method: http.MethodGet, Path: listPath},
+		func(ctx context.Context, input *listInput) (*pageOutput, error) {
+			page, err := s.List(ctx, Filter{
+				Search:     input.Search,
+				CustomerID: input.CustomerID,
+				OrderID:    input.OrderID,
+				Status:     input.Status,
+				From:       input.From,
+				To:         input.To,
+				Sort:       input.Sort,
+				Direction:  input.Direction,
+				Paging:     input.Paging,
+			})
+			if err != nil {
+				return nil, err
+			}
+			items := make([]invoiceSummary, 0, len(page.Items))
+			for _, summary := range page.Items {
+				items = append(items, invoiceSummary(summary))
+			}
+			return &pageOutput{Body: invoicePage{Items: items, Total: page.Total}}, nil
+		})
+	httpapi.Register(api, huma.Operation{
+		OperationID: "create-invoice", Method: http.MethodPost, Path: listPath, DefaultStatus: http.StatusCreated,
+	}, func(ctx context.Context, input *createInput) (*invoiceOutput, error) {
+		created, err := s.Create(ctx, toDraft(input.Body), input.Body.Version)
+		if err != nil {
+			return nil, err
+		}
+		return &invoiceOutput{Body: created}, nil
+	})
+	s.registerRecord(api)
+	s.registerProposals(api)
+}
+
+func (s *Service) registerProposals(api huma.API) {
+	httpapi.Register(api, huma.Operation{
+		OperationID: "list-invoiceable-lines", Method: http.MethodGet, Path: invoiceablePath,
+	}, func(ctx context.Context, input *invoiceableInput) (*invoiceableOutput, error) {
+		lines, err := s.InvoiceableLines(ctx, input.ID, input.InvoiceID)
+		if err != nil {
+			return nil, err
+		}
+		return &invoiceableOutput{Body: invoiceableLineList{Items: lines}}, nil
+	})
+	httpapi.Register(api, huma.Operation{
+		OperationID: "get-proposed-due-date", Method: http.MethodGet, Path: proposedDuePath,
+	}, func(ctx context.Context, input *proposedDueInput) (*proposedDueOutput, error) {
+		proposed, err := s.ProposedDueDate(ctx, input.CustomerID, input.Date)
+		if err != nil {
+			return nil, err
+		}
+		return &proposedDueOutput{Body: proposed}, nil
+	})
+}
+
+func (s *Service) registerRecord(api huma.API) {
+	httpapi.Register(api, huma.Operation{OperationID: "get-invoice", Method: http.MethodGet, Path: itemPath},
+		func(ctx context.Context, input *idInput) (*invoiceOutput, error) {
+			found, err := s.Get(ctx, input.ID)
+			if err != nil {
+				return nil, err
+			}
+			return &invoiceOutput{Body: found}, nil
+		})
+	httpapi.Register(api, huma.Operation{OperationID: "update-invoice", Method: http.MethodPut, Path: itemPath},
+		func(ctx context.Context, input *updateInput) (*invoiceOutput, error) {
+			saved, err := s.Update(ctx, input.ID, toDraft(input.Body), input.Body.Version)
+			if err != nil {
+				return nil, err
+			}
+			return &invoiceOutput{Body: saved}, nil
+		})
+	httpapi.Register(api, huma.Operation{
+		OperationID: "delete-invoice", Method: http.MethodDelete, Path: itemPath, DefaultStatus: http.StatusNoContent,
+	}, func(ctx context.Context, input *idInput) (*struct{}, error) {
+		if err := s.Delete(ctx, input.ID); err != nil {
+			return nil, err
+		}
+		return &struct{}{}, nil
+	})
+}
+
+func toDraft(input invoiceInput) Draft {
+	lines := make([]LineDraft, 0, len(input.Lines))
+	for _, line := range input.Lines {
+		lines = append(lines, LineDraft{
+			OrderLineID: line.OrderLineID,
+			Draft: documentline.Draft{
+				ID:           line.ID,
+				ProductID:    line.ProductID,
+				Description:  line.Description,
+				Quantity:     line.Quantity,
+				Unit:         line.Unit,
+				NetUnitPrice: line.NetUnitPrice,
+				VatRateID:    line.VatRateID,
+			},
+		})
+	}
+	return Draft{
+		OrderID:    input.OrderID,
+		CustomerID: input.CustomerID,
+		Date:       input.Date,
+		DueDate:    input.DueDate,
+		Notes:      input.Notes,
+		Lines:      lines,
+	}
+}

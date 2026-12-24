@@ -43,6 +43,7 @@ const (
 	restoreCustomer = `UPDATE customers SET archived_at = NULL, version = version + 1, updated_at = now()
 		WHERE id = :id AND archived_at IS NOT NULL
 		RETURNING ` + customerColumns
+	lockArchived    = `SELECT archived_at IS NOT NULL FROM customers WHERE id = :id FOR SHARE`
 	selectDuplicate = `SELECT EXISTS (SELECT 1 FROM customers
 			WHERE vat_identity(country, vat_number) = vat_identity(:address.country, :vat_number)
 				AND archived_at IS NULL AND id <> :id)
@@ -276,4 +277,20 @@ func normalize(details Details) (Details, []apperr.FieldError) {
 		apperr.FieldError{Location: "body.email", Code: email},
 	)
 	return normalized, slices.DeleteFunc(fields, func(field apperr.FieldError) bool { return field.Code == "" })
+}
+
+func LockUsable(ctx context.Context, tx *sqlx.Tx, id, keptID int64) (bool, error) {
+	query, args, err := tx.BindNamed(lockArchived, Customer{ID: id})
+	if err != nil {
+		return false, apperr.Wrap(err, "bind customer lock")
+	}
+	var archived bool
+	err = tx.GetContext(ctx, &archived, query, args...)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, apperr.Wrap(err, "lock customer")
+	}
+	return !archived || id == keptID, nil
 }

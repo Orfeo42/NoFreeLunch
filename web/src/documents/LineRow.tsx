@@ -21,6 +21,7 @@ type Props = {
   amount: number | undefined;
   rates: VatRate[];
   errors: LineErrors;
+  note: string | undefined;
   onChange: (index: number, patch: Partial<LineValues>) => void;
   onRemove: (index: number) => void;
 };
@@ -34,7 +35,16 @@ const rateLabel = (rate: VatRate, rates: VatRate[]): string => {
   return rate.archived ? i18n.t("documents.archivedRateOption", { label }) : label;
 };
 
-const Row = ({ index, line, amount, rates, errors, onChange, onRemove }: Props): JSX.Element => {
+const Row = ({
+  index,
+  line,
+  amount,
+  rates,
+  errors,
+  note,
+  onChange,
+  onRemove,
+}: Props): JSX.Element => {
   const { t } = useTranslation();
   const number = index + 1;
   const path = `lines.${String(index)}`;
@@ -66,36 +76,48 @@ const Row = ({ index, line, amount, rates, errors, onChange, onRemove }: Props):
         </Text>
       )}
       <div className={classes.product}>
-        <ProductPicker
-          size={SIZE}
-          label={t("documents.product")}
-          aria-label={named(t("documents.product"))}
-          data-path={`${path}.product_id`}
-          placeholder={t("documents.freeLine")}
-          clearable
-          value={line.product_id}
-          code={line.product_code}
-          error={errors.product_id}
-          onChange={(product) => {
-            onChange(
-              index,
-              product === null
-                ? { product_id: null, product_code: "" }
-                : {
-                    product_id: product.id,
-                    product_code: product.code,
-                    description: product.name,
-                    unit: product.unit,
-                    net_unit_price: decimalText(
-                      product.net_unit_price,
-                      i18n.resolvedLanguage ?? "it",
-                    ),
-                    vat_rate_id: product.vat_rate.archived ? "" : String(product.vat_rate.id),
-                    picked_rate: product.vat_rate,
-                  },
-            );
-          }}
-        />
+        {(line.order_line_id ?? null) !== null ? (
+          <TextInput
+            size={SIZE}
+            label={t("documents.product")}
+            aria-label={named(t("documents.product"))}
+            data-path={`${path}.product_id`}
+            readOnly
+            value={line.product_id === null ? t("documents.freeLine") : line.product_code}
+            error={errors.product_id}
+          />
+        ) : (
+          <ProductPicker
+            size={SIZE}
+            label={t("documents.product")}
+            aria-label={named(t("documents.product"))}
+            data-path={`${path}.product_id`}
+            placeholder={t("documents.freeLine")}
+            clearable
+            value={line.product_id}
+            code={line.product_code}
+            error={errors.product_id}
+            onChange={(product) => {
+              onChange(
+                index,
+                product === null
+                  ? { product_id: null, product_code: "" }
+                  : {
+                      product_id: product.id,
+                      product_code: product.code,
+                      description: product.name,
+                      unit: product.unit,
+                      net_unit_price: decimalText(
+                        product.net_unit_price,
+                        i18n.resolvedLanguage ?? "it",
+                      ),
+                      vat_rate_id: product.vat_rate.archived ? "" : String(product.vat_rate.id),
+                      picked_rate: product.vat_rate,
+                    },
+              );
+            }}
+          />
+        )}
       </div>
       <Textarea
         className={classes.description}
@@ -180,6 +202,11 @@ const Row = ({ index, line, amount, rates, errors, onChange, onRemove }: Props):
       >
         <IconTrash size={ICON_SIZE} aria-hidden />
       </ActionIcon>
+      {note === undefined ? null : (
+        <Text className={classes.note} size="sm" c="dimmed">
+          {note}
+        </Text>
+      )}
     </li>
   );
 };
@@ -193,6 +220,7 @@ export const LineRow = memo(
   (previous, next) =>
     previous.index === next.index &&
     previous.amount === next.amount &&
+    previous.note === next.note &&
     previous.rates === next.rates &&
     previous.onChange === next.onChange &&
     previous.onRemove === next.onRemove &&

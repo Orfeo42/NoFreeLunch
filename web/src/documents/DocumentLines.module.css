@@ -29,6 +29,7 @@
 
 .number,
 .problem,
+.note,
 .product,
 .description {
   grid-column: 1 / -1;
@@ -84,7 +85,8 @@
     white-space: nowrap;
   }
 
-  .problem {
+  .problem,
+  .note {
     grid-column: 1 / -1;
   }
 

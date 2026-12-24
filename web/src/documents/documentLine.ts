@@ -11,7 +11,10 @@ export const QUANTITY_DECIMALS = 3;
 export const PRICE_DECIMALS = 4;
 const DEFAULT_QUANTITY = "1";
 
-export type DocumentLine = components["schemas"]["OrderLine"];
+export type DocumentLine = Omit<
+  components["schemas"]["OrderLine"],
+  "invoiced_quantity" | "remaining_quantity"
+>;
 export type DocumentLineInput = components["schemas"]["OrderLineInput"];
 export type VatRate = components["schemas"]["VatRate"];
 export type TotalsLine = components["schemas"]["TotalsLineInput"];
@@ -19,6 +22,7 @@ export type TotalsLine = components["schemas"]["TotalsLineInput"];
 export type LineValues = {
   key: string;
   id: number | null;
+  order_line_id?: number | null;
   product_id: number | null;
   product_code: string;
   description: string;

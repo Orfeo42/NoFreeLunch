@@ -39,23 +39,7 @@ func failure(ctx context.Context, operationID string, err error) error {
 	}
 
 	code, _ := errors.AsType[apperr.CodeError](err)
-	status, listed := map[apperr.CodeError]int{
-		apperr.ErrBadRequest:           http.StatusBadRequest,
-		apperr.ErrUnauthorized:         http.StatusUnauthorized,
-		apperr.ErrForbidden:            http.StatusForbidden,
-		apperr.ErrNotFound:             http.StatusNotFound,
-		apperr.ErrNotAcceptable:        http.StatusNotAcceptable,
-		apperr.ErrRequestTimeout:       http.StatusRequestTimeout,
-		apperr.ErrConflict:             http.StatusConflict,
-		apperr.ErrOutdated:             http.StatusConflict,
-		apperr.ErrVATNumberInUse:       http.StatusConflict,
-		apperr.ErrOrderNotOpen:         http.StatusConflict,
-		apperr.ErrPayloadTooLarge:      http.StatusRequestEntityTooLarge,
-		apperr.ErrUnsupportedMediaType: http.StatusUnsupportedMediaType,
-		apperr.ErrValidation:           http.StatusUnprocessableEntity,
-		apperr.ErrStorageUnavailable:   http.StatusServiceUnavailable,
-		apperr.ErrInternal:             http.StatusInternalServerError,
-	}[code]
+	status, listed := statuses()[code]
 	if !listed {
 		code, status = apperr.ErrInternal, http.StatusInternalServerError
 	}
@@ -91,4 +75,25 @@ func failure(ctx context.Context, operationID string, err error) error {
 		return huma.ErrorWithHeaders(response, headersErr.GetHeaders())
 	}
 	return response
+}
+
+func statuses() map[apperr.CodeError]int {
+	return map[apperr.CodeError]int{
+		apperr.ErrBadRequest:           http.StatusBadRequest,
+		apperr.ErrUnauthorized:         http.StatusUnauthorized,
+		apperr.ErrForbidden:            http.StatusForbidden,
+		apperr.ErrNotFound:             http.StatusNotFound,
+		apperr.ErrNotAcceptable:        http.StatusNotAcceptable,
+		apperr.ErrRequestTimeout:       http.StatusRequestTimeout,
+		apperr.ErrConflict:             http.StatusConflict,
+		apperr.ErrOutdated:             http.StatusConflict,
+		apperr.ErrVATNumberInUse:       http.StatusConflict,
+		apperr.ErrOrderNotOpen:         http.StatusConflict,
+		apperr.ErrOrderInvoiced:        http.StatusConflict,
+		apperr.ErrPayloadTooLarge:      http.StatusRequestEntityTooLarge,
+		apperr.ErrUnsupportedMediaType: http.StatusUnsupportedMediaType,
+		apperr.ErrValidation:           http.StatusUnprocessableEntity,
+		apperr.ErrStorageUnavailable:   http.StatusServiceUnavailable,
+		apperr.ErrInternal:             http.StatusInternalServerError,
+	}
 }

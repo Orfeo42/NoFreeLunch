@@ -7,6 +7,7 @@ import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
 import { api, ApiError } from "../api/client";
 import { APP_NAME } from "../appName";
+import { DOCUMENT_FILTERS } from "../documents/filterRules";
 import { Amount } from "../ui/Amount";
 import classes from "../ui/cells.module.css";
 import { DateText } from "../ui/DateText";
@@ -14,7 +15,6 @@ import { ListPage } from "../ui/ListPage";
 import { NEW_ID } from "../ui/recordState";
 import { LIST_PAGE_SIZE, useListParams } from "../ui/useListParams";
 import { wideScreen } from "../ui/wideScreen";
-import { parseWholeNumber } from "../ui/wholeNumber";
 import { ORDER_LIST_KEY, ORDER_STATUSES, orderNumber } from "./order";
 import type { OrderSummary } from "./order";
 import { OrderFilters } from "./OrderFilters";
@@ -22,20 +22,13 @@ import { OrderStatusBadge } from "./OrderStatusBadge";
 
 const ICON_SIZE = 28;
 
-const isId = (text: string): boolean => (parseWholeNumber(text) ?? 0) > 0;
-
-const isDate = (text: string): boolean => {
-  const date = new Date(`${text}T00:00:00Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(`${text}T`);
-};
-
 export const OrdersPage = (): JSX.Element => {
   const { t } = useTranslation();
   useDocumentTitle(`${t("ordersPage.title")} · ${APP_NAME}`);
   const list = useListParams({
     sorts: ["date", "number", "customer", "gross"],
     direction: "desc",
-    filters: { status: ORDER_STATUSES, customer_id: isId, from: isDate, to: isDate },
+    filters: { status: ORDER_STATUSES, ...DOCUMENT_FILTERS },
   });
   const { search, sort, direction, page, filters } = list;
   const orders = useQuery({

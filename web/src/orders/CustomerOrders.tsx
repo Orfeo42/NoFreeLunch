@@ -1,21 +1,13 @@
-import { Anchor, Button, Group, Stack, Text } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
-import { IconPlus } from "@tabler/icons-react";
 import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router";
 import { api, ApiError } from "../api/client";
-import { Amount } from "../ui/Amount";
-import { DateText } from "../ui/DateText";
-import { QueryState } from "../ui/QueryState";
+import { DocumentCard } from "../documents/DocumentCard";
 import { NEW_ID } from "../ui/recordState";
-import { TitledCard } from "../ui/TitledCard";
-import classes from "./CustomerOrders.module.css";
 import { ORDER_LIST_KEY, orderNumber } from "./order";
 import { OrderStatusBadge } from "./OrderStatusBadge";
 
 const SHOWN = 5;
-const ICON_SIZE = 18;
 
 type Props = {
   customerId: number;
@@ -38,49 +30,36 @@ export const CustomerOrders = ({ customerId, archived }: Props): JSX.Element => 
       }
       return data;
     },
+    select: (data) => ({
+      total: data.total,
+      rows: data.items.map((order) => ({
+        id: order.id,
+        to: `/orders/${String(order.id)}`,
+        name: t("ordersPage.name", { number: orderNumber(order) }),
+        date: order.date,
+        badge: <OrderStatusBadge status={order.status} />,
+        cents: order.gross_cents,
+      })),
+    }),
   });
 
   return (
-    <TitledCard title={t("ordersPage.title")}>
-      <QueryState query={orders}>
-        {(data) =>
-          data.items.length === 0 ? (
-            <Text c="dimmed">{t("ordersPage.noneForCustomer")}</Text>
-          ) : (
-            <Stack gap="sm">
-              <ul className={classes.list}>
-                {data.items.map((order) => (
-                  <li key={order.id} className={classes.row}>
-                    <Anchor component={Link} to={`/orders/${String(order.id)}`}>
-                      {t("ordersPage.name", { number: orderNumber(order) })}
-                    </Anchor>
-                    <DateText value={order.date} />
-                    <OrderStatusBadge status={order.status} />
-                    <span className={classes.total}>
-                      <Amount cents={order.gross_cents} />
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <Anchor component={Link} to={`/orders?customer_id=${String(customerId)}`}>
-                {t("ordersPage.allOfCustomer", { count: data.total })}
-              </Anchor>
-            </Stack>
-          )
-        }
-      </QueryState>
-      {archived ? null : (
-        <Group>
-          <Button
-            component={Link}
-            to={`/orders/${NEW_ID}?customer=${String(customerId)}`}
-            variant="default"
-            leftSection={<IconPlus size={ICON_SIZE} aria-hidden />}
-          >
-            {t("ordersPage.newOrder")}
-          </Button>
-        </Group>
-      )}
-    </TitledCard>
+    <DocumentCard
+      title={t("ordersPage.title")}
+      query={orders}
+      emptyText={t("ordersPage.noneForCustomer")}
+      all={{
+        to: `/orders?customer_id=${String(customerId)}`,
+        label: t("ordersPage.allOfCustomer", { count: orders.data?.total ?? 0 }),
+      }}
+      create={
+        archived
+          ? undefined
+          : {
+              to: `/orders/${NEW_ID}?customer=${String(customerId)}`,
+              label: t("ordersPage.newOrder"),
+            }
+      }
+    />
   );
 };

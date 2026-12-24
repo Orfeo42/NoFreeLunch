@@ -18,6 +18,7 @@ type Props = {
   rates: VatRate[];
   amounts: ReadonlyMap<string, number>;
   errors: Record<string, ReactNode>;
+  notes?: ReadonlyMap<string, string>;
   onChange: (index: number, patch: Partial<LineValues>) => void;
   onAdd: (line: LineValues) => void;
   onRemove: (index: number) => void;
@@ -29,7 +30,10 @@ const errorText = (error: ReactNode): string | undefined =>
 const lineErrors = (errors: Record<string, ReactNode>, index: number): LineErrors => {
   const path = `lines.${String(index)}`;
   const found: LineErrors = {};
-  const whole = errorText(errors[path]) ?? errorText(errors[`${path}.id`]);
+  const whole =
+    errorText(errors[path]) ??
+    errorText(errors[`${path}.id`]) ??
+    errorText(errors[`${path}.order_line_id`]);
   if (whole !== undefined) {
     found.line = whole;
   }
@@ -47,6 +51,7 @@ export const DocumentLines = ({
   rates,
   amounts,
   errors,
+  notes,
   onChange,
   onAdd,
   onRemove,
@@ -121,6 +126,7 @@ export const DocumentLines = ({
                   amount={priced === null ? undefined : amounts.get(priceSignature(priced))}
                   rates={rates}
                   errors={lineErrors(errors, index)}
+                  note={notes?.get(line.key)}
                   onChange={onChange}
                   onRemove={remove}
                 />

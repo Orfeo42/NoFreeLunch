@@ -10,6 +10,7 @@ type Props = {
   saved: boolean;
   onDiscard: () => void;
   cancelPath?: string;
+  ready?: boolean;
 };
 
 export const FormActions = ({
@@ -18,9 +19,10 @@ export const FormActions = ({
   saved,
   onDiscard,
   cancelPath,
+  ready = false,
 }: Props): JSX.Element => {
   const { t } = useTranslation();
-  const inactive = !changed || saving;
+  const inactive = !(changed || ready) || saving;
 
   return (
     <Group gap="sm">

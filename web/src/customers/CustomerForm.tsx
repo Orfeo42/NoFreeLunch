@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { api, ApiError } from "../api/client";
 import type { components } from "../api/schema";
 import { i18n } from "../i18n/i18n";
+import { CustomerInvoices } from "../invoices/CustomerInvoices";
 import { CustomerOrders } from "../orders/CustomerOrders";
 import { useSettings } from "../settings/useSettings";
 import { AddressFields } from "../ui/AddressFields";
@@ -234,7 +235,12 @@ export const CustomerForm = ({ customer, query }: Props): JSX.Element => {
             />
           </TitledCard>
         </RecordForm>
-        {creating ? null : <CustomerOrders customerId={customer.id} archived={customer.archived} />}
+        {creating ? null : (
+          <>
+            <CustomerOrders customerId={customer.id} archived={customer.archived} />
+            <CustomerInvoices customerId={customer.id} archived={customer.archived} />
+          </>
+        )}
       </Stack>
     </>
   );
