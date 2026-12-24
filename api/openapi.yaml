@@ -86,6 +86,7 @@ components:
         method:
           enum:
             - bank_transfer
+            - bank_receipt
             - card
             - cash
             - check
@@ -137,6 +138,7 @@ components:
         method:
           enum:
             - bank_transfer
+            - bank_receipt
             - card
             - cash
             - check

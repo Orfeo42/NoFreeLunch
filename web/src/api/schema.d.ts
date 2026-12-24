@@ -678,7 +678,7 @@ export interface components {
             /** Format: int64 */
             id: number;
             /** @enum {string} */
-            method: "bank_transfer" | "card" | "cash" | "check" | "other";
+            method: "bank_transfer" | "bank_receipt" | "card" | "cash" | "check" | "other";
             /** Format: int64 */
             net_cents: number | null;
             note: string;
@@ -694,7 +694,7 @@ export interface components {
             /** Format: int64 */
             gross_cents: number;
             /** @enum {string} */
-            method: "bank_transfer" | "card" | "cash" | "check" | "other";
+            method: "bank_transfer" | "bank_receipt" | "card" | "cash" | "check" | "other";
             note: string;
             /** Format: int64 */
             vat_rate_id: number | null;
