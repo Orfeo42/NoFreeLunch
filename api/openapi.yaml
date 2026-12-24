@@ -1,5 +1,122 @@
 components:
   schemas:
+    Address:
+      additionalProperties: false
+      properties:
+        city:
+          maxLength: 100
+          type: string
+        country:
+          pattern: ^[A-Z]{2}$
+          type: string
+        postal_code:
+          maxLength: 16
+          type: string
+        province:
+          maxLength: 50
+          type: string
+        street:
+          maxLength: 200
+          type: string
+      required:
+        - street
+        - postal_code
+        - city
+        - province
+        - country
+      type: object
+    Company:
+      additionalProperties: false
+      properties:
+        address:
+          $ref: "#/components/schemas/Address"
+        bank_name:
+          type: string
+        certified_email:
+          type: string
+        email:
+          type: string
+        iban:
+          type: string
+        logo_version:
+          type: string
+        name:
+          type: string
+        phone:
+          type: string
+        tax_code:
+          type: string
+        vat_number:
+          type: string
+        version:
+          format: int64
+          type: integer
+        website:
+          type: string
+      required:
+        - version
+        - logo_version
+        - name
+        - vat_number
+        - tax_code
+        - address
+        - email
+        - certified_email
+        - phone
+        - website
+        - bank_name
+        - iban
+      type: object
+    CompanyInput:
+      additionalProperties: false
+      properties:
+        address:
+          $ref: "#/components/schemas/Address"
+        bank_name:
+          maxLength: 100
+          type: string
+        certified_email:
+          maxLength: 254
+          type: string
+        email:
+          maxLength: 254
+          type: string
+        iban:
+          maxLength: 42
+          type: string
+        name:
+          maxLength: 200
+          minLength: 1
+          type: string
+        phone:
+          maxLength: 50
+          type: string
+        tax_code:
+          maxLength: 20
+          type: string
+        vat_number:
+          maxLength: 20
+          type: string
+        version:
+          format: int64
+          minimum: 0
+          type: integer
+        website:
+          maxLength: 200
+          type: string
+      required:
+        - name
+        - vat_number
+        - tax_code
+        - address
+        - email
+        - certified_email
+        - phone
+        - website
+        - bank_name
+        - iban
+        - version
+      type: object
     FieldError:
       additionalProperties: false
       properties:
@@ -8,6 +125,8 @@ components:
             - invalid
             - out_of_range
             - required
+            - too_long
+            - wrong_check_digit
           type: string
         location:
           type: string
@@ -26,6 +145,7 @@ components:
             - internal_error
             - not_acceptable
             - not_found
+            - outdated
             - payload_too_large
             - request_timeout
             - unauthorized
@@ -169,6 +289,109 @@ info:
   version: dev
 openapi: 3.1.0
 paths:
+  /api/v1/company:
+    get:
+      operationId: get-company
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Company"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+    put:
+      operationId: update-company
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompanyInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Company"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+  /api/v1/company/logo:
+    delete:
+      operationId: delete-company-logo
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Company"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+    get:
+      operationId: get-company-logo
+      responses:
+        "200":
+          content:
+            image/jpeg:
+              schema:
+                contentMediaType: application/octet-stream
+                format: binary
+                type: string
+            image/png:
+              schema:
+                contentMediaType: application/octet-stream
+                format: binary
+                type: string
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+    put:
+      operationId: update-company-logo
+      requestBody:
+        content:
+          image/jpeg:
+            schema:
+              contentMediaType: application/octet-stream
+              format: binary
+              type: string
+          image/png:
+            schema:
+              contentMediaType: application/octet-stream
+              format: binary
+              type: string
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Company"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
   /api/v1/settings:
     get:
       operationId: list-settings

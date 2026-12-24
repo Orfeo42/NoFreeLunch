@@ -4,7 +4,6 @@ import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
 import { api, ApiError } from "../api/client";
 import { APP_NAME } from "../appName";
-import { PageHeader } from "../ui/PageHeader";
 import { QueryState } from "../ui/QueryState";
 import { EditableSettings } from "./EditableSettings";
 import { SETTINGS_KEY } from "./queryKeys";
@@ -12,7 +11,7 @@ import { SettingsHistory } from "./SettingsHistory";
 
 export const SettingsPage = (): JSX.Element => {
   const { t } = useTranslation();
-  useDocumentTitle(`${t("settingsPage.title")} · ${APP_NAME}`);
+  useDocumentTitle(`${t("settingsPage.tabs.general")} · ${t("settingsPage.title")} · ${APP_NAME}`);
   const settings = useQuery({
     queryKey: SETTINGS_KEY,
     queryFn: async ({ signal }) => {
@@ -26,7 +25,6 @@ export const SettingsPage = (): JSX.Element => {
 
   return (
     <>
-      <PageHeader title={t("settingsPage.title")} />
       <QueryState query={settings}>
         {(data) => <EditableSettings settings={data.items} />}
       </QueryState>

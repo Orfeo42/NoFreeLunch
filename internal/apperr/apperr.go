@@ -23,6 +23,7 @@ const (
 	ErrNotAcceptable        CodeError = "not_acceptable"
 	ErrRequestTimeout       CodeError = "request_timeout"
 	ErrConflict             CodeError = "conflict"
+	ErrOutdated             CodeError = "outdated"
 	ErrPayloadTooLarge      CodeError = "payload_too_large"
 	ErrUnsupportedMediaType CodeError = "unsupported_media_type"
 	ErrValidation           CodeError = "validation_failed"
@@ -38,6 +39,7 @@ func Codes() []CodeError {
 		ErrNotAcceptable,
 		ErrRequestTimeout,
 		ErrConflict,
+		ErrOutdated,
 		ErrPayloadTooLarge,
 		ErrUnsupportedMediaType,
 		ErrValidation,
@@ -50,9 +52,11 @@ func Codes() []CodeError {
 type FieldCode string
 
 const (
-	FieldInvalid    FieldCode = "invalid"
-	FieldOutOfRange FieldCode = "out_of_range"
-	FieldRequired   FieldCode = "required"
+	FieldInvalid         FieldCode = "invalid"
+	FieldOutOfRange      FieldCode = "out_of_range"
+	FieldRequired        FieldCode = "required"
+	FieldTooLong         FieldCode = "too_long"
+	FieldWrongCheckDigit FieldCode = "wrong_check_digit"
 )
 
 func FieldCodes() []FieldCode {
@@ -60,6 +64,8 @@ func FieldCodes() []FieldCode {
 		FieldInvalid,
 		FieldOutOfRange,
 		FieldRequired,
+		FieldTooLong,
+		FieldWrongCheckDigit,
 	}
 	slices.Sort(codes)
 	return codes

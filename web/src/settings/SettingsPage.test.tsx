@@ -157,9 +157,11 @@ describe("SettingsPage", () => {
     expect(restoreButton()).not.toBeInTheDocument();
     expect(saveButton()).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByText("Nessuna modifica")).toBeInTheDocument();
-    expect(document.title).toBe("Impostazioni · NoFreeLunch");
+    expect(document.title).toBe("Generali · Impostazioni · NoFreeLunch");
     expect(
-      within(screen.getByRole("navigation")).getByRole("link", { name: "Impostazioni" }),
+      within(screen.getByRole("navigation", { name: "Sezioni" })).getByRole("link", {
+        name: "Impostazioni",
+      }),
     ).toHaveAttribute("aria-current", "page");
   });
 
@@ -432,7 +434,9 @@ describe("SettingsPage", () => {
     const user = userEvent.setup();
     const { router } = await open();
     await type(user, "45");
-    const home = within(screen.getByRole("navigation")).getByRole("link", { name: "Home" });
+    const home = within(screen.getByRole("navigation", { name: "Sezioni" })).getByRole("link", {
+      name: "Home",
+    });
 
     await user.click(home);
     await user.click(await screen.findByRole("button", { name: "Resta" }));
@@ -454,7 +458,11 @@ describe("SettingsPage", () => {
       expect(screen.getByRole("status")).toHaveTextContent("Salvato");
     });
 
-    await user.click(within(screen.getByRole("navigation")).getByRole("link", { name: "Home" }));
+    await user.click(
+      within(screen.getByRole("navigation", { name: "Sezioni" })).getByRole("link", {
+        name: "Home",
+      }),
+    );
 
     expect(await screen.findByRole("heading", { level: 2, name: "Home" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

@@ -65,18 +65,22 @@ export const Shell = (): JSX.Element => {
           data-closed={!opened || undefined}
         >
           <AppShell.Section grow>
-            {SECTIONS.map((section) => (
-              <NavLink
-                key={section.key}
-                component={Link}
-                to={section.path}
-                label={t(`sections.${section.key}`)}
-                leftSection={<section.icon size={ICON_SIZE} aria-hidden />}
-                active={location.pathname === section.path}
-                aria-current={location.pathname === section.path ? "page" : undefined}
-                onClick={close}
-              />
-            ))}
+            {SECTIONS.map((section) => {
+              const exact = location.pathname === section.path;
+              const within = location.pathname.startsWith(`${section.path}/`);
+              return (
+                <NavLink
+                  key={section.key}
+                  component={Link}
+                  to={section.path}
+                  label={t(`sections.${section.key}`)}
+                  leftSection={<section.icon size={ICON_SIZE} aria-hidden />}
+                  active={exact || within}
+                  aria-current={exact ? "page" : within || undefined}
+                  onClick={close}
+                />
+              );
+            })}
           </AppShell.Section>
           <AppShell.Section>
             <ColorSchemeControl />
