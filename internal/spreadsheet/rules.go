@@ -207,7 +207,7 @@ func (p *planner) addReceipt(totals *yearTotals, found pending) {
 	if found.amount.rounded {
 		p.report(totals, found.row, "rounded to cents")
 	}
-	if found.paid.state == cellNumber && found.paid.cents != found.amount.cents {
+	if found.paid.state == cellNumber && !found.paid.isNothing() && found.paid.cents != found.amount.cents {
 		p.report(totals, found.row, "paid amount differs from the cash receipt, not taken over")
 	}
 	method, known := toMethod(found.row.method)

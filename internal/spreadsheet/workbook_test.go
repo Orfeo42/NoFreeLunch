@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"io"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -161,7 +162,8 @@ func TestReadWorkbook(t *testing.T) {
 		_, err := readWorkbook(bytes.NewReader(content(t, file)), currentYear)
 
 		require.ErrorIs(t, err, apperr.ErrValidation)
-		require.ErrorContains(t, err, `two sheets for the same year: "2024" and "2024 "`)
+		require.ErrorContains(t, err, "two sheets for the same year")
+		assert.Subset(t, apperr.Attrs(err), []slog.Attr{slog.String("sheet", "2024"), slog.String("other_sheet", "2024 ")})
 	})
 
 	t.Run("refuses two customer sheets", func(t *testing.T) {
@@ -171,7 +173,9 @@ func TestReadWorkbook(t *testing.T) {
 		_, err := readWorkbook(bytes.NewReader(content(t, file)), currentYear)
 
 		require.ErrorIs(t, err, apperr.ErrValidation)
-		require.ErrorContains(t, err, `two customer sheets: "Totale  per Cliente" and "Totale per Cliente"`)
+		require.ErrorContains(t, err, "two customer sheets")
+		assert.Subset(t, apperr.Attrs(err),
+			[]slog.Attr{slog.String("sheet", "Totale  per Cliente"), slog.String("other_sheet", "Totale per Cliente")})
 	})
 
 	t.Run("refuses a file that is not a workbook", func(t *testing.T) {
@@ -214,6 +218,10 @@ func TestDamagedSheet(t *testing.T) {
 		thirdRow     = `<row r="3"`
 		rowsStart    = `<sheetData>`
 		earlyEnd     = `<sheetData></sheetData><sheetData>`
+		menuPart     = "xl/worksheets/sheet4.xml"
+		anchored     = `<oleObjects><oleObject><objectPr><anchor><from>` +
+			`<xdr:row xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing">1</xdr:row>` +
+			`</from></anchor></objectPr></oleObject></oleObjects></worksheet>`
 	)
 	whole := func(t *testing.T) []byte {
 		t.Helper()
@@ -248,6 +256,17 @@ func TestDamagedSheet(t *testing.T) {
 	})
 
 	t.Run("fails on a damaged ignored sheet", func(t *testing.T) {
-		require.ErrorContains(t, read(patched(t, whole(t), ignoredPart, thirdRow, `<row r="3"<`)), "read ignored sheet")
+		err := read(patched(t, whole(t), ignoredPart, thirdRow, `<row r="3"<`))
+
+		require.ErrorContains(t, err, "read ignored sheet")
+		assert.Contains(t, apperr.Attrs(err), slog.String("sheet", "Appunti"))
+	})
+
+	t.Run("accepts an empty sheet with an embedded object", func(t *testing.T) {
+		file := newWorkbook(t, nil, fixtureSheet{name: "2024", rows: []sheetRow{{amount: "1"}}})
+		_, err := file.NewSheet("Menu")
+		require.NoError(t, err)
+
+		require.NoError(t, read(patched(t, content(t, file), menuPart, `</worksheet>`, anchored)))
 	})
 }

@@ -130,16 +130,16 @@ func (w *workbook) addSheet(opened *excelize.File, name string, currentYear int)
 		return w.addYear(opened, name, year)
 	case normalized(name) == customerSheet:
 		if w.customers != nil {
-			return apperr.New(apperr.ErrValidation, "two customer sheets: "+
-				strconv.Quote(w.customersFrom)+" and "+strconv.Quote(name))
+			return apperr.New(apperr.ErrValidation, "two customer sheets",
+				slog.String("sheet", w.customersFrom), slog.String("other_sheet", name))
 		}
 		w.customersFrom = name
 		w.customers, err = readCustomers(opened, name)
-		return err
+		return apperr.Wrap(err, "read customers", slog.String("sheet", name))
 	default:
 		rows, err := countRows(opened, name)
 		if err != nil {
-			return err
+			return apperr.Wrap(err, "count rows", slog.String("sheet", name))
 		}
 		w.ignored = append(w.ignored, ignoredSheet{name: name, rows: rows})
 	}
@@ -149,8 +149,8 @@ func (w *workbook) addSheet(opened *excelize.File, name string, currentYear int)
 func (w *workbook) addYear(opened *excelize.File, name string, year int) error {
 	same := slices.IndexFunc(w.years, func(sheet yearSheet) bool { return sheet.year == year })
 	if same >= 0 {
-		return apperr.New(apperr.ErrValidation,
-			"two sheets for the same year: "+strconv.Quote(w.years[same].name)+" and "+strconv.Quote(name))
+		return apperr.New(apperr.ErrValidation, "two sheets for the same year",
+			slog.String("sheet", w.years[same].name), slog.String("other_sheet", name))
 	}
 	sheet, err := readYear(opened, name, year)
 	if err != nil {

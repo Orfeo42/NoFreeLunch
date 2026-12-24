@@ -481,6 +481,9 @@ func TestToPlan(t *testing.T) {
 		row.number = ""
 
 		assert.Empty(t, planned(t, row).issues)
+
+		row.paid = "0"
+		assert.Empty(t, planned(t, row).issues)
 	})
 
 	t.Run("rule 11: an unknown method is other with the text in the note", func(t *testing.T) {
