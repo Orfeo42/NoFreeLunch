@@ -97,6 +97,77 @@ func TestCodes(t *testing.T) {
 	})
 }
 
+func declaredFieldCodes(t *testing.T) []apperr.FieldCode {
+	t.Helper()
+	paths, err := filepath.Glob("*.go")
+	require.NoError(t, err)
+	require.NotEmpty(t, paths)
+	var codes []apperr.FieldCode
+	for _, path := range paths {
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+		require.NoError(t, err)
+		ast.Inspect(file, func(node ast.Node) bool {
+			spec, ok := node.(*ast.ValueSpec)
+			if !ok {
+				return true
+			}
+			kind, ok := spec.Type.(*ast.Ident)
+			if !ok || kind.Name != "FieldCode" {
+				return true
+			}
+			for _, value := range spec.Values {
+				literal, ok := value.(*ast.BasicLit)
+				require.True(t, ok)
+				code, err := strconv.Unquote(literal.Value)
+				require.NoError(t, err)
+				codes = append(codes, apperr.FieldCode(code))
+			}
+			return true
+		})
+	}
+	return codes
+}
+
+func TestFieldCodes(t *testing.T) {
+	t.Run("lists every declared code", func(t *testing.T) {
+		assert.ElementsMatch(t, declaredFieldCodes(t), apperr.FieldCodes())
+	})
+
+	t.Run("is sorted", func(t *testing.T) {
+		assert.IsIncreasing(t, apperr.FieldCodes())
+	})
+}
+
+func TestNewValidation(t *testing.T) {
+	fields := []apperr.FieldError{{Location: "body.name", Code: apperr.FieldRequired}}
+	err := apperr.Wrap(apperr.NewValidation("bad customer", fields), "save")
+
+	t.Run("is a validation error", func(t *testing.T) {
+		require.ErrorIs(t, err, apperr.ErrValidation)
+		var code apperr.CodeError
+		require.ErrorAs(t, err, &code)
+		assert.Equal(t, apperr.ErrValidation, code)
+		assert.EqualError(t, err, "save: validation_failed: bad customer")
+	})
+
+	t.Run("keeps the fields", func(t *testing.T) {
+		var invalid *apperr.ValidationError
+		require.ErrorAs(t, err, &invalid)
+		assert.Equal(t, fields, invalid.Fields)
+		assert.EqualError(t, invalid, "validation_failed")
+	})
+
+	t.Run("adds the fields and the origin to the log", func(t *testing.T) {
+		attrs := apperr.Attrs(err)
+
+		require.Len(t, attrs, 2)
+		assert.Equal(t, "fields", attrs[0].Key)
+		origins, ok := attrs[1].Value.Any().([]string)
+		require.True(t, ok)
+		assert.Regexp(t, `^apperr_test\.go:\d+$`, origins[0])
+	})
+}
+
 func TestAttrs(t *testing.T) {
 	t.Run("collects the whole chain with innermost origin first", func(t *testing.T) {
 		inner := apperr.New(apperr.ErrValidation, "wrong value", slog.String("field", "name"))

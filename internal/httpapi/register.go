@@ -36,19 +36,23 @@ func Register[I, O any](api huma.API, op huma.Operation, handler func(context.Co
 			code, status = apperr.ErrInternal, http.StatusInternalServerError
 		}
 
-		var response huma.StatusError = &problem{
+		coded := &problem{
 			Title:   http.StatusText(status),
 			Status:  status,
 			Code:    code,
 			handled: true,
 		}
+		if invalid, ok := errors.AsType[*apperr.ValidationError](err); ok && code == apperr.ErrValidation {
+			coded.Errors = invalid.Fields
+		}
+		var response huma.StatusError = coded
 		var causes []slog.Attr
 		if statusErr, ok := errors.AsType[huma.StatusError](err); ok {
 			response = statusErr
 			if model, ok := errors.AsType[*problem](statusErr); ok {
 				redacted := *model
 				redacted.handled = true
-				causes = redactServerError(&redacted)
+				causes = takeCauses(&redacted)
 				response = &redacted
 			}
 		}

@@ -14,10 +14,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/testcontainers/testcontainers-go"
-	"github.com/testcontainers/testcontainers-go/modules/postgres"
 
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
+	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
+	"github.com/Orfeo42/NoFreeLunch/internal/testdb/testserver"
 	"github.com/Orfeo42/NoFreeLunch/internal/testutil"
 )
 
@@ -50,6 +50,14 @@ func assertNeedsConfiguration(t *testing.T, args ...string) {
 	require.ErrorContains(t, run(t.Context(), args, io.Discard), "load configuration")
 }
 
+func TestRegistrars(t *testing.T) {
+	t.Run("registers without a database", func(t *testing.T) {
+		_, spec := httpapi.New(openAPIVersion, registrars(nil)...)
+
+		assert.Contains(t, spec.Paths, "/api/v1/settings")
+	})
+}
+
 func TestRun(t *testing.T) {
 	t.Run("openapi writes the document without configuration", func(t *testing.T) {
 		t.Setenv("POSTGRES_HOST", "")
@@ -60,6 +68,9 @@ func TestRun(t *testing.T) {
 		assert.Contains(t, stdout.String(), "title: NoFreeLunch")
 		assert.Contains(t, stdout.String(), "/api/v1/version")
 		assert.Contains(t, stdout.String(), "operationId: get-version")
+		assert.Contains(t, stdout.String(), "operationId: list-settings")
+		assert.Contains(t, stdout.String(), "operationId: update-settings")
+		assert.Contains(t, stdout.String(), "operationId: list-setting-changes")
 	})
 
 	t.Run("refuses unknown command", func(t *testing.T) {
@@ -95,23 +106,14 @@ func TestRun(t *testing.T) {
 }
 
 func TestMigrateThenServe(t *testing.T) {
-	if testing.Short() {
-		t.Skip("integration test needs postgres")
-	}
-	container, err := postgres.Run(t.Context(), "postgres:19.0-alpine3.25", postgres.BasicWaitStrategies())
-	testcontainers.CleanupContainer(t, container)
-	require.NoError(t, err)
-	host, err := container.Host(t.Context())
-	require.NoError(t, err)
-	port, err := container.MappedPort(t.Context(), "5432/tcp")
-	require.NoError(t, err)
+	database := testserver.NewDatabase(t)
 
-	t.Setenv("POSTGRES_HOST", host)
-	t.Setenv("POSTGRES_PORT", strconv.Itoa(int(port.Num())))
-	t.Setenv("POSTGRES_USER", "postgres")
-	t.Setenv("POSTGRES_PASSWORD", "postgres")
-	t.Setenv("POSTGRES_DB", "postgres")
-	t.Setenv("POSTGRES_SSLMODE", "disable")
+	t.Setenv("POSTGRES_HOST", database.Host)
+	t.Setenv("POSTGRES_PORT", strconv.Itoa(int(database.Port)))
+	t.Setenv("POSTGRES_USER", database.User)
+	t.Setenv("POSTGRES_PASSWORD", database.Password)
+	t.Setenv("POSTGRES_DB", database.Database)
+	t.Setenv("POSTGRES_SSLMODE", database.SSLMode)
 
 	t.Run("serve refuses pending migrations", func(t *testing.T) {
 		t.Setenv("HTTP_PORT", strconv.Itoa(int(testutil.FreePort(t))))

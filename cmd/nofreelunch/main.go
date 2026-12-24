@@ -10,12 +10,15 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/jmoiron/sqlx"
+
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
 	"github.com/Orfeo42/NoFreeLunch/internal/config"
 	"github.com/Orfeo42/NoFreeLunch/internal/health"
 	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
 	"github.com/Orfeo42/NoFreeLunch/internal/postgres"
 	"github.com/Orfeo42/NoFreeLunch/internal/server"
+	"github.com/Orfeo42/NoFreeLunch/internal/settings"
 	"github.com/Orfeo42/NoFreeLunch/internal/webui"
 )
 
@@ -64,7 +67,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 	case command == migrateCommand:
 		return migrate(ctx)
 	case command == openAPICommand:
-		_, spec := httpapi.New(openAPIVersion)
+		_, spec := httpapi.New(openAPIVersion, registrars(nil)...)
 		document, err := spec.YAML()
 		if err != nil {
 			return apperr.Wrap(err, "encode openapi document")
@@ -78,21 +81,23 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 	}
 }
 
+func registrars(db *sqlx.DB) []httpapi.Registrar {
+	return []httpapi.Registrar{
+		settings.NewService(db).Register,
+	}
+}
+
 func serve(ctx context.Context) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return apperr.Wrap(err, "load configuration")
 	}
-	handler, _ := httpapi.New(cfg.Version)
+	var ui http.Handler
 	if cfg.WebDir != "" {
-		ui, err := webui.NewHandler(cfg.WebDir)
+		ui, err = webui.NewHandler(cfg.WebDir)
 		if err != nil {
 			return apperr.Wrap(err, "open web interface")
 		}
-		mux := http.NewServeMux()
-		mux.Handle("/api/", handler)
-		mux.Handle("/", ui)
-		handler = httpapi.Recover(mux)
 	}
 	db, err := postgres.Open(ctx, cfg.Postgres)
 	if err != nil {
@@ -100,6 +105,13 @@ func serve(ctx context.Context) error {
 	}
 	if err := postgres.CheckMigrated(ctx, db); err != nil {
 		return apperr.Wrap(errors.Join(err, db.Close()), "check database")
+	}
+	handler, _ := httpapi.New(cfg.Version, registrars(db)...)
+	if ui != nil {
+		mux := http.NewServeMux()
+		mux.Handle("/api/", handler)
+		mux.Handle("/", ui)
+		handler = httpapi.Recover(mux)
 	}
 	err = server.Run(ctx,
 		server.New(cfg.HTTPPort, handler),
