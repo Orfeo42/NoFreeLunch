@@ -19,7 +19,6 @@ import type { CashReceipt } from "./cashReceipt";
 
 const REASON_LENGTH = 500;
 const REASON_ROWS = 3;
-const LOOKUP_SIZE = 100;
 
 type Props = {
   receipt: CashReceipt;
@@ -67,24 +66,17 @@ export const ReceiptDialog = ({ receipt: opened, onClose }: Props): JSX.Element 
   const code = cancel.error instanceof ApiError ? cancel.error.problem?.code : undefined;
   const elsewhere = code === "receipt_cancelled";
   const current = useQuery({
-    queryKey: [...CASH_RECEIPT_KEY, "cancelled", opened.id],
+    queryKey: [...CASH_RECEIPT_KEY, "record", opened.id],
     enabled: elsewhere,
     queryFn: async ({ signal }) => {
-      const { data, response } = await api.GET("/api/v1/cash-receipts", {
-        params: {
-          query: {
-            status: "cancelled",
-            from: opened.date,
-            to: opened.date,
-            page_size: LOOKUP_SIZE,
-          },
-        },
+      const { data, response } = await api.GET("/api/v1/cash-receipts/{id}", {
+        params: { path: { id: opened.id } },
         signal,
       });
       if (data === undefined) {
         throw new ApiError(response.status, null);
       }
-      return data.items.find((item) => item.id === opened.id) ?? null;
+      return data;
     },
   });
 

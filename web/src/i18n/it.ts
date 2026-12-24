@@ -490,7 +490,7 @@ export const italian = {
     vatRate: "Aliquota IVA",
     noRate: "Non specificata",
     ratesUnread: "Non è stato possibile leggere le aliquote.",
-    rateGone: "L'aliquota non è più disponibile: sceglila di nuovo.",
+    rateGone: "L'aliquota non è più disponibile: scegline un'altra o «Non specificata».",
     status: "Stato",
     activeFilter: "Validi",
     cancelledFilter: "Annullati",

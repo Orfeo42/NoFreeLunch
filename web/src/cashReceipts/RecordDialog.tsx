@@ -2,7 +2,7 @@ import { Alert, Button, Group, NativeSelect, Stack, Text, TextInput } from "@man
 import { useForm } from "@mantine/form";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { IconAlertCircle } from "@tabler/icons-react";
-import { use, useRef } from "react";
+import { use, useRef, useState } from "react";
 import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
 import { api, ApiError } from "../api/client";
@@ -20,6 +20,7 @@ import { useVatRates } from "../vatRates/useVatRates";
 import { CASH_RECEIPT_KEY } from "./cashReceipt";
 
 type CashReceiptInput = components["schemas"]["CashReceiptInput"];
+type VatRate = components["schemas"]["VatRate"];
 
 type ReceiptValues = {
   date: string;
@@ -39,6 +40,7 @@ export const RecordDialog = ({ onClose }: Props): JSX.Element => {
   const announce = use(AnnounceContext);
   const rates = useVatRates("active");
   const sending = useRef(false);
+  const [picked, setPicked] = useState<VatRate | null>(null);
   const form = useForm<ReceiptValues>({
     initialValues: {
       date: today(),
@@ -79,9 +81,6 @@ export const RecordDialog = ({ onClose }: Props): JSX.Element => {
         date: { out_of_range: t("stockPage.dateOutOfRange") },
         vat_rate_id: { invalid: t("cashReceipts.rateGone") },
       });
-      if (errors["vat_rate_id"] !== undefined) {
-        form.setFieldValue("vat_rate_id", "");
-      }
       form.setErrors(errors);
       focusFirst(Object.keys(errors));
       if (errors["vat_rate_id"] !== undefined) {
@@ -90,6 +89,9 @@ export const RecordDialog = ({ onClose }: Props): JSX.Element => {
     },
   });
 
+  const active = rates.data?.items ?? [];
+  const offered =
+    picked === null || active.some((rate) => rate.id === picked.id) ? active : [...active, picked];
   const rejected = Object.keys(fieldErrors(save.error));
   const general =
     save.isError && (rejected.length === 0 || rejected.some((path) => !(path in form.values)));
@@ -145,14 +147,24 @@ export const RecordDialog = ({ onClose }: Props): JSX.Element => {
             {...form.getInputProps("vat_rate_id")}
             label={t("cashReceipts.vatRate")}
             {...(rates.isError ? { error: t("cashReceipts.ratesUnread") } : {})}
+            onChange={(event) => {
+              const { value } = event.currentTarget;
+              form.setFieldValue("vat_rate_id", value);
+              setPicked(offered.find((rate) => String(rate.id) === value) ?? null);
+            }}
             data={[
               { value: "", label: t("cashReceipts.noRate") },
-              ...(rates.data?.items ?? []).map((rate) => ({
+              ...offered.map((rate) => ({
                 value: String(rate.id),
-                label: t("productsPage.rateOption", {
-                  percentage: formatPercentage(rate.percentage),
-                  description: rate.description,
-                }),
+                label: t(
+                  active.includes(rate)
+                    ? "productsPage.rateOption"
+                    : "productsPage.archivedRateOption",
+                  {
+                    percentage: formatPercentage(rate.percentage),
+                    description: rate.description,
+                  },
+                ),
               })),
             ]}
           />

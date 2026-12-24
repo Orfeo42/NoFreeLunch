@@ -1918,6 +1918,30 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
           description: Error
+  /api/v1/cash-receipts/{id}:
+    get:
+      operationId: get-cash-receipt
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CashReceipt"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
   /api/v1/cash-receipts/{id}/cancel:
     post:
       operationId: cancel-cash-receipt

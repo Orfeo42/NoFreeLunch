@@ -464,7 +464,7 @@ export const english: typeof italian = {
     vatRate: "VAT rate",
     noRate: "Not specified",
     ratesUnread: "The VAT rates could not be read.",
-    rateGone: "The rate is no longer available: choose it again.",
+    rateGone: "The rate is no longer available: choose another or “Not specified”.",
     status: "Status",
     activeFilter: "Valid",
     cancelledFilter: "Cancelled",

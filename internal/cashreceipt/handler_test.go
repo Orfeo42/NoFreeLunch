@@ -37,6 +37,7 @@ func TestRegister(t *testing.T) {
 	t.Run("documents the operations", func(t *testing.T) {
 		assert.Equal(t, "list-cash-receipts", spec.Paths[receiptsPath].Get.OperationID)
 		assert.Equal(t, "create-cash-receipt", spec.Paths[receiptsPath].Post.OperationID)
+		assert.Equal(t, "get-cash-receipt", spec.Paths["/api/v1/cash-receipts/{id}"].Get.OperationID)
 		assert.Equal(t, "cancel-cash-receipt", spec.Paths["/api/v1/cash-receipts/{id}/cancel"].Post.OperationID)
 		rate := spec.Components.Schemas.Map()["CashReceipt"].Properties["vat_rate"]
 		assert.Len(t, rate.AnyOf, 2)
@@ -66,6 +67,25 @@ func TestRegister(t *testing.T) {
 		assert.Contains(t, again.Body.String(), `"code":"receipt_cancelled"`)
 		assert.Equal(t, http.StatusNotFound, unknown.Code)
 		assert.Contains(t, listed.Body.String(), `"total":1,"gross_cents":50}`)
+	})
+
+	t.Run("reads one receipt", func(t *testing.T) {
+		reset(t, db)
+		testutil.CaptureLogs(t)
+		send(t, handler, http.MethodPost, receiptsPath, newReceipt)
+
+		found := send(t, handler, http.MethodGet, receiptsPath+"/1", "")
+		send(t, handler, http.MethodPost, cancelPath, `{"reason":"twice"}`)
+		cancelled := send(t, handler, http.MethodGet, receiptsPath+"/1", "")
+		unknown := send(t, handler, http.MethodGet, receiptsPath+"/999", "")
+
+		assert.Equal(t, http.StatusOK, found.Code)
+		assert.Contains(t, found.Body.String(), `"id":1,"date":"2026-03-10","gross_cents":999,"vat_cents":180`)
+		assert.NotContains(t, found.Body.String(), `"cancel_reason":"twice"`)
+		assert.Equal(t, http.StatusOK, cancelled.Code)
+		assert.Contains(t, cancelled.Body.String(), `"cancel_reason":"twice"`)
+		assert.Equal(t, http.StatusNotFound, unknown.Code)
+		assert.Contains(t, unknown.Body.String(), `"code":"not_found"`)
 	})
 
 	t.Run("refused inputs", func(t *testing.T) {

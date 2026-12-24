@@ -47,6 +47,9 @@ const server = {
   sum: 0,
   queries: [] as string[],
   rateQueries: [] as string[],
+  rates: [] as VatRate[],
+  reads: [] as string[],
+  record: null as (() => Response) | null,
   sent: [] as { path: string; body: unknown }[],
   write: null as (() => Response) | null,
 };
@@ -95,7 +98,11 @@ const respond = async (request: Request): Promise<Response> => {
   }
   if (path === "vat-rates") {
     server.rateQueries.push(url.search);
-    return Response.json({ items: [RATE] });
+    return Response.json({ items: server.rates });
+  }
+  if (path.startsWith("cash-receipts/")) {
+    server.reads.push(path);
+    return server.record?.() ?? Response.json(server.receipts[0]);
   }
   if (path === "invoices") {
     return Response.json({ items: [], total: 0 });
@@ -108,6 +115,9 @@ beforeEach(() => {
   server.sum = 0;
   server.queries = [];
   server.rateQueries = [];
+  server.rates = [RATE];
+  server.reads = [];
+  server.record = null;
   server.sent = [];
   server.write = null;
   vi.mocked(fetch).mockImplementation((input) => {
@@ -329,8 +339,13 @@ describe("recording a cash receipt", () => {
     expect(field).toHaveFocus();
   });
 
-  it("drops a rate that is gone and reads the rates again", async () => {
-    refuse("body.vat_rate_id", "invalid");
+  it("keeps a rate that is gone selected until the user chooses", async () => {
+    server.write = () => {
+      server.rates = [];
+      return problem(UNPROCESSABLE, "validation_failed", [
+        { location: "body.vat_rate_id", code: "invalid" },
+      ]);
+    };
     const user = userEvent.setup();
     await openPage();
     const dialog = await openRecord(user);
@@ -339,15 +354,27 @@ describe("recording a cash receipt", () => {
     await user.selectOptions(rate, await within(dialog).findByRole("option", { name: /Ordin/ }));
     await user.click(button("Registra"));
 
+    await within(dialog).findByRole("option", { name: /Ordinaria \(archiviata\)/ });
+    expect(rate).toHaveValue("3");
+    expect(rate).toBeInvalid();
+    expect(rate).toHaveAccessibleDescription(
+      "L'aliquota non è più disponibile: scegline un'altra o «Non specificata».",
+    );
+
+    await user.click(button("Registra"));
     await waitFor(() => {
-      expect(rate).toHaveAccessibleDescription(
-        "L'aliquota non è più disponibile: sceglila di nuovo.",
-      );
+      expect(server.sent).toHaveLength(2);
     });
-    expect(rate).toHaveValue("");
-    await waitFor(() => {
-      expect(server.rateQueries).toHaveLength(2);
-    });
+    expect(server.sent.map((item) => (item.body as CashReceiptInput).vat_rate_id)).toEqual([3, 3]);
+    expect(rate).toHaveValue("3");
+
+    server.write = null;
+    await user.selectOptions(rate, "Non specificata");
+    expect(rate).toBeValid();
+    expect(within(dialog).queryByRole("option", { name: /Ordin/ })).not.toBeInTheDocument();
+    await user.click(button("Registra"));
+    await noDialog();
+    expect((server.sent[2]?.body as CashReceiptInput).vat_rate_id).toBeNull();
   });
 
   it("shows any other failure in the dialog and allows another try", async () => {
@@ -474,9 +501,25 @@ describe("cancelling a cash receipt", () => {
     });
     expect(dialog).toHaveTextContent("Annullato il");
     expect(screen.queryByRole("textbox", { name: "Motivo" })).not.toBeInTheDocument();
-    expect(server.queries).toContain(
-      "?status=cancelled&from=2026-03-20&to=2026-03-20&page_size=100",
-    );
+    expect(server.reads).toEqual(["cash-receipts/1"]);
+  });
+
+  it("says so when the current state cannot be read", async () => {
+    server.receipts = [receipt(1)];
+    server.write = () => problem(CONFLICT, "receipt_cancelled");
+    server.record = () => problem(SERVER_ERROR, "internal_error");
+    const user = userEvent.setup();
+    await openPage();
+    const dialog = await openDetails(user);
+    await user.click(button("Annulla incasso"));
+    await user.type(reason(), "Doppio");
+    await user.click(button("Annulla incasso"));
+
+    expect(await within(dialog).findByText("Errore interno del server.")).toBeInTheDocument();
+    expect(dialog).toHaveTextContent("L'incasso è già stato annullato.");
+    expect(
+      within(dialog).queryByRole("button", { name: "Annulla incasso" }),
+    ).not.toBeInTheDocument();
   });
 
   it("shows a refused reason at the field", async () => {

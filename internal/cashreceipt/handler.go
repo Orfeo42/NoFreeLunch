@@ -13,6 +13,7 @@ import (
 
 const (
 	listPath   = "/cash-receipts"
+	itemPath   = "/cash-receipts/{id}"
 	cancelPath = "/cash-receipts/{id}/cancel"
 )
 
@@ -43,6 +44,10 @@ type listInput struct {
 	Direction httpapi.Direction `query:"direction" default:"desc" enum:"asc,desc"`
 
 	httpapi.Paging
+}
+
+type itemInput struct {
+	ID int64 `path:"id" minimum:"1"`
 }
 
 type createInput struct {
@@ -89,6 +94,14 @@ func (s *Service) Register(api huma.API) {
 		}
 		return &cashReceiptOutput{Body: recorded}, nil
 	})
+	httpapi.Register(api, huma.Operation{OperationID: "get-cash-receipt", Method: http.MethodGet, Path: itemPath},
+		func(ctx context.Context, input *itemInput) (*cashReceiptOutput, error) {
+			found, err := s.get(ctx, input.ID)
+			if err != nil {
+				return nil, err
+			}
+			return &cashReceiptOutput{Body: found}, nil
+		})
 	httpapi.Register(api, huma.Operation{OperationID: "cancel-cash-receipt", Method: http.MethodPost, Path: cancelPath},
 		func(ctx context.Context, input *cancelInput) (*cashReceiptOutput, error) {
 			cancelled, err := s.Cancel(ctx, input.ID, input.Body.Reason)
