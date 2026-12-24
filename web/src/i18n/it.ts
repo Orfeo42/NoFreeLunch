@@ -563,6 +563,7 @@ export const italian = {
     conflict: "I dati sono in conflitto con quelli esistenti.",
     forbidden: "Non hai il permesso per questa operazione.",
     invoice_not_draft: "La fattura non è più una bozza.",
+    receipt_cancelled: "L'incasso è già stato annullato.",
     invoice_has_payments: "La fattura ha dei pagamenti: prima stornali.",
     invoice_not_issued: "La fattura non è emessa.",
     internal_error: "Errore interno del server.",

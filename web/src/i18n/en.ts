@@ -537,6 +537,7 @@ export const english: typeof italian = {
     conflict: "The data conflicts with existing data.",
     forbidden: "You are not allowed to do this.",
     invoice_not_draft: "The invoice is no longer a draft.",
+    receipt_cancelled: "The cash receipt is already cancelled.",
     invoice_has_payments: "The invoice has payments: reverse them first.",
     invoice_not_issued: "The invoice is not issued.",
     internal_error: "Internal server error.",
