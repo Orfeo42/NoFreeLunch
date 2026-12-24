@@ -443,7 +443,7 @@ func seedPaid(t *testing.T, db *sqlx.DB) *invoice.Service {
 	partly := issued(t, service, 2)
 	paid := issued(t, service, 3)
 	late := draft(free("1"))
-	late.Date, late.DueDate = "2026-02-01", yesterday
+	late.Date, late.DueDate = "2026-02-01", new(yesterday)
 	issue(t, service, create(t, service, late).ID, 4)
 	create(t, service, draft(free("1")))
 	cancel(t, service, issued(t, service, 5).ID)
