@@ -483,7 +483,7 @@ export const InvoiceForm = ({
             notes={notes}
             withReturn={creditNote}
             onChange={changeLine}
-            onAdd={addLine}
+            {...(credited === null ? { onAdd: addLine } : {})}
             onRemove={removeLine}
           />
           {missing.length === 0 ? null : (

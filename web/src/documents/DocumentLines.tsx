@@ -21,7 +21,7 @@ type Props = {
   notes?: ReadonlyMap<string, string>;
   withReturn?: boolean;
   onChange: (index: number, patch: Partial<LineValues>) => void;
-  onAdd: (line: LineValues) => void;
+  onAdd?: (line: LineValues) => void;
   onRemove: (index: number) => void;
 };
 
@@ -96,12 +96,17 @@ export const DocumentLines = ({
     const field = list.current?.querySelector<HTMLElement>(
       `[data-path="lines.${String(next)}.description"]`,
     );
-    (field ?? add.current)?.focus();
+    (field ?? add.current ?? list.current)?.focus();
   }, [lines.length]);
 
   return (
     <TitledCard title={t("documents.lines")}>
-      <div ref={list} className={classes.container}>
+      <div
+        ref={list}
+        className={classes.container}
+        data-path={onAdd === undefined ? "lines" : undefined}
+        tabIndex={onAdd === undefined ? -1 : undefined}
+      >
         <Stack gap="sm">
           {errorText(errors.lines) === undefined ? null : (
             <Text size="sm" c="var(--mantine-color-error)" role="alert">
@@ -138,26 +143,28 @@ export const DocumentLines = ({
               );
             })}
           </ul>
-          <Group gap="sm">
-            <Button
-              ref={add}
-              variant="default"
-              data-path="lines"
-              leftSection={<IconPlus size={ICON_SIZE} aria-hidden />}
-              disabled={full}
-              onClick={() => {
-                target.current = lines.length;
-                onAdd(blankLine(rates));
-              }}
-            >
-              {t("documents.addLine")}
-            </Button>
-            {full ? (
-              <Text size="sm" c="dimmed">
-                {t("documents.limit", { max: MAX_LINES })}
-              </Text>
-            ) : null}
-          </Group>
+          {onAdd === undefined ? null : (
+            <Group gap="sm">
+              <Button
+                ref={add}
+                variant="default"
+                data-path="lines"
+                leftSection={<IconPlus size={ICON_SIZE} aria-hidden />}
+                disabled={full}
+                onClick={() => {
+                  target.current = lines.length;
+                  onAdd(blankLine(rates));
+                }}
+              >
+                {t("documents.addLine")}
+              </Button>
+              {full ? (
+                <Text size="sm" c="dimmed">
+                  {t("documents.limit", { max: MAX_LINES })}
+                </Text>
+              ) : null}
+            </Group>
+          )}
         </Stack>
       </div>
     </TitledCard>

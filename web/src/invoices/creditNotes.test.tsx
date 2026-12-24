@@ -311,6 +311,24 @@ describe("credit note from an invoice", () => {
     });
   });
 
+  it("keeps to the lines and VAT rates of the invoice", async () => {
+    const user = userEvent.setup();
+    await openNewCredit();
+
+    expect(screen.queryByRole("button", { name: "Aggiungi riga" })).not.toBeInTheDocument();
+    expect(
+      within(screen.getByRole("combobox", { name: "IVA, riga 1" })).getAllByRole("option"),
+    ).toHaveLength(1);
+
+    await user.click(button("Rimuovi riga 2"));
+    await user.click(button("Rimuovi riga 1"));
+    expect(document.activeElement).toHaveAttribute("data-path", "lines");
+    await user.click(button("Salva"));
+
+    expect(await screen.findByText("Aggiungi almeno una riga.")).toBeInTheDocument();
+    expect(server.sent).toEqual([]);
+  });
+
   it("shows a refusal above what is left next to the quantity", async () => {
     const user = userEvent.setup();
     server.write = () =>

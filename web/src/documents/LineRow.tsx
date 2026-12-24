@@ -59,7 +59,9 @@ const Row = ({
   );
   const offered = [...rates, ...carried].filter(
     (rate) =>
-      !rate.archived || String(rate.id) === line.vat_rate_id || rate.id === line.kept_rate?.id,
+      String(rate.id) === line.vat_rate_id ||
+      ((line.credited_line_id ?? null) === null &&
+        (!rate.archived || rate.id === line.kept_rate?.id)),
   );
   const options = offered.map((rate) => ({
     value: String(rate.id),
