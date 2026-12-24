@@ -57,6 +57,12 @@ func TestToNumberE(t *testing.T) {
 		assert.EqualValues(t, 5, number)
 	})
 
+	t.Run("mark with a dot", func(t *testing.T) {
+		number, ok := toNumberE("E. 12")
+		assert.True(t, ok)
+		assert.EqualValues(t, 12, number)
+	})
+
 	t.Run("two marks", func(t *testing.T) {
 		_, ok := toNumberE("E5E")
 		assert.False(t, ok)

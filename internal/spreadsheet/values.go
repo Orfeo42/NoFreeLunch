@@ -103,7 +103,7 @@ func toNumberE(text string) (int64, bool) {
 		}
 		return unicode.ToUpper(r)
 	}, text)
-	found := regexp.MustCompile(`^(?:(\d+)(?:/?E)?|E(\d+))$`).FindStringSubmatch(compact)
+	found := regexp.MustCompile(`^(?:(\d+)(?:/?E)?|E\.?(\d+))$`).FindStringSubmatch(compact)
 	if found == nil {
 		return toNumber(compact)
 	}

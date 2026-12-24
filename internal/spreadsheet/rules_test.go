@@ -62,6 +62,13 @@ func TestToPlan(t *testing.T) {
 		assert.Empty(t, made.issues)
 	})
 
+	t.Run("rule 1: an amount of zero without customer and numbers is empty", func(t *testing.T) {
+		made := planned(t, sheetRow{line: 2, amount: "0"})
+
+		assert.Equal(t, 1, made.years[0].empty)
+		assert.Empty(t, made.issues)
+	})
+
 	t.Run("rule 1: a paid amount on an empty row is reported", func(t *testing.T) {
 		made := planned(t, sheetRow{line: 2, paid: "5"})
 

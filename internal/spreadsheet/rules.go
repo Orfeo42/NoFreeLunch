@@ -65,6 +65,11 @@ type pending struct {
 	date   string
 }
 
+func (p pending) isEmpty() bool {
+	withoutAmount := p.amount.state == cellEmpty || (p.amount.state == cellNumber && p.amount.cents == 0)
+	return withoutAmount && p.row.customer == "" && p.row.number == "" && p.row.numberE == ""
+}
+
 func toPlan(book workbook, today string) (plan, error) {
 	planning := planner{today: today, date1904: book.date1904, numbers: map[numberKey]numberUse{}}
 	for _, sheet := range book.years {
@@ -95,7 +100,7 @@ func (p *planner) add(row sheetRow, totals *yearTotals) {
 	found := pending{row: row, amount: toMoney(row.amount), paid: toMoney(row.paid)}
 	totals.fileCents += found.amount.cents
 	totals.filePaidCents += found.paid.cents
-	if found.amount.state == cellEmpty && row.customer == "" && row.number == "" && row.numberE == "" {
+	if found.isEmpty() {
 		totals.empty++
 		totals.notTakenPaidCents += found.paid.cents
 		if found.paid.cents != 0 {
