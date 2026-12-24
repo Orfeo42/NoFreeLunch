@@ -2,6 +2,7 @@ package order_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
@@ -13,11 +14,13 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/order"
 	"github.com/Orfeo42/NoFreeLunch/internal/product"
 	"github.com/Orfeo42/NoFreeLunch/internal/settings"
+	"github.com/Orfeo42/NoFreeLunch/internal/stock"
 	"github.com/Orfeo42/NoFreeLunch/internal/testdb"
 )
 
 func newInvoices(db *sqlx.DB) *invoice.Service {
-	return invoice.NewService(db, customers(db), settings.NewService(db))
+	config := settings.NewService(db)
+	return invoice.NewService(db, customers(db), config, stock.NewService(db, config, time.Now))
 }
 
 func bill(t *testing.T, db *sqlx.DB, source order.Order, position int, quantity string) {

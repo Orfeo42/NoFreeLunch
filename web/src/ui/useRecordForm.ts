@@ -38,7 +38,7 @@ export type RecordFormHandle<Values, Loaded> = RecordFormState<Values> & {
   adopt: (answer: Loaded) => Promise<void>;
 };
 
-const SUPERSEDING_CODES = ["outdated", "order_not_open"] as const;
+const SUPERSEDING_CODES = ["outdated", "order_not_open", "invoice_not_draft"] as const;
 
 const hasField = (values: object, path: string): boolean =>
   path

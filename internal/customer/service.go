@@ -157,11 +157,23 @@ func (s *Service) List(ctx context.Context, filter Filter) (Page, error) {
 }
 
 func (s *Service) Get(ctx context.Context, id int64) (Customer, error) {
-	customer, err := s.queryOne(ctx, selectCustomer, Customer{ID: id})
+	return Read(ctx, s.db, id)
+}
+
+func Read(ctx context.Context, queryer sqlx.QueryerContext, id int64) (Customer, error) {
+	query, args, err := sqlx.BindNamed(sqlx.DOLLAR, selectCustomer, Customer{ID: id})
+	if err != nil {
+		return Customer{}, apperr.Wrap(err, "bind customer")
+	}
+	var found Customer
+	err = sqlx.GetContext(ctx, queryer, &found, query, args...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Customer{}, apperr.New(apperr.ErrNotFound, "no customer")
 	}
-	return customer, err
+	if err != nil {
+		return Customer{}, apperr.Wrap(err, "read customer")
+	}
+	return found, nil
 }
 
 func (s *Service) Create(ctx context.Context, details Details, version int64) (Customer, error) {

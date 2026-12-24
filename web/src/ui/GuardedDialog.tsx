@@ -1,6 +1,6 @@
 import { Button, Group, Modal, Stack, Text } from "@mantine/core";
 import { useWindowEvent } from "@mantine/hooks";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { JSX, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -23,6 +23,22 @@ export const GuardedDialog = ({
   const [confirming, setConfirming] = useState(false);
   const content = useRef<HTMLDivElement>(null);
   const origin = useRef<Element | null>(null);
+  const wasBusy = useRef(busy);
+
+  useEffect(() => {
+    const finished = wasBusy.current && !busy;
+    wasBusy.current = busy;
+    const form = content.current;
+    if (!finished || form === null) {
+      return;
+    }
+    if (form.closest('[role="dialog"]')?.contains(document.activeElement) !== true) {
+      const target =
+        form.querySelector<HTMLElement>('[aria-invalid="true"]') ??
+        form.querySelector<HTMLElement>('[type="submit"]');
+      target?.focus();
+    }
+  }, [busy]);
 
   const requestClose = (): void => {
     if (busy) {

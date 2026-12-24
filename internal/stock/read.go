@@ -13,11 +13,13 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
 )
 
+const OnHandSum = `CAST(coalesce((SELECT sum(m.quantity) FROM stock_movements AS m WHERE m.product_id = p.id), 0)
+	AS bigint)`
+
 const (
 	levels = `(SELECT p.id, p.code, p.name, p.description, p.unit, p.minimum_quantity, p.track_stock,
 			p.archived_at IS NOT NULL AS archived,
-			CAST(coalesce((SELECT sum(m.quantity) FROM stock_movements AS m WHERE m.product_id = p.id), 0)
-				AS bigint) AS on_hand,
+			` + OnHandSum + ` AS on_hand,
 			coalesce(q.quantity, 0) AS promised
 		FROM products AS p
 		LEFT JOIN promised_quantities AS q ON q.product_id = p.id) AS l`
@@ -45,11 +47,12 @@ const (
 
 	selectProductExists = "SELECT EXISTS (SELECT 1 FROM products WHERE id = :product_id)"
 	countMovements      = "SELECT count(*) FROM stock_movements WHERE product_id = :product_id"
-	selectMovements     = `SELECT id, kind, to_char(movement_date, 'YYYY-MM-DD') AS movement_date, quantity, reason,
-			recorded_at
-		FROM stock_movements
-		WHERE product_id = :product_id
-		ORDER BY stock_movements.movement_date DESC, id DESC
+	selectMovements     = `SELECT m.id, m.kind, to_char(m.movement_date, 'YYYY-MM-DD') AS movement_date, m.quantity,
+			m.reason, m.recorded_at, m.invoice_id, i.number AS invoice_number, i.year AS invoice_year
+		FROM stock_movements AS m
+		LEFT JOIN invoices AS i ON i.id = m.invoice_id
+		WHERE m.product_id = :product_id
+		ORDER BY m.movement_date DESC, m.id DESC
 		LIMIT :limit OFFSET :offset`
 )
 
@@ -76,12 +79,15 @@ type Level struct {
 }
 
 type Movement struct {
-	ID         int64           `json:"id" db:"id"`
-	Kind       Kind            `json:"kind" db:"kind" enum:"correction,load,unload"`
-	Date       string          `json:"date" db:"movement_date" format:"date"`
-	Quantity   amount.Quantity `json:"quantity" db:"quantity"`
-	Reason     string          `json:"reason" db:"reason"`
-	RecordedAt time.Time       `json:"recorded_at" db:"recorded_at"`
+	ID            int64           `json:"id" db:"id"`
+	Kind          Kind            `json:"kind" db:"kind" enum:"correction,load,sale,sale_cancelled,unload"`
+	Date          string          `json:"date" db:"movement_date" format:"date"`
+	Quantity      amount.Quantity `json:"quantity" db:"quantity"`
+	Reason        string          `json:"reason" db:"reason"`
+	RecordedAt    time.Time       `json:"recorded_at" db:"recorded_at"`
+	InvoiceID     *int64          `json:"invoice_id" db:"invoice_id"`
+	InvoiceNumber *int64          `json:"invoice_number" db:"invoice_number"`
+	InvoiceYear   *int64          `json:"invoice_year" db:"invoice_year"`
 }
 
 type Filter struct {

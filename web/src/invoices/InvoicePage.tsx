@@ -18,9 +18,10 @@ import { RecordPage } from "../ui/RecordPage";
 import { recordKey } from "../ui/recordState";
 import { parseWholeNumber } from "../ui/wholeNumber";
 import { useVatRates } from "../vatRates/useVatRates";
-import { INVOICES_KEY, NEW_INVOICE } from "./invoice";
+import { INVOICES_KEY, invoiceNumber, NEW_INVOICE } from "./invoice";
 import type { Invoice } from "./invoice";
 import { InvoiceForm } from "./InvoiceForm";
+import { IssuedInvoice } from "./IssuedInvoice";
 
 const ICON_SIZE = 28;
 const NOTHING_AVAILABLE: ReadonlyMap<number, string> = new Map();
@@ -29,6 +30,7 @@ type Props = {
   invoice: Invoice;
   query: UseQueryResult<Invoice>;
   rates: VatRate[];
+  onUnsavedChange: (unsaved: boolean) => void;
 };
 
 const loadInvoice = async (id: number, signal: AbortSignal): Promise<Invoice> => {
@@ -124,6 +126,29 @@ const Draft = (props: Props): JSX.Element => {
   );
 };
 
+const InvoiceRecord = ({
+  invoice,
+  query,
+  rates,
+}: {
+  invoice: Invoice;
+  query: UseQueryResult<Invoice>;
+  rates: UseQueryResult<{ items: VatRate[] }>;
+}): JSX.Element => {
+  const [drafted] = useState(invoice.status === "draft");
+  const [unsaved, setUnsaved] = useState(false);
+
+  return invoice.status === "draft" || unsaved ? (
+    <QueryState query={rates}>
+      {(list) => (
+        <Draft invoice={invoice} query={query} rates={list.items} onUnsavedChange={setUnsaved} />
+      )}
+    </QueryState>
+  ) : (
+    <IssuedInvoice invoice={invoice} query={query} focusActions={drafted} />
+  );
+};
+
 export const InvoicePage = (): JSX.Element => {
   const { t } = useTranslation();
   const rates = useVatRates("all");
@@ -136,17 +161,16 @@ export const InvoicePage = (): JSX.Element => {
       newTitle={t("invoicesPage.newDraft")}
       newRecord={NEW_INVOICE}
       load={loadInvoice}
-      nameOf={() => t("invoicesPage.draftName")}
+      nameOf={(invoice) => {
+        const number = invoiceNumber(invoice);
+        return number === null ? t("invoicesPage.draftName") : t("invoicesPage.name", { number });
+      }}
       notFoundIcon={<IconFileOff size={ICON_SIZE} />}
       notFoundTitle={t("invoicesPage.notFoundTitle")}
       notFoundText={t("invoicesPage.notFoundText")}
       backLabel={t("invoicesPage.backToList")}
     >
-      {(invoice, query) => (
-        <QueryState query={rates}>
-          {(list) => <Draft invoice={invoice} query={query} rates={list.items} />}
-        </QueryState>
-      )}
+      {(invoice, query) => <InvoiceRecord invoice={invoice} query={query} rates={rates} />}
     </RecordPage>
   );
 };

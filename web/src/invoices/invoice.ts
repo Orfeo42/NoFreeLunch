@@ -2,6 +2,7 @@ import type { components } from "../api/schema";
 import { fromDocumentLine } from "../documents/documentLine";
 import type { LineValues } from "../documents/documentLine";
 import { i18n } from "../i18n/i18n";
+import { orderNumber } from "../orders/order";
 import type { Order } from "../orders/order";
 import { decimalText } from "../ui/decimal";
 
@@ -11,6 +12,8 @@ export type InvoiceInput = components["schemas"]["InvoiceInput"];
 
 export const INVOICES_KEY = ["invoices"] as const;
 export const INVOICE_LIST_KEY = [...INVOICES_KEY, "list"] as const;
+
+export const INVOICE_STATUSES = ["all", "draft", "issued", "cancelled"] as const;
 
 export const NEW_INVOICE: Invoice = {
   id: 0,
@@ -26,7 +29,17 @@ export const NEW_INVOICE: Invoice = {
   lines: [],
   totals: { net_cents: 0, vat_cents: 0, gross_cents: 0, vat_summary: [] },
   version: 0,
+  number: null,
+  year: null,
+  issued_at: null,
+  cancelled_at: null,
+  cancel_reason: "",
+  company: null,
+  customer: null,
 };
+
+export const invoiceNumber = ({ number, year }: Pick<Invoice, "number" | "year">): string | null =>
+  number === null || year === null ? null : orderNumber({ number, year });
 
 export const fromOrderLine = (line: Order["lines"][number], quantity: string): LineValues => ({
   ...fromDocumentLine(line, `order-line-${String(line.id)}`),

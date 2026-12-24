@@ -77,11 +77,12 @@ func TestOrderLock(t *testing.T) {
 	t.Run("reading what is left waits for nobody", func(t *testing.T) {
 		service := reset(t, db)
 		source := place(t, db, ordered("10"))
-		holder := hold(t, db, holdInvoice)
-		ctx, cancel := context.WithTimeout(t.Context(), readTimeout)
-		defer cancel()
+		made := create(t, service, from(source, linked(source.Lines[0], "4")))
+		holder := hold(t, db, "SELECT id FROM invoices FOR UPDATE")
+		ctx, stop := context.WithTimeout(t.Context(), readTimeout)
+		defer stop()
 
-		lines, err := service.InvoiceableLines(ctx, source.ID, 0)
+		lines, err := service.InvoiceableLines(ctx, source.ID, made.ID)
 
 		require.NoError(t, err)
 		assert.Equal(t, "10", lines[0].AvailableQuantity.String())

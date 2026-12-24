@@ -1,0 +1,372 @@
+import { Alert, Anchor, Button, Group, List, Stack, Text } from "@mantine/core";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import type { UseQueryResult } from "@tanstack/react-query";
+import { IconAlertCircle, IconAlertTriangle } from "@tabler/icons-react";
+import { useRef, useState } from "react";
+import type { JSX } from "react";
+import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
+import { api, ApiError } from "../api/client";
+import { errorMessage } from "../api/errorMessage";
+import classes from "../documents/DocumentView.module.css";
+import { Amount } from "../ui/Amount";
+import { DateText } from "../ui/DateText";
+import { formatStockQuantity } from "../ui/format";
+import { GuardedDialog } from "../ui/GuardedDialog";
+import { parseWholeNumber } from "../ui/wholeNumber";
+import { WholeNumberInput } from "../ui/WholeNumberInput";
+import { INVOICES_KEY } from "./invoice";
+import type { Invoice } from "./invoice";
+
+const MAX_NUMBER = 999999999;
+const YEAR_LENGTH = 4;
+const NUMBER_LOCATION = "body.number";
+const RELOADING_CODES = ["outdated", "invoice_not_draft"] as const;
+
+const COMPANY_TEXTS = {
+  "company.name": "issueInvoice.companyName",
+  "company.vat_number": "issueInvoice.companyVatNumber",
+  "company.address.street": "issueInvoice.street",
+  "company.address.postal_code": "issueInvoice.postalCode",
+  "company.address.city": "issueInvoice.city",
+  "company.address.country": "issueInvoice.country",
+} as const;
+
+const CUSTOMER_TEXTS = {
+  "customer.address.street": "issueInvoice.street",
+  "customer.address.postal_code": "issueInvoice.postalCode",
+  "customer.address.city": "issueInvoice.city",
+  "customer.address.country": "issueInvoice.country",
+  "customer.vat_number": "issueInvoice.customerVatNumber",
+  "customer.tax_code": "issueInvoice.customerTaxCode",
+} as const;
+
+const DATE_LOCATION = "invoice.date";
+const STOCK_LOCATION = /^lines\[(\d+)\]\.quantity$/;
+
+type Props = {
+  invoice: Invoice;
+  query: UseQueryResult<Invoice>;
+  onClose: () => void;
+  onIssued: (issued: Invoice) => Promise<void>;
+};
+
+export const IssueDialog = ({ invoice, query, onClose, onIssued }: Props): JSX.Element => {
+  const { t } = useTranslation();
+  const year = Number(invoice.date.slice(0, YEAR_LENGTH));
+  const [typed, setTyped] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const sending = useRef(false);
+  const numberInput = useRef<HTMLInputElement>(null);
+  const proposal = useQuery({
+    queryKey: [...INVOICES_KEY, "next-number", year],
+    queryFn: async ({ signal }) => {
+      const { data, response } = await api.GET("/api/v1/next-invoice-number", {
+        params: { query: { year } },
+        signal,
+      });
+      if (data === undefined) {
+        throw new ApiError(response.status, null);
+      }
+      return data;
+    },
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+  const shortages = useQuery({
+    queryKey: [...INVOICES_KEY, "shortages", invoice.id],
+    queryFn: async ({ signal }) => {
+      const { data, response } = await api.GET("/api/v1/invoices/{id}/stock-shortages", {
+        params: { path: { id: invoice.id } },
+        signal,
+      });
+      if (data === undefined) {
+        throw new ApiError(response.status, null);
+      }
+      return data;
+    },
+    gcTime: 0,
+  });
+  const text = typed ?? (proposal.data === undefined ? "" : String(proposal.data.number));
+
+  const ahead =
+    typed !== null &&
+    proposal.data !== undefined &&
+    (parseWholeNumber(typed) ?? 0) > proposal.data.number;
+
+  const issue = useMutation({
+    mutationFn: async (number: number) => {
+      const { data, response } = await api.POST("/api/v1/invoices/{id}/issue", {
+        params: { path: { id: invoice.id } },
+        body: { number, version: invoice.version },
+      });
+      if (data === undefined) {
+        throw new ApiError(response.status, null);
+      }
+      return data;
+    },
+    onSuccess: onIssued,
+    onError: (error) => {
+      sending.current = false;
+      if (error instanceof ApiError) {
+        const refused = error.problem?.errors?.find((item) => item.location === NUMBER_LOCATION);
+        if (refused !== undefined) {
+          setTyped(text);
+          setProblem(t(`fieldErrors.${refused.code}`));
+          if (refused.code === "already_used") {
+            void proposal.refetch();
+          }
+        }
+      }
+    },
+  });
+
+  const failure = issue.error instanceof ApiError ? issue.error.problem : null;
+  const reloading = RELOADING_CODES.some((code) => code === failure?.code);
+  const refusals = failure?.errors ?? [];
+  const taken = refusals.some(
+    (item) => item.location === NUMBER_LOCATION && item.code === "already_used",
+  );
+  const suggested =
+    taken && !proposal.isFetching && !proposal.isError && String(proposal.data?.number) !== text
+      ? proposal.data?.number
+      : undefined;
+  const missing = refusals.filter((item) => item.location !== NUMBER_LOCATION);
+  const company = Object.entries(COMPANY_TEXTS).filter(([location]) =>
+    missing.some((item) => item.location === location),
+  );
+  const customer = Object.entries(CUSTOMER_TEXTS).filter(([location]) =>
+    missing.some((item) => item.location === location),
+  );
+  const lateDate = missing.some((item) => item.location === DATE_LOCATION);
+  const short = missing.flatMap((item) => {
+    const index = STOCK_LOCATION.exec(item.location)?.[1];
+    const line = index === undefined ? undefined : invoice.lines[Number(index)];
+    return line === undefined || item.code !== "stock_too_low"
+      ? []
+      : [{ line, position: Number(index) + 1 }];
+  });
+  const unknown =
+    missing.length > company.length + customer.length + short.length + (lateDate ? 1 : 0);
+  const general = issue.isError && !reloading && refusals.length === 0;
+
+  return (
+    <GuardedDialog
+      title={t("issueInvoice.title")}
+      changed={typed !== null}
+      busy={issue.isPending}
+      onClose={onClose}
+    >
+      <form
+        noValidate
+        aria-label={t("issueInvoice.title")}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (sending.current || shortages.isPending) {
+            return;
+          }
+          issue.reset();
+          const number = parseWholeNumber(text);
+          if (text.trim() === "") {
+            setProblem(t("fieldErrors.required"));
+          } else if (number === null) {
+            setProblem(t("fieldErrors.invalid"));
+          } else if (number < 1 || number > MAX_NUMBER) {
+            setProblem(t("fieldErrors.out_of_range"));
+          } else {
+            setProblem(null);
+            sending.current = true;
+            issue.mutate(number);
+          }
+        }}
+      >
+        <Stack>
+          <Text size="sm">{t("issueInvoice.warning")}</Text>
+          <div>
+            <WholeNumberInput
+              ref={numberInput}
+              label={t("invoicesPage.number")}
+              value={text}
+              onChange={(value) => {
+                setTyped(value);
+                setProblem(null);
+              }}
+              unit={`/ ${String(year)}`}
+              error={problem}
+              data-autofocus
+              required
+            />
+            <div role="status">
+              {ahead ? (
+                <Alert color="orange" mt="xs" icon={<IconAlertTriangle aria-hidden />}>
+                  {t("issueInvoice.numberAhead")}
+                </Alert>
+              ) : null}
+            </div>
+          </div>
+          {suggested === undefined ? null : (
+            <Group>
+              <Button
+                variant="default"
+                size="xs"
+                onClick={() => {
+                  setTyped(String(suggested));
+                  setProblem(null);
+                  numberInput.current?.focus();
+                }}
+              >
+                {t("issueInvoice.nextFree", { number: suggested })}
+              </Button>
+            </Group>
+          )}
+          <dl className={classes.details}>
+            <div>
+              <dt>{t("invoicesPage.date")}</dt>
+              <dd>
+                <DateText value={invoice.date} />
+              </dd>
+            </div>
+            <div>
+              <dt>{t("invoicesPage.customer")}</dt>
+              <dd>{invoice.customer_name}</dd>
+            </div>
+            <div>
+              <dt>{t("invoicesPage.total")}</dt>
+              <dd>
+                <Amount cents={invoice.totals.gross_cents} />
+              </dd>
+            </div>
+          </dl>
+          {short.length > 0 ? null : shortages.data === undefined ||
+            shortages.data.items.length === 0 ? (
+            <Text role="status" size="sm" c="dimmed">
+              {shortages.isPending
+                ? t("issueInvoice.stockChecking")
+                : shortages.isError
+                  ? t("issueInvoice.stockUnchecked")
+                  : t("issueInvoice.stockEnough")}
+            </Text>
+          ) : (
+            <Alert
+              color="orange"
+              role="status"
+              title={t("issueInvoice.shortageTitle")}
+              icon={<IconAlertTriangle aria-hidden />}
+            >
+              <List size="sm">
+                {shortages.data.items.map((item) => (
+                  <List.Item key={item.product_id}>
+                    <Anchor component={Link} to={`/products/${String(item.product_id)}`} inherit>
+                      {item.code} {item.name}
+                    </Anchor>
+                    :{" "}
+                    {t("issueInvoice.shortage", {
+                      needed: formatStockQuantity(item.needed, item.unit),
+                      onHand: formatStockQuantity(item.on_hand, item.unit),
+                    })}
+                  </List.Item>
+                ))}
+              </List>
+            </Alert>
+          )}
+          {missing.length === 0 ? null : (
+            <Alert
+              color="red"
+              role="alert"
+              title={t("issueInvoice.missingTitle")}
+              icon={<IconAlertCircle aria-hidden />}
+            >
+              <Stack gap="sm">
+                {company.length === 0 ? null : (
+                  <div>
+                    <Anchor component={Link} to="/settings/company" size="sm">
+                      {t("issueInvoice.companyGroup")}
+                    </Anchor>
+                    <List size="sm">
+                      {company.map(([location, key]) => (
+                        <List.Item key={location}>{t(key)}</List.Item>
+                      ))}
+                    </List>
+                  </div>
+                )}
+                {customer.length === 0 ? null : (
+                  <div>
+                    <Anchor
+                      component={Link}
+                      to={`/customers/${String(invoice.customer_id)}`}
+                      size="sm"
+                    >
+                      {t("issueInvoice.customerGroup", { name: invoice.customer_name })}
+                    </Anchor>
+                    <List size="sm">
+                      {customer.map(([location, key]) => (
+                        <List.Item key={location}>{t(key)}</List.Item>
+                      ))}
+                    </List>
+                  </div>
+                )}
+                {lateDate ? <Text size="sm">{t("issueInvoice.lateDate")}</Text> : null}
+                {short.length === 0 ? null : (
+                  <div>
+                    <Text size="sm">{t("issueInvoice.stockGroup")}</Text>
+                    <List size="sm">
+                      {short.map(({ line, position }) => (
+                        <List.Item key={line.id}>
+                          {line.product_id === null ? (
+                            t("issueInvoice.line", { line: position, name: line.description })
+                          ) : (
+                            <Anchor
+                              component={Link}
+                              to={`/products/${String(line.product_id)}`}
+                              inherit
+                            >
+                              {t("issueInvoice.line", { line: position, name: line.description })}
+                            </Anchor>
+                          )}
+                        </List.Item>
+                      ))}
+                    </List>
+                  </div>
+                )}
+                {unknown ? <Text size="sm">{t("issueInvoice.otherMissing")}</Text> : null}
+              </Stack>
+            </Alert>
+          )}
+          {reloading ? (
+            <Alert color="orange" role="alert" icon={<IconAlertTriangle aria-hidden />}>
+              <Stack gap="sm" align="flex-start">
+                <Text size="sm">{errorMessage(issue.error)}</Text>
+                <Button
+                  variant="default"
+                  loading={query.isFetching}
+                  onClick={() => {
+                    void query.refetch().then(({ isError }) => {
+                      if (!isError) {
+                        onClose();
+                      }
+                    });
+                  }}
+                >
+                  {t("common.reload")}
+                </Button>
+              </Stack>
+            </Alert>
+          ) : null}
+          {general ? (
+            <Alert color="red" role="alert" icon={<IconAlertCircle aria-hidden />}>
+              {errorMessage(issue.error)}
+            </Alert>
+          ) : null}
+          <Group justify="flex-end">
+            <Button variant="default" disabled={issue.isPending} onClick={onClose}>
+              {t("common.cancel")}
+            </Button>
+            <Button type="submit" loading={issue.isPending} disabled={shortages.isPending}>
+              {t("issueInvoice.action")}
+            </Button>
+          </Group>
+        </Stack>
+      </form>
+    </GuardedDialog>
+  );
+};

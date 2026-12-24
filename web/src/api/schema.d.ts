@@ -148,6 +148,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/invoices/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["cancel-invoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invoices/{id}/issue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["issue-invoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invoices/{id}/stock-shortages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list-stock-shortages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/next-invoice-number": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get-next-invoice-number"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orders": {
         parameters: {
             query?: never;
@@ -499,6 +563,11 @@ export interface components {
             line_net_cents: number[];
             totals: components["schemas"]["DocumentTotals"];
         };
+        CancelInvoiceBody: {
+            reason: string;
+            /** Format: int64 */
+            version: number;
+        };
         Company: {
             address: components["schemas"]["Address"];
             bank_name: string;
@@ -581,6 +650,11 @@ export interface components {
             location: string;
         };
         Invoice: {
+            cancel_reason: string;
+            /** Format: date-time */
+            cancelled_at: string | null;
+            company: components["schemas"]["InvoiceCompany"] | null;
+            customer: components["schemas"]["InvoiceCustomer"] | null;
             /** Format: int64 */
             customer_id: number;
             customer_name: string;
@@ -590,8 +664,12 @@ export interface components {
             due_date: string;
             /** Format: int64 */
             id: number;
+            /** Format: date-time */
+            issued_at: string | null;
             lines: components["schemas"]["InvoiceLine"][];
             notes: string;
+            /** Format: int64 */
+            number: number | null;
             /** Format: int64 */
             order_id: number | null;
             /** Format: int64 */
@@ -599,10 +677,35 @@ export interface components {
             /** Format: int64 */
             order_year: number | null;
             /** @enum {string} */
-            status: "draft";
+            status: "cancelled" | "draft" | "issued";
             totals: components["schemas"]["DocumentTotals"];
             /** Format: int64 */
             version: number;
+            /** Format: int64 */
+            year: number | null;
+        };
+        InvoiceCompany: {
+            address: components["schemas"]["Address"];
+            bank_name: string;
+            certified_email: string;
+            email: string;
+            iban: string;
+            logo_version: string;
+            name: string;
+            phone: string;
+            tax_code: string;
+            vat_number: string;
+            website: string;
+        };
+        InvoiceCustomer: {
+            address: components["schemas"]["Address"];
+            email: string;
+            /** @enum {string} */
+            kind: "business" | "person";
+            name: string;
+            phone: string;
+            tax_code: string;
+            vat_number: string;
         };
         InvoiceInput: {
             /** Format: int64 */
@@ -666,13 +769,17 @@ export interface components {
             /** Format: int64 */
             id: number;
             /** Format: int64 */
+            number: number | null;
+            /** Format: int64 */
             order_id: number | null;
             /** Format: int64 */
             order_number: number | null;
             /** Format: int64 */
             order_year: number | null;
             /** @enum {string} */
-            status: "draft";
+            status: "cancelled" | "draft" | "issued";
+            /** Format: int64 */
+            year: number | null;
         };
         InvoiceableLine: {
             available_quantity: string;
@@ -681,6 +788,18 @@ export interface components {
         };
         InvoiceableLineList: {
             items: components["schemas"]["InvoiceableLine"][];
+        };
+        IssueInvoiceBody: {
+            /** Format: int64 */
+            number: number;
+            /** Format: int64 */
+            version: number;
+        };
+        NextInvoiceNumber: {
+            /** Format: int64 */
+            number: number;
+            /** Format: int64 */
+            year: number;
         };
         Order: {
             actions: ("cancel" | "close" | "edit" | "invoice" | "reopen")[];
@@ -771,7 +890,7 @@ export interface components {
         };
         Problem: {
             /** @enum {string} */
-            code: "bad_request" | "conflict" | "forbidden" | "internal_error" | "not_acceptable" | "not_found" | "order_invoiced" | "order_not_open" | "outdated" | "payload_too_large" | "request_timeout" | "storage_unavailable" | "unauthorized" | "unsupported_media_type" | "validation_failed" | "vat_number_in_use";
+            code: "bad_request" | "conflict" | "forbidden" | "internal_error" | "invoice_not_draft" | "invoice_not_issued" | "not_acceptable" | "not_found" | "order_invoiced" | "order_not_open" | "outdated" | "payload_too_large" | "request_timeout" | "storage_unavailable" | "unauthorized" | "unsupported_media_type" | "validation_failed" | "vat_number_in_use";
             errors?: components["schemas"]["FieldError"][] | null;
             /** Format: int64 */
             status: number;
@@ -883,8 +1002,14 @@ export interface components {
             date: string;
             /** Format: int64 */
             id: number;
+            /** Format: int64 */
+            invoice_id: number | null;
+            /** Format: int64 */
+            invoice_number: number | null;
+            /** Format: int64 */
+            invoice_year: number | null;
             /** @enum {string} */
-            kind: "correction" | "load" | "unload";
+            kind: "correction" | "load" | "sale" | "sale_cancelled" | "unload";
             quantity: string;
             reason: string;
             /** Format: date-time */
@@ -902,6 +1027,18 @@ export interface components {
             items: components["schemas"]["StockMovement"][];
             /** Format: int64 */
             total: number;
+        };
+        StockShortage: {
+            code: string;
+            name: string;
+            needed: string;
+            on_hand: string;
+            /** Format: int64 */
+            product_id: number;
+            unit: string;
+        };
+        StockShortages: {
+            items: components["schemas"]["StockShortage"][];
         };
         TotalsInput: {
             lines: components["schemas"]["TotalsLineInput"][];
@@ -1350,10 +1487,10 @@ export interface operations {
                 search?: string;
                 customer_id?: number;
                 order_id?: number;
-                status?: "all" | "draft";
+                status?: "all" | "cancelled" | "draft" | "issued";
                 from?: string;
                 to?: string;
-                sort?: "customer" | "date" | "due_date" | "gross";
+                sort?: "customer" | "date" | "due_date" | "gross" | "number";
                 direction?: "asc" | "desc";
             };
             header?: never;
@@ -1498,6 +1635,138 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "cancel-invoice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelInvoiceBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invoice"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "issue-invoice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IssueInvoiceBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invoice"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-stock-shortages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockShortages"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-next-invoice-number": {
+        parameters: {
+            query: {
+                year: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NextInvoiceNumber"];
+                };
             };
             /** @description Error */
             default: {

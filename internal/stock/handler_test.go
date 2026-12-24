@@ -65,6 +65,7 @@ func TestRegister(t *testing.T) {
 		assertAnswer(t, listed, http.StatusOK, `{"items":[`+loadedLevel+`],"total":1}`)
 		assert.Contains(t, movements.Body.String(),
 			`{"id":1,"kind":"load","date":"2026-03-10","quantity":"2.5","reason":"","recorded_at":"`)
+		assert.Contains(t, movements.Body.String(), `"invoice_id":null,"invoice_number":null,"invoice_year":null}`)
 		assert.Contains(t, movements.Body.String(), `"total":1`)
 	})
 
@@ -87,6 +88,15 @@ func TestRegister(t *testing.T) {
 			strings.Replace(newLoad, "2026-03-10", "10/03/2026", 1))
 
 		assert.Contains(t, response.Body.String(), `{"location":"body.date","code":"invalid"}`)
+	})
+
+	t.Run("a sale cannot be recorded by hand", func(t *testing.T) {
+		testutil.CaptureLogs(t)
+
+		response := send(t, handler, http.MethodPost, movementsPath,
+			strings.Replace(newLoad, `"load"`, `"sale"`, 1))
+
+		assert.Contains(t, response.Body.String(), `{"location":"body.kind","code":"invalid"}`)
 	})
 
 	t.Run("untracked product", func(t *testing.T) {

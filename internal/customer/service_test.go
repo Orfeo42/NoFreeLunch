@@ -27,7 +27,7 @@ const (
 
 func reset(t *testing.T, db *sqlx.DB) *customer.Service {
 	t.Helper()
-	_, err := db.ExecContext(t.Context(), "TRUNCATE invoice_lines, invoices, order_lines, orders, customers, settings, setting_changes")
+	_, err := db.ExecContext(t.Context(), "TRUNCATE invoice_lines, invoices, order_lines, orders, stock_movements, customers, settings, setting_changes")
 	require.NoError(t, err)
 	return customer.NewService(db)
 }

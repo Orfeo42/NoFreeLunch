@@ -19,6 +19,7 @@ const (
 	concurrentMigrations = 2
 	checkTimeout         = 3 * time.Second
 	beforeLogoOutside    = 7
+	beforeIssuing        = 10
 )
 
 func emptyDatabase(t *testing.T) *sqlx.DB {
@@ -37,9 +38,12 @@ func exists(t *testing.T, db *sqlx.DB, query string) bool {
 }
 
 const (
-	collationQuery    = "SELECT EXISTS (SELECT 1 FROM pg_collation WHERE collname = 'italian')"
-	versionTableQuery = "SELECT to_regclass('goose_db_version') IS NOT NULL"
-	settingsQuery     = "SELECT to_regclass('settings') IS NOT NULL AND to_regclass('setting_changes') IS NOT NULL " +
+	finalInvoicesQuery = "SELECT count(*) = 2 FROM pg_trigger " +
+		"WHERE tgname IN ('issued_invoices_are_final', 'issued_invoice_lines_are_final')"
+	finalFunctionsQuery = "SELECT EXISTS (SELECT 1 FROM pg_proc WHERE proname LIKE 'refuse_issued_invoice%')"
+	collationQuery      = "SELECT EXISTS (SELECT 1 FROM pg_collation WHERE collname = 'italian')"
+	versionTableQuery   = "SELECT to_regclass('goose_db_version') IS NOT NULL"
+	settingsQuery       = "SELECT to_regclass('settings') IS NOT NULL AND to_regclass('setting_changes') IS NOT NULL " +
 		"AND to_regclass('setting_changes_newest') IS NOT NULL"
 	companyQuery   = "SELECT to_regclass('company_profile') IS NOT NULL AND to_regclass('company_logo') IS NOT NULL"
 	customersQuery = "SELECT to_regclass('customers') IS NOT NULL " +
@@ -59,6 +63,8 @@ const (
 		"AND to_regclass('counted_invoices') IS NOT NULL AND to_regclass('invoiced_quantities') IS NOT NULL " +
 		"AND to_regclass('order_statuses') IS NOT NULL " +
 		"AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'closed_at')"
+	issuingQuery = "SELECT EXISTS (SELECT 1 FROM information_schema.columns " +
+		"WHERE table_name = 'stock_movements' AND column_name = 'invoice_id')"
 )
 
 func TestMigrate(t *testing.T) {
@@ -100,6 +106,30 @@ func TestMigrate(t *testing.T) {
 		assert.True(t, exists(t, db, stockQuery))
 		assert.True(t, exists(t, db, ordersQuery))
 		assert.True(t, exists(t, db, invoicesQuery))
+	})
+
+	t.Run("down and up again with an issued invoice", func(t *testing.T) {
+		db := emptyDatabase(t)
+		require.NoError(t, Migrate(t.Context(), db))
+		_, err := db.ExecContext(t.Context(), `
+			INSERT INTO customers (kind, name) VALUES ('business', 'Acme Example');
+			INSERT INTO products (code, name, net_unit_price, vat_rate_id, kind, track_stock)
+				VALUES ('A', 'Alpha', 1, 1, 'goods', true);
+			INSERT INTO invoices (customer_id, invoice_date, due_date, gross_cents,
+					number, year, issued_at, document)
+				VALUES (1, DATE '2026-03-10', DATE '2026-03-10', 0, 1, 2026, now(), '{}');
+			INSERT INTO stock_movements (product_id, kind, movement_date, quantity, invoice_id)
+				VALUES (1, 'sale', DATE '2026-03-10', -1000, 1);`)
+		require.NoError(t, err)
+		provider, err := newProvider(db)
+		require.NoError(t, err)
+
+		_, err = provider.Down(t.Context())
+		require.NoError(t, err)
+
+		assert.False(t, exists(t, db, issuingQuery))
+		require.NoError(t, Migrate(t.Context(), db))
+		assert.True(t, exists(t, db, issuingQuery))
 	})
 
 	t.Run("up twice", func(t *testing.T) {
@@ -151,6 +181,22 @@ func TestMigrate(t *testing.T) {
 		assert.False(t, exists(t, db, logoRowQuery))
 		assert.False(t, exists(t, db, objectKeyQuery))
 		assert.True(t, exists(t, db, contentQuery))
+	})
+
+	t.Run("adds and removes the guard of issued invoices", func(t *testing.T) {
+		db := emptyDatabase(t)
+		require.NoError(t, Migrate(t.Context(), db))
+		assert.True(t, exists(t, db, finalInvoicesQuery))
+		provider, err := newProvider(db)
+		require.NoError(t, err)
+
+		_, err = provider.DownTo(t.Context(), beforeIssuing)
+		require.NoError(t, err)
+
+		assert.False(t, exists(t, db, finalInvoicesQuery))
+		assert.False(t, exists(t, db, finalFunctionsQuery))
+		require.NoError(t, Migrate(t.Context(), db))
+		assert.True(t, exists(t, db, finalInvoicesQuery))
 	})
 
 	t.Run("creates the Italian vat rates once", func(t *testing.T) {

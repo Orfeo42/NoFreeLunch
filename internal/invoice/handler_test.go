@@ -27,10 +27,11 @@ const (
 		"vat_rate":{"id":1,"percentage":"22","description":"Aliquota ordinaria","exemption_reason":"",
 		"archived":false,"version":1}}],"totals":{"net_cents":300,"vat_cents":66,"gross_cents":366,
 		"vat_summary":[{"vat_rate_id":1,"percentage":"22","description":"Aliquota ordinaria",
-		"taxable_cents":300,"vat_cents":66}]}}`
+		"taxable_cents":300,"vat_cents":66}]},"number":null,"year":null,"issued_at":null,"cancelled_at":null,
+		"cancel_reason":"","company":null,"customer":null}`
 	listedInvoices = `{"total":1,"items":[{"id":1,"order_id":null,"order_number":null,"order_year":null,
 		"customer_id":1,"customer_name":"Acme Example","date":"2026-03-10","due_date":"2026-04-09",
-		"status":"draft","gross_cents":366}]}`
+		"status":"draft","gross_cents":366,"number":null,"year":null}]}`
 )
 
 func send(t *testing.T, handler http.Handler, method, path, body string) *httptest.ResponseRecorder {
@@ -55,6 +56,13 @@ func TestRegister(t *testing.T) {
 		assert.Equal(t, "list-invoiceable-lines",
 			spec.Paths["/api/v1/orders/{id}/invoiceable-lines"].Get.OperationID)
 		assert.Equal(t, "get-proposed-due-date", spec.Paths["/api/v1/proposed-due-date"].Get.OperationID)
+		assert.Equal(t, "issue-invoice", spec.Paths["/api/v1/invoices/{id}/issue"].Post.OperationID)
+		assert.Equal(t, "cancel-invoice", spec.Paths["/api/v1/invoices/{id}/cancel"].Post.OperationID)
+		assert.Equal(t, "get-next-invoice-number", spec.Paths["/api/v1/next-invoice-number"].Get.OperationID)
+		assert.Contains(t, spec.Components.Schemas.Map(), "StockShortages")
+		company := spec.Components.Schemas.Map()["Invoice"].Properties["company"]
+		assert.Equal(t, "#/components/schemas/InvoiceCompany", company.AnyOf[0].Ref)
+		assert.Equal(t, "null", company.AnyOf[1].Type)
 	})
 
 	t.Run("creates, reads, lists, saves and deletes", func(t *testing.T) {
@@ -117,6 +125,47 @@ func TestRegister(t *testing.T) {
 		assert.JSONEq(t, `{"items":[{"order_line_id":1,"available_quantity":"6"}]}`, fresh.Body.String())
 		assert.JSONEq(t, `{"items":[{"order_line_id":1,"available_quantity":"10"}]}`, editing.Body.String())
 		assert.Equal(t, http.StatusNotFound, unknown.Code)
+	})
+
+	t.Run("issues and cancels", func(t *testing.T) {
+		ready(t, db)
+		testutil.CaptureLogs(t)
+		send(t, handler, http.MethodPost, invoicesPath, newInvoice)
+
+		proposed := send(t, handler, http.MethodGet, "/api/v1/next-invoice-number?year=2026", "")
+		short := send(t, handler, http.MethodGet, invoicePath+"/stock-shortages", "")
+		early := send(t, handler, http.MethodPost, invoicePath+"/cancel", `{"reason":"no","version":1}`)
+		issued := send(t, handler, http.MethodPost, invoicePath+"/issue", `{"number":1,"version":1}`)
+		again := send(t, handler, http.MethodPost, invoicePath+"/issue", `{"number":2,"version":2}`)
+		deleted := send(t, handler, http.MethodDelete, invoicePath, "")
+		cancelled := send(t, handler, http.MethodPost, invoicePath+"/cancel", `{"reason":"no","version":2}`)
+
+		assert.JSONEq(t, `{"year":2026,"number":1}`, proposed.Body.String())
+		assert.JSONEq(t, `{"items":[]}`, short.Body.String())
+		assert.Equal(t, http.StatusConflict, early.Code)
+		assert.Contains(t, early.Body.String(), `"code":"invoice_not_issued"`)
+		assert.Equal(t, http.StatusOK, issued.Code)
+		assert.Contains(t, issued.Body.String(), `"status":"issued"`)
+		assert.Contains(t, issued.Body.String(), `"company":{"name":"Example Seller"`)
+		assert.NotContains(t, issued.Body.String(), "logo_media_type")
+		assert.Equal(t, http.StatusConflict, again.Code)
+		assert.Contains(t, again.Body.String(), `"code":"invoice_not_draft"`)
+		assert.Contains(t, deleted.Body.String(), `"code":"invoice_not_draft"`)
+		assert.Equal(t, http.StatusOK, cancelled.Code)
+		assert.Contains(t, cancelled.Body.String(), `"status":"cancelled"`)
+		assert.Contains(t, cancelled.Body.String(), `"cancel_reason":"no"`)
+	})
+
+	t.Run("refused inputs", func(t *testing.T) {
+		testutil.CaptureLogs(t)
+
+		number := send(t, handler, http.MethodPost, invoicePath+"/issue", `{"number":1000000000,"version":1}`)
+		reason := send(t, handler, http.MethodPost, invoicePath+"/cancel", `{"reason":"","version":1}`)
+		year := send(t, handler, http.MethodGet, "/api/v1/next-invoice-number", "")
+
+		assert.Contains(t, number.Body.String(), `{"location":"body.number","code":"out_of_range"}`)
+		assert.Contains(t, reason.Body.String(), `{"location":"body.reason","code":"required"}`)
+		assert.Equal(t, http.StatusUnprocessableEntity, year.Code)
 	})
 
 	t.Run("field problems", func(t *testing.T) {

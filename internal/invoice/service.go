@@ -17,6 +17,7 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/order"
 	"github.com/Orfeo42/NoFreeLunch/internal/pricing"
 	"github.com/Orfeo42/NoFreeLunch/internal/settings"
+	"github.com/Orfeo42/NoFreeLunch/internal/stock"
 )
 
 const (
@@ -28,8 +29,11 @@ const (
 
 const (
 	selectInvoiceOrder = `SELECT order_id FROM invoices WHERE id = :id`
-	lockInvoice        = `SELECT id, order_id, customer_id, version FROM invoices WHERE id = :id FOR UPDATE`
-	selectLineKeys     = `SELECT id, product_id, vat_rate_id, order_line_id, quantity
+	selectHeader       = `SELECT i.id, i.order_id, i.customer_id, i.version,
+			to_char(i.invoice_date, 'YYYY-MM-DD') AS invoice_date, ` + statusColumn + ` AS status
+		FROM invoices AS i WHERE i.id = :id`
+	lockInvoice    = selectHeader + ` FOR UPDATE`
+	selectLineKeys = `SELECT id, product_id, vat_rate_id, order_line_id, quantity
 		FROM invoice_lines WHERE invoice_id = :id`
 
 	insertInvoice = `INSERT INTO invoices (order_id, customer_id, invoice_date, due_date, notes,
@@ -83,6 +87,12 @@ type header struct {
 	Version    int64        `db:"version"`
 }
 
+type lockedHeader struct {
+	header
+
+	Status Status `db:"status"`
+}
+
 type sourceOrder struct {
 	order.InvoicingState
 
@@ -112,10 +122,13 @@ type Service struct {
 	db        *sqlx.DB
 	customers *customer.Service
 	settings  *settings.Service
+	stocks    *stock.Service
 }
 
-func NewService(db *sqlx.DB, customers *customer.Service, settingsService *settings.Service) *Service {
-	return &Service{db: db, customers: customers, settings: settingsService}
+func NewService(db *sqlx.DB, customers *customer.Service, settingsService *settings.Service,
+	stocks *stock.Service,
+) *Service {
+	return &Service{db: db, customers: customers, settings: settingsService, stocks: stocks}
 }
 
 func (s *Service) Create(ctx context.Context, draft Draft, version int64) (Invoice, error) {
@@ -239,16 +252,15 @@ func remove(ctx context.Context, tx *sqlx.Tx, id int64) error {
 	if _, err := lockSourceOf(ctx, tx, id); err != nil {
 		return err
 	}
-	result, err := tx.NamedExecContext(ctx, deleteInvoice, header{ID: id})
+	current, err := lockHeader(ctx, tx, id)
 	if err != nil {
+		return err
+	}
+	if current.Status != StatusDraft {
+		return apperr.New(apperr.ErrInvoiceNotDraft, "invoice is not a draft")
+	}
+	if _, err := tx.NamedExecContext(ctx, deleteInvoice, current); err != nil {
 		return apperr.Wrap(err, "delete invoice")
-	}
-	deleted, err := result.RowsAffected()
-	if err != nil {
-		return apperr.Wrap(err, "count deleted invoices")
-	}
-	if deleted == 0 {
-		return apperr.New(apperr.ErrNotFound, "no such invoice")
 	}
 	return nil
 }
@@ -292,26 +304,42 @@ func lockSource(ctx context.Context, tx *sqlx.Tx, orderID *int64) (sourceOrder, 
 	return source, nil
 }
 
-func lockStored(ctx context.Context, tx *sqlx.Tx, id, version int64) (stored, error) {
-	query, args, err := tx.BindNamed(lockInvoice, header{ID: id})
-	if err != nil {
-		return stored{}, apperr.Wrap(err, "bind invoice lock")
-	}
-	var current stored
-	err = tx.GetContext(ctx, &current.header, query, args...)
-	if errors.Is(err, sql.ErrNoRows) {
-		return stored{}, apperr.New(apperr.ErrNotFound, "no such invoice")
-	}
-	if err != nil {
-		return stored{}, apperr.Wrap(err, "lock invoice")
-	}
-	if current.header.Version != version {
-		return stored{}, apperr.New(apperr.ErrOutdated, "invoice changed since it was loaded")
-	}
-	return readStoredLines(ctx, tx, current)
+func lockHeader(ctx context.Context, tx *sqlx.Tx, id int64) (lockedHeader, error) {
+	return readHeader(ctx, tx, lockInvoice, id)
 }
 
-func readStoredLines(ctx context.Context, tx *sqlx.Tx, current stored) (stored, error) {
+func readHeader(ctx context.Context, tx *sqlx.Tx, statement string, id int64) (lockedHeader, error) {
+	query, args, err := tx.BindNamed(statement, header{ID: id})
+	if err != nil {
+		return lockedHeader{}, apperr.Wrap(err, "bind invoice")
+	}
+	var current lockedHeader
+	err = tx.GetContext(ctx, &current, query, args...)
+	if errors.Is(err, sql.ErrNoRows) {
+		return lockedHeader{}, apperr.New(apperr.ErrNotFound, "no such invoice")
+	}
+	if err != nil {
+		return lockedHeader{}, apperr.Wrap(err, "read invoice")
+	}
+	return current, nil
+}
+
+func lockStored(ctx context.Context, tx *sqlx.Tx, id, version int64) (stored, error) {
+	locked, err := lockHeader(ctx, tx, id)
+	if err != nil {
+		return stored{}, err
+	}
+	if locked.Version != version {
+		return stored{}, apperr.New(apperr.ErrOutdated, "invoice changed since it was loaded")
+	}
+	return readDraftLines(ctx, tx, locked)
+}
+
+func readDraftLines(ctx context.Context, tx *sqlx.Tx, locked lockedHeader) (stored, error) {
+	if locked.Status != StatusDraft {
+		return stored{}, apperr.New(apperr.ErrInvoiceNotDraft, "invoice is not a draft")
+	}
+	current := stored{header: locked.header}
 	query, args, err := tx.BindNamed(selectLineKeys, current.header)
 	if err != nil {
 		return stored{}, apperr.Wrap(err, "bind invoice line keys")

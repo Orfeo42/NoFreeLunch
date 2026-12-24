@@ -63,6 +63,9 @@ const movement = (id: number, change: Partial<Movement> = {}): Movement => ({
   quantity: "10",
   reason: `Motivo ${String(id)}`,
   recorded_at: "2026-03-01T12:30:00Z",
+  invoice_id: null,
+  invoice_number: null,
+  invoice_year: null,
   ...change,
 });
 
@@ -628,5 +631,28 @@ describe("movement dialog", () => {
 
     expect(screen.getByRole("dialog", { name: "Modifiche non salvate" })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/products/1");
+  });
+});
+
+describe("stock history of invoices", () => {
+  it("names sales and their cancellation with a link, and cannot record them", async () => {
+    const user = userEvent.setup();
+    const sold = { invoice_id: 7, invoice_number: 12, invoice_year: 2026, reason: "" };
+    server.movements = [
+      movement(1, { ...sold, kind: "sale_cancelled", quantity: "4" }),
+      movement(2, { ...sold, kind: "sale", quantity: "-4" }),
+    ];
+
+    testRoutes(routes, "/products/1");
+
+    expect(await screen.findByText("Vendita")).toBeInTheDocument();
+    expect(screen.getByText("Vendita annullata")).toBeInTheDocument();
+    const links = screen.getAllByRole("link", { name: "Fattura 12/2026" });
+    expect(links).toHaveLength(2);
+    expect(links[0]).toHaveAttribute("href", "/invoices/7");
+
+    await user.click(await screen.findByRole("button", { name: "Nuovo movimento" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).queryByText(/Vendita/)).not.toBeInTheDocument();
   });
 });

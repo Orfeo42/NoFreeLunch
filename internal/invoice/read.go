@@ -3,10 +3,17 @@ package invoice
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"time"
+
+	"github.com/jmoiron/sqlx"
 
 	"github.com/Orfeo42/NoFreeLunch/internal/amount"
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
+	"github.com/Orfeo42/NoFreeLunch/internal/check"
+	"github.com/Orfeo42/NoFreeLunch/internal/company"
+	"github.com/Orfeo42/NoFreeLunch/internal/customer"
 	"github.com/Orfeo42/NoFreeLunch/internal/documentline"
 	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
 	"github.com/Orfeo42/NoFreeLunch/internal/pricing"
@@ -18,13 +25,21 @@ const (
 )
 
 const (
-	invoiceColumns = `i.id, i.order_id, o.number AS order_number, o.year AS order_year, i.customer_id,
-			c.name AS customer_name, to_char(i.invoice_date, 'YYYY-MM-DD') AS invoice_date,
-			to_char(i.due_date, 'YYYY-MM-DD') AS due_date, 'draft' AS status`
+	statusColumn = `CASE WHEN i.cancelled_at IS NOT NULL THEN 'cancelled'
+			WHEN i.issued_at IS NOT NULL THEN 'issued' ELSE 'draft' END`
+	customerName = `coalesce(i.document_customer_name, c.name)`
+	orderNumber  = `coalesce(i.document_order_number, o.number)`
+	orderYear    = `coalesce(i.document_order_year, o.year)`
+
+	invoiceColumns = `i.id, i.order_id, ` + orderNumber + ` AS order_number, ` + orderYear + ` AS order_year,
+			i.customer_id, ` + customerName + ` AS customer_name,
+			to_char(i.invoice_date, 'YYYY-MM-DD') AS invoice_date, to_char(i.due_date, 'YYYY-MM-DD') AS due_date,
+			` + statusColumn + ` AS status, i.number, i.year`
 	invoiceTables = ` FROM invoices AS i
 		JOIN customers AS c ON c.id = i.customer_id
 		LEFT JOIN orders AS o ON o.id = i.order_id`
-	selectInvoice = "SELECT " + invoiceColumns + ", i.notes, i.version" + invoiceTables + `
+	selectInvoice = "SELECT " + invoiceColumns + `, i.notes, i.version, i.issued_at, i.cancelled_at,
+			i.cancel_reason, i.document` + invoiceTables + `
 		WHERE i.id = :id`
 	selectLines = `SELECT l.id, l.order_line_id, l.product_id, coalesce(p.code, '') AS product_code,
 			l.description, l.quantity, l.unit, l.net_unit_price,
@@ -40,10 +55,11 @@ const (
 	listedInvoices = invoiceTables + `
 		WHERE (CAST(:customer_id AS bigint) = 0 OR i.customer_id = :customer_id)
 			AND (CAST(:order_id AS bigint) = 0 OR i.order_id = :order_id)
-			AND (:status = 'all' OR :status = 'draft')
+			AND (:status = 'all' OR :status = ` + statusColumn + `)
 			AND i.invoice_date BETWEEN CAST(:from_date AS date) AND CAST(:to_date AS date)
 			AND (:search = '' OR
-				contains_all_words(concat_ws(' ', c.name, i.notes, o.number || '/' || o.year), :search))`
+				contains_all_words(concat_ws(' ', ` + customerName + `, i.notes,
+					` + orderNumber + ` || '/' || ` + orderYear + `, i.number || '/' || i.year), :search))`
 	countInvoices  = "SELECT count(*)" + listedInvoices
 	selectInvoices = "SELECT " + invoiceColumns + ", i.gross_cents" + listedInvoices + `
 		ORDER BY
@@ -51,10 +67,14 @@ const (
 			CASE WHEN :sort = 'date' AND :direction = 'desc' THEN i.invoice_date END DESC,
 			CASE WHEN :sort = 'due_date' AND :direction = 'asc' THEN i.due_date END ASC,
 			CASE WHEN :sort = 'due_date' AND :direction = 'desc' THEN i.due_date END DESC,
-			CASE WHEN :sort = 'customer' AND :direction = 'asc' THEN c.name END COLLATE italian ASC,
-			CASE WHEN :sort = 'customer' AND :direction = 'desc' THEN c.name END COLLATE italian DESC,
+			CASE WHEN :sort = 'customer' AND :direction = 'asc' THEN ` + customerName + ` END COLLATE italian ASC,
+			CASE WHEN :sort = 'customer' AND :direction = 'desc' THEN ` + customerName + ` END COLLATE italian DESC,
 			CASE WHEN :sort = 'gross' AND :direction = 'asc' THEN i.gross_cents END ASC,
 			CASE WHEN :sort = 'gross' AND :direction = 'desc' THEN i.gross_cents END DESC,
+			CASE WHEN :sort = 'number' AND :direction = 'asc' THEN i.year END ASC NULLS LAST,
+			CASE WHEN :sort = 'number' AND :direction = 'desc' THEN i.year END DESC NULLS LAST,
+			CASE WHEN :sort = 'number' AND :direction = 'asc' THEN i.number END ASC NULLS LAST,
+			CASE WHEN :sort = 'number' AND :direction = 'desc' THEN i.number END DESC NULLS LAST,
 			CASE WHEN :direction = 'asc' THEN i.id END ASC,
 			CASE WHEN :direction = 'desc' THEN i.id END DESC
 		LIMIT :limit OFFSET :offset`
@@ -63,8 +83,10 @@ const (
 type Status string
 
 const (
-	StatusAll   Status = "all"
-	StatusDraft Status = "draft"
+	StatusAll       Status = "all"
+	StatusCancelled Status = "cancelled"
+	StatusDraft     Status = "draft"
+	StatusIssued    Status = "issued"
 )
 
 type Sort string
@@ -74,6 +96,7 @@ const (
 	SortDate     Sort = "date"
 	SortDueDate  Sort = "due_date"
 	SortGross    Sort = "gross"
+	SortNumber   Sort = "number"
 )
 
 type Invoice struct {
@@ -85,11 +108,50 @@ type Invoice struct {
 	CustomerName string                 `json:"customer_name" db:"customer_name"`
 	Date         string                 `json:"date" db:"invoice_date" format:"date"`
 	DueDate      string                 `json:"due_date" db:"due_date" format:"date"`
-	Status       Status                 `json:"status" db:"status" enum:"draft"`
+	Status       Status                 `json:"status" db:"status" enum:"cancelled,draft,issued"`
 	Notes        string                 `json:"notes" db:"notes"`
 	Lines        []InvoiceLine          `json:"lines" db:"-" nullable:"false"`
 	Totals       pricing.DocumentTotals `json:"totals" db:"-"`
 	Version      int64                  `json:"version" db:"version"`
+	Number       *int64                 `json:"number" db:"number"`
+	Year         *int64                 `json:"year" db:"year"`
+	IssuedAt     *time.Time             `json:"issued_at" db:"issued_at"`
+	CancelledAt  *time.Time             `json:"cancelled_at" db:"cancelled_at"`
+	CancelReason string                 `json:"cancel_reason" db:"cancel_reason"`
+	Company      *InvoiceCompany        `json:"company" db:"-"`
+	Customer     *InvoiceCustomer       `json:"customer" db:"-"`
+}
+
+type InvoiceCompany struct {
+	company.Profile
+
+	LogoVersion string `json:"logo_version"`
+}
+
+type InvoiceCustomer struct {
+	Kind      customer.Kind `json:"kind" enum:"business,person"`
+	Name      string        `json:"name"`
+	VATNumber string        `json:"vat_number"`
+	TaxCode   string        `json:"tax_code"`
+	Address   check.Address `json:"address"`
+	Email     string        `json:"email"`
+	Phone     string        `json:"phone"`
+}
+
+type document struct {
+	Company       InvoiceCompany         `json:"company"`
+	LogoMediaType string                 `json:"logo_media_type"`
+	Customer      InvoiceCustomer        `json:"customer"`
+	OrderNumber   *int64                 `json:"order_number"`
+	OrderYear     *int64                 `json:"order_year"`
+	Lines         []InvoiceLine          `json:"lines"`
+	Totals        pricing.DocumentTotals `json:"totals"`
+}
+
+type record struct {
+	Invoice
+
+	Document []byte `db:"document"`
 }
 
 type InvoiceLine struct {
@@ -107,8 +169,10 @@ type Summary struct {
 	CustomerName string       `json:"customer_name" db:"customer_name"`
 	Date         string       `json:"date" db:"invoice_date" format:"date"`
 	DueDate      string       `json:"due_date" db:"due_date" format:"date"`
-	Status       Status       `json:"status" db:"status" enum:"draft"`
+	Status       Status       `json:"status" db:"status" enum:"cancelled,draft,issued"`
 	GrossCents   amount.Money `json:"gross_cents" db:"gross_cents"`
+	Number       *int64       `json:"number" db:"number"`
+	Year         *int64       `json:"year" db:"year"`
 }
 
 type Filter struct {
@@ -179,33 +243,69 @@ func (s *Service) List(ctx context.Context, filter Filter) (Page, error) {
 }
 
 func (s *Service) Get(ctx context.Context, id int64) (Invoice, error) {
-	query, args, err := s.db.BindNamed(selectInvoice, header{ID: id})
-	if err != nil {
-		return Invoice{}, apperr.Wrap(err, "bind invoice")
-	}
-	var found Invoice
-	err = s.db.GetContext(ctx, &found, query, args...)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Invoice{}, apperr.New(apperr.ErrNotFound, "no such invoice")
-	}
-	if err != nil {
-		return Invoice{}, apperr.Wrap(err, "read invoice")
-	}
-	query, args, err = s.db.BindNamed(selectLines, header{ID: id})
-	if err != nil {
-		return Invoice{}, apperr.Wrap(err, "bind invoice lines")
-	}
-	found.Lines = []InvoiceLine{}
-	if err := s.db.SelectContext(ctx, &found.Lines, query, args...); err != nil {
-		return Invoice{}, apperr.Wrap(err, "read invoice lines")
-	}
-	lines := make([]*documentline.Line, 0, len(found.Lines))
-	for index := range found.Lines {
-		lines = append(lines, &found.Lines[index].Line)
-	}
-	found.Totals, err = documentline.Totals(lines)
+	found, err := readRecord(ctx, s.db, id)
 	if err != nil {
 		return Invoice{}, err
 	}
+	if found.IssuedAt != nil {
+		return fromDocument(found)
+	}
+	found.Lines, found.Totals, err = readLines(ctx, s.db, id)
+	if err != nil {
+		return Invoice{}, err
+	}
+	return found.Invoice, nil
+}
+
+func fromDocument(found record) (Invoice, error) {
+	var shown document
+	if err := json.Unmarshal(found.Document, &shown); err != nil {
+		return Invoice{}, apperr.Wrap(err, "decode invoice document")
+	}
+	issued := found.Invoice
+	*issued.IssuedAt = issued.IssuedAt.UTC()
+	if issued.CancelledAt != nil {
+		*issued.CancelledAt = issued.CancelledAt.UTC()
+	}
+	issued.Company, issued.Customer = &shown.Company, &shown.Customer
+	issued.CustomerName = shown.Customer.Name
+	issued.OrderNumber, issued.OrderYear = shown.OrderNumber, shown.OrderYear
+	issued.Lines, issued.Totals = shown.Lines, shown.Totals
+	return issued, nil
+}
+
+func readRecord(ctx context.Context, queryer sqlx.QueryerContext, id int64) (record, error) {
+	query, args, err := sqlx.BindNamed(sqlx.DOLLAR, selectInvoice, header{ID: id})
+	if err != nil {
+		return record{}, apperr.Wrap(err, "bind invoice")
+	}
+	var found record
+	err = sqlx.GetContext(ctx, queryer, &found, query, args...)
+	if errors.Is(err, sql.ErrNoRows) {
+		return record{}, apperr.New(apperr.ErrNotFound, "no such invoice")
+	}
+	if err != nil {
+		return record{}, apperr.Wrap(err, "read invoice")
+	}
 	return found, nil
+}
+
+func readLines(ctx context.Context, queryer sqlx.QueryerContext, id int64) ([]InvoiceLine, pricing.DocumentTotals, error) {
+	query, args, err := sqlx.BindNamed(sqlx.DOLLAR, selectLines, header{ID: id})
+	if err != nil {
+		return nil, pricing.DocumentTotals{}, apperr.Wrap(err, "bind invoice lines")
+	}
+	found := []InvoiceLine{}
+	if err := sqlx.SelectContext(ctx, queryer, &found, query, args...); err != nil {
+		return nil, pricing.DocumentTotals{}, apperr.Wrap(err, "read invoice lines")
+	}
+	lines := make([]*documentline.Line, 0, len(found))
+	for index := range found {
+		lines = append(lines, &found[index].Line)
+	}
+	totals, err := documentline.Totals(lines)
+	if err != nil {
+		return nil, pricing.DocumentTotals{}, err
+	}
+	return found, totals, nil
 }
