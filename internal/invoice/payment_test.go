@@ -462,7 +462,7 @@ func TestListByPaymentStatus(t *testing.T) {
 	}
 
 	t.Run("all", func(t *testing.T) {
-		assertListed(t, service, asked(invoice.PaymentStatusAll), 6, 1, 2, 3, 5, 6, 4)
+		assertListed(t, service, asked(invoice.PaymentStatusAll), 6, 6, 5, 3, 2, 1, 4)
 	})
 
 	t.Run("unpaid", func(t *testing.T) {
@@ -482,7 +482,7 @@ func TestListByPaymentStatus(t *testing.T) {
 	})
 
 	t.Run("owed", func(t *testing.T) {
-		assertListed(t, service, asked(invoice.PaymentStatusOwed), 3, 1, 2, 4)
+		assertListed(t, service, asked(invoice.PaymentStatusOwed), 3, 2, 1, 4)
 	})
 
 	t.Run("summaries carry the amount owed and the status", func(t *testing.T) {
@@ -490,11 +490,11 @@ func TestListByPaymentStatus(t *testing.T) {
 
 		require.NoError(t, err)
 		require.Len(t, page.Items, 6)
-		assert.Equal(t, rest, page.Items[1].OwedCents)
-		assert.Equal(t, invoice.PaymentStatusPartlyPaid, *page.Items[1].PaymentStatus)
-		assert.Zero(t, page.Items[3].OwedCents)
-		assert.Nil(t, page.Items[3].PaymentStatus)
-		assert.Nil(t, page.Items[4].PaymentStatus)
+		assert.Equal(t, rest, page.Items[3].OwedCents)
+		assert.Equal(t, invoice.PaymentStatusPartlyPaid, *page.Items[3].PaymentStatus)
+		assert.Zero(t, page.Items[1].OwedCents)
+		assert.Nil(t, page.Items[1].PaymentStatus)
+		assert.Nil(t, page.Items[0].PaymentStatus)
 	})
 }
 
