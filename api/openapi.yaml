@@ -25,6 +25,20 @@ components:
         - province
         - country
       type: object
+    CalculatedTotals:
+      additionalProperties: false
+      properties:
+        line_net_cents:
+          items:
+            format: int64
+            type: integer
+          type: array
+        totals:
+          $ref: "#/components/schemas/DocumentTotals"
+      required:
+        - line_net_cents
+        - totals
+      type: object
     Company:
       additionalProperties: false
       properties:
@@ -232,6 +246,28 @@ components:
         - items
         - total
       type: object
+    DocumentTotals:
+      additionalProperties: false
+      properties:
+        gross_cents:
+          format: int64
+          type: integer
+        net_cents:
+          format: int64
+          type: integer
+        vat_cents:
+          format: int64
+          type: integer
+        vat_summary:
+          items:
+            $ref: "#/components/schemas/VatSummary"
+          type: array
+      required:
+        - net_cents
+        - vat_cents
+        - gross_cents
+        - vat_summary
+      type: object
     FieldError:
       additionalProperties: false
       properties:
@@ -240,6 +276,7 @@ components:
             - already_used
             - in_use
             - invalid
+            - other_year
             - out_of_range
             - required
             - stock_too_low
@@ -252,6 +289,231 @@ components:
         - location
         - code
       type: object
+    Order:
+      additionalProperties: false
+      properties:
+        customer_id:
+          format: int64
+          type: integer
+        customer_name:
+          type: string
+        date:
+          format: date
+          type: string
+        expected_delivery_date:
+          format: date
+          type:
+            - string
+            - "null"
+        id:
+          format: int64
+          type: integer
+        lines:
+          items:
+            $ref: "#/components/schemas/OrderLine"
+          type: array
+        notes:
+          type: string
+        number:
+          format: int64
+          type: integer
+        status:
+          enum:
+            - cancelled
+            - open
+          type: string
+        totals:
+          $ref: "#/components/schemas/DocumentTotals"
+        version:
+          format: int64
+          type: integer
+        year:
+          format: int64
+          type: integer
+      required:
+        - id
+        - number
+        - year
+        - customer_id
+        - customer_name
+        - date
+        - expected_delivery_date
+        - notes
+        - status
+        - lines
+        - totals
+        - version
+      type: object
+    OrderInput:
+      additionalProperties: false
+      properties:
+        customer_id:
+          format: int64
+          minimum: 1
+          type: integer
+        date:
+          format: date
+          type: string
+        expected_delivery_date:
+          format: date
+          type:
+            - string
+            - "null"
+        lines:
+          items:
+            $ref: "#/components/schemas/OrderLineInput"
+          maxItems: 200
+          minItems: 1
+          type: array
+        notes:
+          maxLength: 2000
+          type: string
+        version:
+          format: int64
+          minimum: 0
+          type: integer
+      required:
+        - customer_id
+        - date
+        - expected_delivery_date
+        - notes
+        - lines
+        - version
+      type: object
+    OrderLine:
+      additionalProperties: false
+      properties:
+        description:
+          type: string
+        id:
+          format: int64
+          type: integer
+        net_cents:
+          format: int64
+          type: integer
+        net_unit_price:
+          type: string
+        product_code:
+          type: string
+        product_id:
+          format: int64
+          type:
+            - integer
+            - "null"
+        quantity:
+          type: string
+        unit:
+          type: string
+        vat_rate:
+          $ref: "#/components/schemas/VatRate"
+      required:
+        - id
+        - product_id
+        - product_code
+        - description
+        - quantity
+        - unit
+        - net_unit_price
+        - vat_rate
+        - net_cents
+      type: object
+    OrderLineInput:
+      additionalProperties: false
+      properties:
+        description:
+          maxLength: 500
+          minLength: 1
+          type: string
+        id:
+          format: int64
+          type:
+            - integer
+            - "null"
+        net_unit_price:
+          maxLength: 30
+          type: string
+        product_id:
+          format: int64
+          type:
+            - integer
+            - "null"
+        quantity:
+          maxLength: 30
+          type: string
+        unit:
+          maxLength: 20
+          type: string
+        vat_rate_id:
+          format: int64
+          minimum: 1
+          type: integer
+      required:
+        - id
+        - product_id
+        - description
+        - quantity
+        - unit
+        - net_unit_price
+        - vat_rate_id
+      type: object
+    OrderPage:
+      additionalProperties: false
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/OrderSummary"
+          type: array
+        total:
+          format: int64
+          type: integer
+      required:
+        - items
+        - total
+      type: object
+    OrderSummary:
+      additionalProperties: false
+      properties:
+        customer_id:
+          format: int64
+          type: integer
+        customer_name:
+          type: string
+        date:
+          format: date
+          type: string
+        expected_delivery_date:
+          format: date
+          type:
+            - string
+            - "null"
+        gross_cents:
+          format: int64
+          type: integer
+        id:
+          format: int64
+          type: integer
+        number:
+          format: int64
+          type: integer
+        status:
+          enum:
+            - cancelled
+            - open
+          type: string
+        year:
+          format: int64
+          type: integer
+      required:
+        - id
+        - number
+        - year
+        - customer_id
+        - customer_name
+        - date
+        - expected_delivery_date
+        - status
+        - gross_cents
+      type: object
     Problem:
       additionalProperties: false
       properties:
@@ -263,6 +525,7 @@ components:
             - internal_error
             - not_acceptable
             - not_found
+            - order_not_open
             - outdated
             - payload_too_large
             - request_timeout
@@ -506,6 +769,8 @@ components:
       properties:
         archived:
           type: boolean
+        available:
+          type: string
         below_minimum:
           type: boolean
         below_zero:
@@ -523,6 +788,8 @@ components:
           type: string
         on_hand:
           type: string
+        promised:
+          type: string
         unit:
           type: string
       required:
@@ -531,6 +798,8 @@ components:
         - name
         - unit
         - on_hand
+        - promised
+        - available
         - minimum_quantity
         - below_minimum
         - below_zero
@@ -618,6 +887,36 @@ components:
         - items
         - total
       type: object
+    TotalsInput:
+      additionalProperties: false
+      properties:
+        lines:
+          items:
+            $ref: "#/components/schemas/TotalsLineInput"
+          maxItems: 200
+          minItems: 1
+          type: array
+      required:
+        - lines
+      type: object
+    TotalsLineInput:
+      additionalProperties: false
+      properties:
+        net_unit_price:
+          maxLength: 30
+          type: string
+        quantity:
+          maxLength: 30
+          type: string
+        vat_rate_id:
+          format: int64
+          minimum: 1
+          type: integer
+      required:
+        - quantity
+        - net_unit_price
+        - vat_rate_id
+      type: object
     UpdateSettingsBody:
       additionalProperties: false
       properties:
@@ -686,6 +985,29 @@ components:
           type: array
       required:
         - items
+      type: object
+    VatSummary:
+      additionalProperties: false
+      properties:
+        description:
+          type: string
+        percentage:
+          type: string
+        taxable_cents:
+          format: int64
+          type: integer
+        vat_cents:
+          format: int64
+          type: integer
+        vat_rate_id:
+          format: int64
+          type: integer
+      required:
+        - vat_rate_id
+        - percentage
+        - description
+        - taxable_cents
+        - vat_cents
       type: object
     VersionBody:
       additionalProperties: false
@@ -986,6 +1308,215 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Customer"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+  /api/v1/document-totals:
+    post:
+      operationId: calculate-document-totals
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TotalsInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalculatedTotals"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+  /api/v1/orders:
+    get:
+      operationId: list-orders
+      parameters:
+        - explode: false
+          in: query
+          name: page
+          schema:
+            default: 1
+            format: int64
+            minimum: 1
+            type: integer
+        - explode: false
+          in: query
+          name: page_size
+          schema:
+            default: 20
+            format: int64
+            maximum: 100
+            minimum: 1
+            type: integer
+        - explode: false
+          in: query
+          name: search
+          schema:
+            maxLength: 100
+            type: string
+        - explode: false
+          in: query
+          name: customer_id
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+        - explode: false
+          in: query
+          name: status
+          schema:
+            default: all
+            enum:
+              - all
+              - cancelled
+              - open
+            type: string
+        - explode: false
+          in: query
+          name: from
+          schema:
+            format: date
+            type: string
+        - explode: false
+          in: query
+          name: to
+          schema:
+            format: date
+            type: string
+        - explode: false
+          in: query
+          name: sort
+          schema:
+            default: date
+            enum:
+              - customer
+              - date
+              - gross
+              - number
+            type: string
+        - explode: false
+          in: query
+          name: direction
+          schema:
+            default: desc
+            enum:
+              - asc
+              - desc
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderPage"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+    post:
+      operationId: create-order
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrderInput"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+  /api/v1/orders/{id}:
+    get:
+      operationId: get-order
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+    put:
+      operationId: update-order
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrderInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+  /api/v1/orders/{id}/cancel:
+    post:
+      operationId: cancel-order
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
           description: OK
         default:
           content:

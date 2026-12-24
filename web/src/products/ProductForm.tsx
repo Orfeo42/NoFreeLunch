@@ -36,6 +36,7 @@ import { recordKey } from "../ui/recordState";
 import { TitledCard } from "../ui/TitledCard";
 import { useOpenCreated } from "../ui/useOpenCreated";
 import { useRecordForm } from "../ui/useRecordForm";
+import { defaultVatRate } from "../vatRates/defaultVatRate";
 import { VAT_RATE_LIST_KEY } from "../vatRates/queryKeys";
 import { PRODUCTS_KEY } from "./product";
 import type { Product } from "./product";
@@ -47,7 +48,6 @@ const UNIT_LENGTH = 20;
 const PRICE_DECIMALS = 4;
 const QUANTITY_DECIMALS = 3;
 const DESCRIPTION_ROWS = 3;
-const DEFAULT_PERCENTAGE = "22";
 const UNITS = ["pz", "h", "kg", "m", "l"];
 const CURRENCY = "€";
 
@@ -125,9 +125,7 @@ export const ProductForm = ({ product, query, activeRates }: Props): JSX.Element
   const openCreated = useOpenCreated("/products");
   const queryClient = useQueryClient();
   const creating = product.id === 0;
-  const [preselected] = useState(
-    () => activeRates.find((rate) => rate.percentage === DEFAULT_PERCENTAGE)?.id,
-  );
+  const [preselected] = useState(() => defaultVatRate(activeRates)?.id);
   const own = product.vat_rate;
   const options =
     creating || (!own.archived && activeRates.some((rate) => rate.id === own.id))
@@ -302,6 +300,7 @@ export const ProductForm = ({ product, query, activeRates }: Props): JSX.Element
                   form.setFieldValue("net_unit_price", value);
                 }}
                 unit={CURRENCY}
+                required
               />
               <Autocomplete
                 {...form.getInputProps("unit")}

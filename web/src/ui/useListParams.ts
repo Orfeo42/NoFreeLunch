@@ -6,17 +6,29 @@ export const LIST_PAGE_SIZE = 20;
 export const SEARCH_LENGTH = 100;
 export const STATUSES = ["active", "archived", "all"] as const;
 const DIRECTIONS = ["asc", "desc"] as const;
+const STATUS_FILTER = "status";
 
 export type Status = (typeof STATUSES)[number];
 
+type FilterRule = readonly [string, ...string[]] | ((text: string) => boolean);
+
+type FilterRules = Record<string, FilterRule>;
+
+type FilterValue<R> = R extends readonly string[] ? R[number] : string;
+
+type Filters<F extends FilterRules, A extends boolean> = {
+  [K in keyof F]: FilterValue<F[K]>;
+} & (A extends true ? { status: Status } : unknown);
+
 export type ListState<S extends string = string> = {
   search: string;
-  status: Status;
   sort: S;
   direction: Sort["direction"];
   page: number;
+  archive: boolean;
+  filters: Record<string, string>;
+  setFilter: (name: string, value: string) => void;
   setSearch: (search: string) => void;
-  setStatus: (status: string) => void;
   setSort: (sort: Sort) => void;
   setPage: (page: number) => void;
   replacePage: (page: number) => void;
@@ -24,51 +36,68 @@ export type ListState<S extends string = string> = {
   filtered: boolean;
 };
 
-type FilterValues = Record<string, readonly [string, ...string[]]>;
-
-type Filters<F extends FilterValues> = { [K in keyof F]: F[K][number] };
-
-type FilteredListState<S extends string, F extends FilterValues> = ListState<S> & {
-  filters: Filters<F>;
-  setFilter: (name: keyof F & string, value: string) => void;
+type Options<S extends string, F extends FilterRules, A extends boolean> = {
+  sorts: readonly [S, ...S[]];
+  direction?: Sort["direction"];
+  archive?: A;
+  filters?: F;
 };
 
-export const useListParams = <S extends string, const F extends FilterValues = FilterValues>(
-  sorts: readonly [S, ...S[]],
-  defaultDirection: Sort["direction"] = "asc",
-  filterValues?: F,
-): FilteredListState<S, F> => {
+const emptyValue = (rule: FilterRule): string => (typeof rule === "function" ? "" : rule[0]);
+
+const readValue = (rule: FilterRule, text: string): string => {
+  if (typeof rule === "function") {
+    return rule(text) ? text : "";
+  }
+  return rule.find((value) => value === text) ?? rule[0];
+};
+
+export const useListParams = <
+  S extends string,
+  const F extends FilterRules = FilterRules,
+  const A extends boolean = false,
+>({
+  sorts,
+  direction: defaultDirection = "asc",
+  archive,
+  filters: filterRules,
+}: Options<S, F, A>): ListState<S> & { filters: Filters<F, A> } => {
   const [params, setParams] = useSearchParams();
   const search = params.get("search") ?? "";
   const page = parseWholeNumber(params.get("page") ?? "");
-  const further = Object.entries(filterValues ?? {});
+  const rules: FilterRules = {
+    ...(archive === true ? { [STATUS_FILTER]: STATUSES } : {}),
+    ...filterRules,
+  };
   const filters: Record<string, string> = Object.fromEntries(
-    further.map(([name, values]) => [
-      name,
-      values.find((value) => value === params.get(name)) ?? values[0],
-    ]),
+    Object.entries(rules).map(([name, rule]) => [name, readValue(rule, params.get(name) ?? "")]),
+  );
+  const defaults: Record<string, string> = Object.fromEntries(
+    Object.entries(rules).map(([name, rule]) => [name, emptyValue(rule)]),
   );
   const current = {
     search: search.length > SEARCH_LENGTH ? "" : search,
-    status: STATUSES.find((status) => status === params.get("status")) ?? STATUSES[0],
     sort: sorts.find((sort) => sort === params.get("sort")) ?? sorts[0],
     direction:
       DIRECTIONS.find((direction) => direction === params.get("direction")) ?? defaultDirection,
     page: page === null || page < 1 ? 1 : page,
     filters,
   };
-  const defaults: Record<string, string> = Object.fromEntries(
-    further.map(([name, values]) => [name, values[0]]),
-  );
 
-  const write = (change: Partial<typeof current>, replace: boolean): void => {
+  const write = (change: Partial<typeof current>, replace: boolean, flushSync = false): void => {
     const next = { ...current, page: 1, ...change };
     const query = new URLSearchParams();
+    const writeFilter = (name: string): void => {
+      const value = next.filters[name];
+      if (value !== undefined && value !== defaults[name]) {
+        query.set(name, value);
+      }
+    };
     if (next.search !== "") {
       query.set("search", next.search);
     }
-    if (next.status !== STATUSES[0]) {
-      query.set("status", next.status);
+    if (archive === true) {
+      writeFilter(STATUS_FILTER);
     }
     if (next.sort !== sorts[0]) {
       query.set("sort", next.sort);
@@ -76,35 +105,34 @@ export const useListParams = <S extends string, const F extends FilterValues = F
     if (next.direction !== defaultDirection) {
       query.set("direction", next.direction);
     }
-    for (const [name, value] of Object.entries(next.filters)) {
-      if (value !== defaults[name]) {
-        query.set(name, value);
-      }
-    }
+    Object.keys(rules)
+      .filter((name) => archive !== true || name !== STATUS_FILTER)
+      .forEach(writeFilter);
     if (next.page !== 1) {
       query.set("page", String(next.page));
     }
-    setParams(query, { replace, preventScrollReset: true });
+    setParams(query, { replace, preventScrollReset: true, flushSync });
   };
 
   return {
     ...current,
-    filters: current.filters as Filters<F>,
+    archive: archive === true,
+    filters: current.filters as Filters<F, A>,
     filtered:
       current.search !== "" ||
-      current.status !== STATUSES[0] ||
-      further.some(([name, values]) => current.filters[name] !== values[0]),
+      Object.entries(current.filters).some(([name, value]) => value !== defaults[name]),
     setFilter: (name, value) => {
-      const chosen = filterValues?.[name]?.find((item) => item === value) ?? defaults[name];
-      if (chosen !== undefined) {
-        write({ filters: { ...current.filters, [name]: chosen } }, false);
+      const rule = rules[name];
+      if (rule !== undefined) {
+        write(
+          { filters: { ...current.filters, [name]: readValue(rule, value) } },
+          typeof rule === "function",
+          typeof rule === "function",
+        );
       }
     },
     setSearch: (value) => {
       write({ search: value }, true);
-    },
-    setStatus: (value) => {
-      write({ status: STATUSES.find((status) => status === value) ?? STATUSES[0] }, false);
     },
     setSort: ({ field, direction }) => {
       write({ sort: sorts.find((sort) => sort === field) ?? sorts[0], direction }, false);
@@ -116,7 +144,7 @@ export const useListParams = <S extends string, const F extends FilterValues = F
       write({ page: value }, true);
     },
     clear: () => {
-      write({ search: "", status: STATUSES[0], filters: defaults }, false);
+      write({ search: "", filters: defaults }, false);
     },
   };
 };

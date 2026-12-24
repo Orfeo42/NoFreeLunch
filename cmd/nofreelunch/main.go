@@ -20,7 +20,9 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/customer"
 	"github.com/Orfeo42/NoFreeLunch/internal/health"
 	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
+	"github.com/Orfeo42/NoFreeLunch/internal/order"
 	"github.com/Orfeo42/NoFreeLunch/internal/postgres"
+	"github.com/Orfeo42/NoFreeLunch/internal/pricing"
 	"github.com/Orfeo42/NoFreeLunch/internal/product"
 	"github.com/Orfeo42/NoFreeLunch/internal/server"
 	"github.com/Orfeo42/NoFreeLunch/internal/settings"
@@ -91,13 +93,16 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 
 func registrars(db *sqlx.DB, store *storage.Store) []httpapi.Registrar {
 	settingsService := settings.NewService(db)
+	vatRateService := vatrate.NewService(db)
 	return []httpapi.Registrar{
 		settingsService.Register,
 		company.NewService(db, store).Register,
 		customer.NewService(db).Register,
-		vatrate.NewService(db).Register,
+		vatRateService.Register,
 		product.NewService(db).Register,
 		stock.NewService(db, settingsService, time.Now).Register,
+		pricing.NewService(vatRateService).Register,
+		order.NewService(db).Register,
 	}
 }
 

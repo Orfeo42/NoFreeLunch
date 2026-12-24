@@ -19,11 +19,19 @@ const (
 
 	useRate = `INSERT INTO products (code, name, net_unit_price, vat_rate_id, kind)
 		VALUES ('P1', 'Widget', 100, 1, 'goods')`
+	useRateOnOrder = `WITH buyer AS (
+			INSERT INTO customers (kind, name) VALUES ('business', 'Acme Example') RETURNING id
+		), made AS (
+			INSERT INTO orders (year, number, customer_id, order_date, gross_cents)
+			SELECT 2026, 1, id, DATE '2026-03-10', 1 FROM buyer RETURNING id
+		)
+		INSERT INTO order_lines (order_id, position, description, quantity, net_unit_price, vat_rate_id)
+		SELECT id, 0, 'Widget', 1000, 100, 1 FROM made`
 )
 
 func reset(t *testing.T, db *sqlx.DB) *vatrate.Service {
 	t.Helper()
-	_, err := db.ExecContext(t.Context(), "TRUNCATE stock_movements, products, vat_rates RESTART IDENTITY")
+	_, err := db.ExecContext(t.Context(), "TRUNCATE order_lines, orders, stock_movements, products, vat_rates RESTART IDENTITY")
 	require.NoError(t, err)
 	return vatrate.NewService(db)
 }
@@ -295,6 +303,23 @@ func TestUpdate(t *testing.T) {
 		service := reset(t, db)
 		rate := create(t, service, ordinary())
 		holder := begin(t, db, useRate)
+		done := make(chan error, 1)
+		go func() {
+			_, err := service.Update(t.Context(), rate.ID,
+				vatrate.Draft{Percentage: "10", Description: "Ordinary"}, rate.Version)
+			done <- err
+		}()
+
+		testdb.WaitForLock(t, db)
+		require.NoError(t, holder.Commit())
+
+		assertFields(t, <-done, field("body.percentage", apperr.FieldInUse))
+	})
+
+	t.Run("an order line that starts using the rate at the same moment", func(t *testing.T) {
+		service := reset(t, db)
+		rate := create(t, service, ordinary())
+		holder := begin(t, db, useRateOnOrder)
 		done := make(chan error, 1)
 		go func() {
 			_, err := service.Update(t.Context(), rate.ID,

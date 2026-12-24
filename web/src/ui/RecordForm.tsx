@@ -38,10 +38,10 @@ export const RecordForm = <Values,>({
       <form ref={element} noValidate aria-label={label} onSubmit={state.submit}>
         <Stack gap="lg">
           {children}
-          {state.outdated ? (
+          {state.superseded === null ? null : (
             <Alert color="orange" role="alert" icon={<IconAlertTriangle aria-hidden />}>
               <Stack gap="sm" align="flex-start">
-                <Text size="sm">{t("errors.outdated")}</Text>
+                <Text size="sm">{errorMessage(state.superseded)}</Text>
                 <ConfirmButton
                   label={t("common.reload")}
                   title={t("recordForm.reloadTitle")}
@@ -53,7 +53,7 @@ export const RecordForm = <Values,>({
                 />
               </Stack>
             </Alert>
-          ) : null}
+          )}
           {state.failure === null ? null : (
             <Alert color="red" icon={<IconAlertCircle aria-hidden />}>
               {errorMessage(state.failure)}

@@ -1,0 +1,35 @@
+.list {
+  margin: 0;
+  margin-left: auto;
+  width: 100%;
+  max-width: 32rem;
+}
+
+.row,
+.total {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--mantine-spacing-md);
+  padding-block: 0.25rem;
+}
+
+.total {
+  border-top: 1px solid var(--mantine-color-default-border);
+  font-weight: 700;
+  font-size: var(--mantine-font-size-lg);
+}
+
+.list dt {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.list dd {
+  margin: 0;
+  white-space: nowrap;
+}
+
+.stale {
+  color: var(--mantine-color-dimmed);
+}

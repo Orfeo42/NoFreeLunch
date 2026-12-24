@@ -156,6 +156,7 @@ export const VatRateDialog = ({ rate, onClose }: Props): JSX.Element => {
           }}
           unit={PERCENT}
           data-autofocus
+          required
         />
         <TextInput
           {...form.getInputProps("description")}

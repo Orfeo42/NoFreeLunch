@@ -8,7 +8,7 @@ import type { ListState } from "./useListParams";
 
 const CHANGES: Record<string, (list: ListState) => void> = {
   all: (list) => {
-    list.setStatus("all");
+    list.setFilter("status", "all");
   },
   second: (list) => {
     list.setPage(2);
@@ -28,8 +28,9 @@ const CHANGES: Record<string, (list: ListState) => void> = {
 };
 
 const Harness = (): JSX.Element => {
-  const list = useListParams(["name", "city"]);
-  const { search, status, sort, direction, page } = list;
+  const list = useListParams({ sorts: ["name", "city"], archive: true });
+  const { search, sort, direction, page, filters } = list;
+  const { status } = filters;
 
   return (
     <>
@@ -105,7 +106,7 @@ describe("useListParams", () => {
 });
 
 const Descending = (): JSX.Element => {
-  const list = useListParams(["date", "name"], "desc");
+  const list = useListParams({ sorts: ["date", "name"], direction: "desc" });
 
   return (
     <>
@@ -141,9 +142,9 @@ describe("useListParams with a descending default", () => {
 });
 
 const Filtered = (): JSX.Element => {
-  const list = useListParams(["name"], "asc", {
-    below: ["false", "true"],
-    paid: ["all", "yes", "no"],
+  const list = useListParams({
+    sorts: ["name"],
+    filters: { below: ["false", "true"], paid: ["all", "yes", "no"] },
   });
 
   return (

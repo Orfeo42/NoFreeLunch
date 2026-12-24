@@ -32,6 +32,13 @@ describe("DecimalInput", () => {
     expect(screen.getByText("€")).toBeInTheDocument();
   });
 
+  it("marks a number that must be filled", () => {
+    testRender(<DecimalInput label="Prezzo" value="" onChange={() => undefined} required />);
+
+    expect(field()).toHaveAttribute("aria-required", "true");
+    expect(screen.getByText("*", { exact: false })).toHaveAttribute("aria-hidden", "true");
+  });
+
   it("shows the error on the field", () => {
     testRender(<Held error="Valore non valido." />);
 

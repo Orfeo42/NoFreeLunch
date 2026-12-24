@@ -1,0 +1,19 @@
+.panel {
+  width: 100%;
+}
+
+.customer {
+  width: 100%;
+}
+
+@media (max-width: 61.99em) {
+  .panel[data-closed] {
+    display: none;
+  }
+}
+
+@media (min-width: 62em) {
+  .customer {
+    width: 16rem;
+  }
+}

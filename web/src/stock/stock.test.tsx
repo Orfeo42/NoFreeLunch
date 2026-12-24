@@ -26,6 +26,8 @@ const level = (id: number, change: Partial<StockLevel> = {}): StockLevel => ({
   name: `Prodotto ${String(id)}`,
   unit: "pz",
   on_hand: "5",
+  promised: "0",
+  available: "5",
   minimum_quantity: null,
   below_minimum: false,
   below_zero: false,
@@ -205,6 +207,31 @@ const unload = (): boolean => {
   return event.defaultPrevented;
 };
 
+describe("promised quantities", () => {
+  it("shows what is promised and available on the list and on the product", async () => {
+    server.levels = [level(1, { on_hand: "5", promised: "7", available: "-2" })];
+    await openList();
+
+    expect(screen.getByRole("columnheader", { name: /Disponibile/ })).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: /Impegnato/ })).not.toBeInTheDocument();
+    expect(rows(screen.getByRole("table"))[0]).toHaveTextContent("-2 pz");
+  });
+
+  it("adds them to the card only when something is promised", async () => {
+    server.level = level(1, { promised: "7", available: "-2" });
+    await openCard();
+
+    expect(card()).toHaveTextContent("Impegnato: 7 pz");
+    expect(card()).toHaveTextContent("Disponibile: -2 pz");
+  });
+
+  it("leaves them out of the card otherwise", async () => {
+    await openCard();
+
+    expect(card()).not.toHaveTextContent("Impegnato");
+  });
+});
+
 describe("stock list", () => {
   it("shows quantities, minimums and state badges, marked in the navigation", async () => {
     vi.spyOn(window, "matchMedia").mockImplementation((query) =>
@@ -226,9 +253,9 @@ describe("stock list", () => {
       }),
     ).toHaveAttribute("aria-current", "page");
     const [screw, nut, washer] = rows(screen.getByRole("table"));
-    expect(screw).toHaveTextContent("-2 pz3 pzSotto zero");
+    expect(screw).toHaveTextContent("-2 pz0 pz5 pz3 pzSotto zero");
     expect(screw).not.toHaveTextContent("Sotto scorta");
-    expect(nut).toHaveTextContent("1 pz4 pzSotto scorta");
+    expect(nut).toHaveTextContent("1 pz0 pz5 pz4 pzSotto scorta");
     expect(washer).toHaveTextContent("7,5 kg");
     expect(washer).not.toHaveTextContent("Sotto");
     expect(screen.queryByRole("link", { name: /Nuovo/ })).not.toBeInTheDocument();

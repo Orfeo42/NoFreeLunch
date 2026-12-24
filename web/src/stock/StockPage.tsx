@@ -24,10 +24,13 @@ type StockLevel = components["schemas"]["StockLevel"];
 export const StockPage = (): JSX.Element => {
   const { t } = useTranslation();
   useDocumentTitle(`${t("stockPage.title")} · ${APP_NAME}`);
-  const list = useListParams(["name", "code", "on_hand"], "asc", {
-    below_minimum: ["false", "true"],
+  const list = useListParams({
+    sorts: ["name", "code", "on_hand"],
+    archive: true,
+    filters: { below_minimum: ["false", "true"] },
   });
-  const { search, status, sort, direction, page, filters } = list;
+  const { search, sort, direction, page, filters } = list;
+  const { status } = filters;
   const belowMinimum = filters.below_minimum === "true";
   const levels = useQuery({
     queryKey: [...STOCK_KEY, "list", { search, status, sort, direction, page, belowMinimum }],
@@ -94,6 +97,21 @@ export const StockPage = (): JSX.Element => {
       textAlign: "right",
       noWrap: true,
       render: (level) => formatStockQuantity(level.on_hand, level.unit),
+    },
+    {
+      accessor: "promised",
+      title: t("stockPage.promised"),
+      textAlign: "right",
+      noWrap: true,
+      visibleMediaQuery: wideScreen,
+      render: (level) => formatStockQuantity(level.promised, level.unit),
+    },
+    {
+      accessor: "available",
+      title: t("stockPage.available"),
+      textAlign: "right",
+      noWrap: true,
+      render: (level) => formatStockQuantity(level.available, level.unit),
     },
     {
       accessor: "minimum_quantity",

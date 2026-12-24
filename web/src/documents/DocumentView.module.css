@@ -1,0 +1,78 @@
+.details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mantine-spacing-md) var(--mantine-spacing-xl);
+  margin: 0;
+}
+
+.details dt {
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-sm);
+}
+
+.details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.container {
+  container-type: inline-size;
+}
+
+.right {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 40rem) {
+  .table,
+  .table tbody,
+  .table tr,
+  .table td {
+    display: block;
+  }
+
+  .table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .table tr {
+    padding-block: var(--mantine-spacing-xs);
+  }
+
+  .table td {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--mantine-spacing-md);
+    padding-block: 0.125rem;
+    text-align: right;
+  }
+
+  .table td:empty {
+    display: none;
+  }
+
+  .table td::before {
+    content: attr(data-label);
+    content: attr(data-label) / "";
+    font-weight: 500;
+    flex-shrink: 0;
+    text-align: left;
+    white-space: normal;
+  }
+
+  .table td.text {
+    flex-direction: column;
+    gap: 0;
+    text-align: left;
+  }
+}

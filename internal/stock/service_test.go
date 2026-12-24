@@ -37,7 +37,7 @@ func now() time.Time {
 
 func reset(t *testing.T, db *sqlx.DB) *stock.Service {
 	t.Helper()
-	execute(t, db, "TRUNCATE stock_movements, products, settings, setting_changes RESTART IDENTITY")
+	execute(t, db, "TRUNCATE order_lines, orders, stock_movements, products, settings, setting_changes RESTART IDENTITY")
 	return stock.NewService(db, settings.NewService(db), now)
 }
 
