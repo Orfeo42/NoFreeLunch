@@ -55,6 +55,7 @@ func TestRegistrars(t *testing.T) {
 		_, spec := httpapi.New(openAPIVersion, registrars(nil)...)
 
 		assert.Contains(t, spec.Paths, "/api/v1/settings")
+		assert.Contains(t, spec.Paths, "/api/v1/company")
 	})
 }
 
@@ -71,6 +72,11 @@ func TestRun(t *testing.T) {
 		assert.Contains(t, stdout.String(), "operationId: list-settings")
 		assert.Contains(t, stdout.String(), "operationId: update-settings")
 		assert.Contains(t, stdout.String(), "operationId: list-setting-changes")
+		assert.Contains(t, stdout.String(), "operationId: get-company")
+		assert.Contains(t, stdout.String(), "operationId: update-company")
+		assert.Contains(t, stdout.String(), "operationId: get-company-logo")
+		assert.Contains(t, stdout.String(), "operationId: update-company-logo")
+		assert.Contains(t, stdout.String(), "operationId: delete-company-logo")
 	})
 
 	t.Run("refuses unknown command", func(t *testing.T) {

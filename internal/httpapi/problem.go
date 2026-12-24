@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -123,6 +124,13 @@ func toFieldError(detail *huma.ErrorDetail) apperr.FieldError {
 		if strings.HasPrefix(detail.Message, limit) {
 			field.Code = apperr.FieldOutOfRange
 		}
+	}
+	tooLong, _, _ := strings.Cut(validation.MsgExpectedMaxLength, "%d")
+	if strings.HasPrefix(detail.Message, tooLong) {
+		field.Code = apperr.FieldTooLong
+	}
+	if detail.Message == fmt.Sprintf(validation.MsgExpectedMinLength, 1) {
+		field.Code = apperr.FieldRequired
 	}
 	return field
 }

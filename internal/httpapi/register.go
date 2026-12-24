@@ -27,6 +27,7 @@ func Register[I, O any](api huma.API, op huma.Operation, handler func(context.Co
 			apperr.ErrNotAcceptable:        http.StatusNotAcceptable,
 			apperr.ErrRequestTimeout:       http.StatusRequestTimeout,
 			apperr.ErrConflict:             http.StatusConflict,
+			apperr.ErrOutdated:             http.StatusConflict,
 			apperr.ErrPayloadTooLarge:      http.StatusRequestEntityTooLarge,
 			apperr.ErrUnsupportedMediaType: http.StatusUnsupportedMediaType,
 			apperr.ErrValidation:           http.StatusUnprocessableEntity,

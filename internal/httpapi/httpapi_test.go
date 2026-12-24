@@ -263,6 +263,10 @@ func TestRegisterErrors(t *testing.T) {
 		assertHandledError(t, apperr.ErrConflict, http.StatusConflict, apperr.ErrConflict, "INFO")
 	})
 
+	t.Run("outdated", func(t *testing.T) {
+		assertHandledError(t, apperr.ErrOutdated, http.StatusConflict, apperr.ErrOutdated, "INFO")
+	})
+
 	t.Run("unauthorized", func(t *testing.T) {
 		assertHandledError(t, apperr.ErrUnauthorized, http.StatusUnauthorized, apperr.ErrUnauthorized, "INFO")
 	})
@@ -516,6 +520,9 @@ func TestRejections(t *testing.T) {
 type item struct {
 	Key    string `json:"key"`
 	Number int    `json:"number" minimum:"2" maximum:"5"`
+	Label  string `json:"label,omitempty" maxLength:"3"`
+	Title  string `json:"title,omitempty" required:"false" minLength:"1"`
+	Code   string `json:"code,omitempty" minLength:"2"`
 }
 
 type itemsBody struct {
@@ -565,6 +572,21 @@ func TestFieldErrors(t *testing.T) {
 	t.Run("above the maximum", func(t *testing.T) {
 		assertFields(t, `{"values":[{"key":"a","number":6}]}`,
 			apperr.FieldError{Location: "body.values[0].number", Code: apperr.FieldOutOfRange})
+	})
+
+	t.Run("above the maximum length", func(t *testing.T) {
+		assertFields(t, `{"values":[{"key":"a","number":3,"label":"abcd"}]}`,
+			apperr.FieldError{Location: "body.values[0].label", Code: apperr.FieldTooLong})
+	})
+
+	t.Run("empty text that needs one character", func(t *testing.T) {
+		assertFields(t, `{"values":[{"key":"a","number":3,"title":""}]}`,
+			apperr.FieldError{Location: "body.values[0].title", Code: apperr.FieldRequired})
+	})
+
+	t.Run("text shorter than a longer minimum", func(t *testing.T) {
+		assertFields(t, `{"values":[{"key":"a","number":3,"code":"a"}]}`,
+			apperr.FieldError{Location: "body.values[0].code", Code: apperr.FieldInvalid})
 	})
 
 	t.Run("wrong type does not echo the value", func(t *testing.T) {
