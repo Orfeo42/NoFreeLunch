@@ -45,6 +45,7 @@ func assertRefusesEmpty(t *testing.T, name string) {
 func TestLoad(t *testing.T) {
 	t.Run("applies defaults", func(t *testing.T) {
 		setRequired(t)
+		t.Setenv("WEB_DIR", "")
 
 		cfg, err := config.Load()
 
@@ -62,6 +63,7 @@ func TestLoad(t *testing.T) {
 		t.Setenv("HTTP_PORT", "9000")
 		t.Setenv("HEALTH_PORT", "9001")
 		t.Setenv("APP_VERSION", "1.2.3")
+		t.Setenv("WEB_DIR", "/srv/web")
 		t.Setenv("POSTGRES_SSLMODE", "disable")
 
 		cfg, err := config.Load()
@@ -70,6 +72,7 @@ func TestLoad(t *testing.T) {
 		assert.EqualValues(t, 9000, cfg.HTTPPort)
 		assert.EqualValues(t, 9001, cfg.HealthPort)
 		assert.Equal(t, "1.2.3", cfg.Version)
+		assert.Equal(t, "/srv/web", cfg.WebDir)
 		assert.Equal(t, "disable", cfg.Postgres.SSLMode)
 	})
 

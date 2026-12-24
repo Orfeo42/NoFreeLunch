@@ -1,0 +1,48 @@
+import type { RouteObject } from "react-router";
+import { NotFoundPage } from "./shell/NotFoundPage";
+import { RouteError } from "./shell/RouteError";
+import { Shell } from "./shell/Shell";
+import { Loading } from "./ui/Loading";
+
+const developmentRoutes: RouteObject[] = import.meta.env.DEV
+  ? [
+      {
+        path: "dev/components",
+        lazy: async (): Promise<Pick<RouteObject, "Component">> => {
+          const module = await import("./dev/ComponentsPage");
+          return { Component: module.ComponentsPage };
+        },
+      },
+      {
+        path: "dev/broken",
+        lazy: async (): Promise<Pick<RouteObject, "Component">> => {
+          const module = await import("./dev/BrokenPage");
+          return { Component: module.BrokenPage };
+        },
+      },
+    ]
+  : [];
+
+export const routes: RouteObject[] = [
+  {
+    path: "/",
+    Component: Shell,
+    children: [
+      {
+        ErrorBoundary: RouteError,
+        HydrateFallback: Loading,
+        children: [
+          {
+            index: true,
+            lazy: async (): Promise<Pick<RouteObject, "Component">> => {
+              const module = await import("./home/HomePage");
+              return { Component: module.HomePage };
+            },
+          },
+          ...developmentRoutes,
+          { path: "*", Component: NotFoundPage },
+        ],
+      },
+    ],
+  },
+];

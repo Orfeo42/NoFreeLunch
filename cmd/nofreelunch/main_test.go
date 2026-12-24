@@ -5,6 +5,8 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -72,6 +74,17 @@ func TestRun(t *testing.T) {
 		assertNeedsConfiguration(t)
 	})
 
+	t.Run("serve refuses a web directory without an interface", func(t *testing.T) {
+		t.Setenv("POSTGRES_HOST", "127.0.0.1")
+		t.Setenv("POSTGRES_PORT", "1")
+		t.Setenv("POSTGRES_USER", "app")
+		t.Setenv("POSTGRES_PASSWORD", "app")
+		t.Setenv("POSTGRES_DB", "billing")
+		t.Setenv("WEB_DIR", t.TempDir())
+
+		require.ErrorContains(t, run(t.Context(), []string{"serve"}, io.Discard), "open web interface")
+	})
+
 	t.Run("serve command needs the configuration", func(t *testing.T) {
 		assertNeedsConfiguration(t, "serve")
 	})
@@ -115,6 +128,32 @@ func TestMigrateThenServe(t *testing.T) {
 		require.NoError(t, run(t.Context(), []string{"migrate"}, io.Discard))
 
 		assert.Equal(t, 1, strings.Count(logs.String(), "database migrations applied"))
+	})
+
+	t.Run("serve with a web directory answers both the api and the interface", func(t *testing.T) {
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "index.html"), []byte("<html>shell</html>"), 0o600))
+		httpPort := strconv.Itoa(int(testutil.FreePort(t)))
+		t.Setenv("HTTP_PORT", httpPort)
+		t.Setenv("HEALTH_PORT", strconv.Itoa(int(testutil.FreePort(t))))
+		t.Setenv("WEB_DIR", dir)
+		ctx, cancel := context.WithCancel(t.Context())
+		result := make(chan error, 1)
+		go func() { result <- run(ctx, nil, io.Discard) }()
+
+		require.Eventually(t, func() bool {
+			return answersOK(t.Context(), "http://127.0.0.1:"+httpPort+"/api/v1/version") &&
+				answersOK(t.Context(), "http://127.0.0.1:"+httpPort+"/customers")
+		}, waitFor, tick)
+		assert.False(t, answersOK(t.Context(), "http://127.0.0.1:"+httpPort+"/api/v1/missing"))
+		cancel()
+
+		select {
+		case err := <-result:
+			require.NoError(t, err)
+		case <-time.After(waitFor):
+			require.FailNow(t, "serve did not stop")
+		}
 	})
 
 	t.Run("serve answers and stops on cancellation", func(t *testing.T) {

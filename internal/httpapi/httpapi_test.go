@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -23,9 +24,8 @@ import (
 )
 
 const (
-	version  = "1.2.3"
-	probe    = "/api/v1/probe"
-	internal = "Errore interno, riprova più tardi"
+	version = "1.2.3"
+	probe   = "/api/v1/probe"
 
 	bodyLimit     = 64
 	streamedBytes = 64 * 1024
@@ -41,6 +41,18 @@ type probeBody struct {
 
 type probeOutput struct {
 	Body probeBody
+}
+
+type problemBody struct {
+	Title  string              `json:"title"`
+	Status int                 `json:"status"`
+	Code   apperr.CodeError    `json:"code"`
+	Errors []*huma.ErrorDetail `json:"errors"`
+}
+
+func TestMain(m *testing.M) {
+	httpapi.New(version)
+	os.Exit(m.Run())
 }
 
 func failing(err error) httpapi.Registrar {
@@ -91,7 +103,7 @@ func streamingThenPanicking(api huma.API) {
 		})
 }
 
-func assertHandledError(t *testing.T, err error, status int, detail, level string) {
+func assertHandledError(t *testing.T, err error, status int, code apperr.CodeError, level string) {
 	t.Helper()
 	logs := testutil.CaptureLogs(t)
 	handler, _ := httpapi.New(version, failing(err))
@@ -99,7 +111,7 @@ func assertHandledError(t *testing.T, err error, status int, detail, level strin
 	response := get(t.Context(), handler, probe)
 
 	assert.Equal(t, status, response.Code)
-	assert.Equal(t, detail, decodeProblem(t, response).Detail)
+	assert.Equal(t, code, decodeProblem(t, response).Code)
 	assert.NotContains(t, response.Body.String(), errSecret.Error())
 	require.Equal(t, 1, strings.Count(logs.String(), "\n"))
 	assert.Contains(t, logs.String(), `"msg":"request failed"`)
@@ -107,7 +119,7 @@ func assertHandledError(t *testing.T, err error, status int, detail, level strin
 	assert.Contains(t, logs.String(), `"operation_id":"probe"`)
 }
 
-func assertRejected(t *testing.T, contentType, body string, status int, detail string) huma.ErrorModel {
+func assertRejected(t *testing.T, contentType, body string, status int, code apperr.CodeError) problemBody {
 	t.Helper()
 	logs := testutil.CaptureLogs(t)
 	handler, _ := httpapi.New(version, rejecting)
@@ -119,7 +131,7 @@ func assertRejected(t *testing.T, contentType, body string, status int, detail s
 
 	assert.Equal(t, status, response.Code)
 	problem := decodeProblem(t, response)
-	assert.Equal(t, detail, problem.Detail)
+	assert.Equal(t, code, problem.Code)
 	require.Equal(t, 1, strings.Count(logs.String(), "\n"))
 	assert.Contains(t, logs.String(), `"level":"INFO"`)
 	assert.Contains(t, logs.String(), `"msg":"request rejected"`)
@@ -136,7 +148,7 @@ func assertNotFound(t *testing.T, method, path string) {
 	handler.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), method, path, nil))
 
 	assert.Equal(t, http.StatusNotFound, response.Code)
-	assert.Equal(t, "Elemento non trovato", decodeProblem(t, response).Detail)
+	assert.Equal(t, apperr.ErrNotFound, decodeProblem(t, response).Code)
 }
 
 func assertNotPublished(t *testing.T, handler http.Handler, path string) {
@@ -144,11 +156,15 @@ func assertNotPublished(t *testing.T, handler http.Handler, path string) {
 	assert.Equal(t, http.StatusNotFound, get(t.Context(), handler, path).Code)
 }
 
-func decodeProblem(t *testing.T, response *httptest.ResponseRecorder) huma.ErrorModel {
+func decodeProblem(t *testing.T, response *httptest.ResponseRecorder) problemBody {
 	t.Helper()
 	assert.Equal(t, "application/problem+json", response.Header().Get("Content-Type"))
-	var problem huma.ErrorModel
-	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &problem))
+	var problem problemBody
+	decoder := json.NewDecoder(strings.NewReader(response.Body.String()))
+	decoder.DisallowUnknownFields()
+	require.NoError(t, decoder.Decode(&problem))
+	assert.Equal(t, response.Code, problem.Status)
+	assert.Equal(t, http.StatusText(response.Code), problem.Title)
 	return problem
 }
 
@@ -168,6 +184,17 @@ func TestNew(t *testing.T) {
 		require.Contains(t, spec.Paths, "/api/v1/version")
 		assert.Equal(t, "get-version", spec.Paths["/api/v1/version"].Get.OperationID)
 		assert.Contains(t, spec.Paths, probe)
+	})
+
+	t.Run("describes errors as a problem with every code", func(t *testing.T) {
+		schemas := spec.Components.Schemas.Map()
+		require.Contains(t, schemas, "Problem")
+		assert.NotContains(t, schemas, "ErrorModel")
+		problem := schemas["Problem"]
+		assert.ElementsMatch(t, []string{"title", "status", "code"}, problem.Required)
+		assert.Len(t, problem.Properties, 4)
+		assert.Len(t, problem.Properties["code"].Enum, len(apperr.Codes()))
+		assert.Contains(t, spec.Paths["/api/v1/version"].Get.Responses["default"].Content, "application/problem+json")
 	})
 
 	t.Run("does not publish the json document", func(t *testing.T) {
@@ -222,63 +249,81 @@ func TestNew(t *testing.T) {
 
 func TestRegisterErrors(t *testing.T) {
 	t.Run("not found", func(t *testing.T) {
-		assertHandledError(t, apperr.Wrap(apperr.ErrNotFound, "load"), http.StatusNotFound, "Elemento non trovato", "INFO")
+		assertHandledError(t, apperr.Wrap(apperr.ErrNotFound, "load"), http.StatusNotFound, apperr.ErrNotFound, "INFO")
 	})
 
 	t.Run("validation", func(t *testing.T) {
-		assertHandledError(t, apperr.ErrValidation, http.StatusUnprocessableEntity, "Dati non validi", "INFO")
+		assertHandledError(t, apperr.ErrValidation, http.StatusUnprocessableEntity, apperr.ErrValidation, "INFO")
 	})
 
 	t.Run("conflict", func(t *testing.T) {
-		assertHandledError(t, apperr.ErrConflict, http.StatusConflict, "Operazione in conflitto con i dati esistenti", "INFO")
+		assertHandledError(t, apperr.ErrConflict, http.StatusConflict, apperr.ErrConflict, "INFO")
 	})
 
 	t.Run("unauthorized", func(t *testing.T) {
-		assertHandledError(t, apperr.ErrUnauthorized, http.StatusUnauthorized, "Accesso richiesto", "INFO")
+		assertHandledError(t, apperr.ErrUnauthorized, http.StatusUnauthorized, apperr.ErrUnauthorized, "INFO")
 	})
 
 	t.Run("forbidden", func(t *testing.T) {
-		assertHandledError(t, apperr.ErrForbidden, http.StatusForbidden, "Operazione non consentita", "INFO")
+		assertHandledError(t, apperr.ErrForbidden, http.StatusForbidden, apperr.ErrForbidden, "INFO")
 	})
 
-	t.Run("public message", func(t *testing.T) {
-		assertHandledError(t, apperr.Wrap(apperr.New(apperr.ErrConflict, "Cliente già presente"), "save"), http.StatusConflict, "Cliente già presente", "INFO")
+	t.Run("keeps the message of a coded error for the log only", func(t *testing.T) {
+		logs := testutil.CaptureLogs(t)
+		err := apperr.Wrap(apperr.New(apperr.ErrConflict, "customer already exists"), "save")
+		handler, _ := httpapi.New(version, failing(err))
+
+		response := get(t.Context(), handler, probe)
+
+		assert.Equal(t, apperr.ErrConflict, decodeProblem(t, response).Code)
+		assert.NotContains(t, response.Body.String(), "customer already exists")
+		assert.Contains(t, logs.String(), "conflict: customer already exists")
+	})
+
+	t.Run("answers every code with itself", func(t *testing.T) {
+		testutil.CaptureLogs(t)
+		served := make([]apperr.CodeError, 0, len(apperr.Codes()))
+		for _, code := range apperr.Codes() {
+			handler, _ := httpapi.New(version, failing(code))
+
+			served = append(served, decodeProblem(t, get(t.Context(), handler, probe)).Code)
+		}
+
+		assert.Equal(t, apperr.Codes(), served)
 	})
 
 	t.Run("unknown error", func(t *testing.T) {
-		assertHandledError(t, apperr.Wrap(errSecret, "query"), http.StatusInternalServerError, internal, "ERROR")
+		assertHandledError(t, apperr.Wrap(errSecret, "query"), http.StatusInternalServerError, apperr.ErrInternal, "ERROR")
 	})
 
-	t.Run("unknown kind", func(t *testing.T) {
-		assertHandledError(t, apperr.KindError("odd"), http.StatusInternalServerError, internal, "ERROR")
+	t.Run("unknown code", func(t *testing.T) {
+		assertHandledError(t, apperr.CodeError("odd"), http.StatusInternalServerError, apperr.ErrInternal, "ERROR")
 	})
 
 	t.Run("huma error", func(t *testing.T) {
-		assertHandledError(t, huma.Error400BadRequest("bad"), http.StatusBadRequest, "bad", "INFO")
+		assertHandledError(t, huma.Error400BadRequest("bad"), http.StatusBadRequest, apperr.ErrBadRequest, "INFO")
 	})
 
 	t.Run("wrapped huma error", func(t *testing.T) {
-		assertHandledError(t, apperr.Wrap(huma.Error503ServiceUnavailable("later"), "call"), http.StatusServiceUnavailable, internal, "ERROR")
+		assertHandledError(t, apperr.Wrap(huma.Error503ServiceUnavailable("later"), "call"), http.StatusServiceUnavailable, apperr.ErrInternal, "ERROR")
 	})
 
 	t.Run("hides the causes of a server error and logs them", func(t *testing.T) {
 		logs := testutil.CaptureLogs(t)
-		cause := huma.Error500InternalServerError("x", errSecret)
-		handler, _ := httpapi.New(version, failing(cause))
+		handler, _ := httpapi.New(version, failing(huma.Error500InternalServerError("x", errSecret)))
 
 		response := get(t.Context(), handler, probe)
 
 		assert.Equal(t, http.StatusInternalServerError, response.Code)
 		problem := decodeProblem(t, response)
-		assert.Equal(t, internal, problem.Detail)
+		assert.Equal(t, apperr.ErrInternal, problem.Code)
 		assert.Empty(t, problem.Errors)
 		assert.NotContains(t, response.Body.String(), errSecret.Error())
 		require.Equal(t, 1, strings.Count(logs.String(), "\n"))
 		assert.Contains(t, logs.String(), `"level":"ERROR"`)
 		assert.Contains(t, logs.String(), `"causes":["`+errSecret.Error()+`"]`)
-		var model *huma.ErrorModel
-		require.ErrorAs(t, cause, &model)
-		assert.Len(t, model.Errors, 1)
+		get(t.Context(), handler, probe)
+		assert.Equal(t, 2, strings.Count(logs.String(), `"causes":["`+errSecret.Error()+`"]`))
 	})
 
 	t.Run("keeps the errors of a client error", func(t *testing.T) {
@@ -324,7 +369,7 @@ func TestRecovery(t *testing.T) {
 		response := get(t.Context(), handler, probe)
 
 		assert.Equal(t, http.StatusInternalServerError, response.Code)
-		assert.Equal(t, internal, decodeProblem(t, response).Detail)
+		assert.Equal(t, apperr.ErrInternal, decodeProblem(t, response).Code)
 		assert.NotContains(t, response.Body.String(), errSecret.Error())
 		require.Equal(t, 1, strings.Count(logs.String(), "\n"))
 		assert.Contains(t, logs.String(), `"level":"ERROR"`)
@@ -359,6 +404,21 @@ func TestRecovery(t *testing.T) {
 	})
 }
 
+func TestRecover(t *testing.T) {
+	t.Run("answers a panic of any handler with a problem", func(t *testing.T) {
+		logs := testutil.CaptureLogs(t)
+		handler := httpapi.Recover(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			panic(errSecret)
+		}))
+
+		response := get(t.Context(), handler, "/")
+
+		assert.Equal(t, http.StatusInternalServerError, response.Code)
+		assert.Equal(t, apperr.ErrInternal, decodeProblem(t, response).Code)
+		assert.Equal(t, 1, strings.Count(logs.String(), `"msg":"request panicked"`))
+	})
+}
+
 func TestRejections(t *testing.T) {
 	t.Run("failing body reader hides the cause and logs it", func(t *testing.T) {
 		logs := testutil.CaptureLogs(t)
@@ -371,7 +431,7 @@ func TestRejections(t *testing.T) {
 
 		assert.Equal(t, http.StatusInternalServerError, response.Code)
 		problem := decodeProblem(t, response)
-		assert.Equal(t, internal, problem.Detail)
+		assert.Equal(t, apperr.ErrInternal, problem.Code)
 		assert.Empty(t, problem.Errors)
 		assert.NotContains(t, response.Body.String(), errSecret.Error())
 		require.Equal(t, 1, strings.Count(logs.String(), "\n"))
@@ -408,7 +468,7 @@ func TestRejections(t *testing.T) {
 	})
 
 	t.Run("invalid body keeps the error list", func(t *testing.T) {
-		problem := assertRejected(t, jsonType, `{"value":1}`, http.StatusUnprocessableEntity, "Dati non validi")
+		problem := assertRejected(t, jsonType, `{"value":1}`, http.StatusUnprocessableEntity, apperr.ErrValidation)
 
 		require.Len(t, problem.Errors, 1)
 		assert.Equal(t, "body.value", problem.Errors[0].Location)
@@ -416,20 +476,20 @@ func TestRejections(t *testing.T) {
 	})
 
 	t.Run("invalid value is not logged", func(t *testing.T) {
-		assertRejected(t, jsonType, `{"value":"ok","`+privateValue+`":1}`, http.StatusUnprocessableEntity, "Dati non validi")
+		assertRejected(t, jsonType, `{"value":"ok","`+privateValue+`":1}`, http.StatusUnprocessableEntity, apperr.ErrValidation)
 	})
 
 	t.Run("malformed body", func(t *testing.T) {
-		assertRejected(t, jsonType, `{`, http.StatusBadRequest, "Richiesta non leggibile")
+		assertRejected(t, jsonType, `{`, http.StatusBadRequest, apperr.ErrBadRequest)
 	})
 
 	t.Run("unsupported media type", func(t *testing.T) {
-		assertRejected(t, "text/csv", privateValue, http.StatusUnsupportedMediaType, "Formato della richiesta non supportato")
+		assertRejected(t, "text/csv", privateValue, http.StatusUnsupportedMediaType, apperr.ErrUnsupportedMediaType)
 	})
 
 	t.Run("too large body", func(t *testing.T) {
 		body := `{"value":"` + strings.Repeat("a", bodyLimit) + `"}`
 
-		assertRejected(t, jsonType, body, http.StatusRequestEntityTooLarge, "Richiesta troppo grande")
+		assertRejected(t, jsonType, body, http.StatusRequestEntityTooLarge, apperr.ErrPayloadTooLarge)
 	})
 }

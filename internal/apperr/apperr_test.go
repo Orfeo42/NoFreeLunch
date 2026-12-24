@@ -1,10 +1,14 @@
 package apperr_test
 
 import (
-	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
 	"log/slog"
+	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -14,22 +18,21 @@ import (
 )
 
 func TestNew(t *testing.T) {
-	err := apperr.New(apperr.ErrNotFound, "Cliente non trovato")
+	err := apperr.New(apperr.ErrNotFound, "customer missing")
 
-	t.Run("matches its kind only", func(t *testing.T) {
+	t.Run("matches its code only", func(t *testing.T) {
 		require.ErrorIs(t, err, apperr.ErrNotFound)
 		assert.NotErrorIs(t, err, apperr.ErrConflict)
 	})
 
-	t.Run("exposes the kind through As", func(t *testing.T) {
-		var kind apperr.KindError
-		require.ErrorAs(t, err, &kind)
-		assert.Equal(t, apperr.ErrNotFound, kind)
+	t.Run("exposes the code through As", func(t *testing.T) {
+		var code apperr.CodeError
+		require.ErrorAs(t, err, &code)
+		assert.Equal(t, apperr.ErrNotFound, code)
 	})
 
-	t.Run("has the public text", func(t *testing.T) {
-		assert.Equal(t, "Cliente non trovato", apperr.PublicMessage(err))
-		assert.EqualError(t, err, "Cliente non trovato")
+	t.Run("prints the code before the message", func(t *testing.T) {
+		assert.EqualError(t, err, "not_found: customer missing")
 	})
 }
 
@@ -45,26 +48,58 @@ func TestWrap(t *testing.T) {
 		assert.EqualError(t, err, "import: read row: EOF")
 	})
 
-	t.Run("message is never public", func(t *testing.T) {
-		assert.Empty(t, apperr.PublicMessage(apperr.Wrap(io.EOF, "secret internal detail")))
-	})
-
-	t.Run("keeps the public text of the wrapped error", func(t *testing.T) {
-		err := apperr.Wrap(fmt.Errorf("save: %w", apperr.New(apperr.ErrConflict, "Esiste già")), "create customer")
+	t.Run("keeps the code of the wrapped error", func(t *testing.T) {
+		err := apperr.Wrap(fmt.Errorf("save: %w", apperr.New(apperr.ErrConflict, "already there")), "create customer")
 
 		require.ErrorIs(t, err, apperr.ErrConflict)
-		assert.Equal(t, "Esiste già", apperr.PublicMessage(err))
+		assert.EqualError(t, err, "create customer: save: conflict: already there")
 	})
 }
 
-func TestPublicMessageWithoutNew(t *testing.T) {
-	assert.Empty(t, apperr.PublicMessage(nil))
-	assert.Empty(t, apperr.PublicMessage(errors.ErrUnsupported))
+func declaredCodes(t *testing.T) []apperr.CodeError {
+	t.Helper()
+	paths, err := filepath.Glob("*.go")
+	require.NoError(t, err)
+	require.NotEmpty(t, paths)
+	var codes []apperr.CodeError
+	for _, path := range paths {
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+		require.NoError(t, err)
+		ast.Inspect(file, func(node ast.Node) bool {
+			spec, ok := node.(*ast.ValueSpec)
+			if !ok {
+				return true
+			}
+			kind, ok := spec.Type.(*ast.Ident)
+			if !ok || kind.Name != "CodeError" {
+				return true
+			}
+			for _, value := range spec.Values {
+				literal, ok := value.(*ast.BasicLit)
+				require.True(t, ok)
+				code, err := strconv.Unquote(literal.Value)
+				require.NoError(t, err)
+				codes = append(codes, apperr.CodeError(code))
+			}
+			return true
+		})
+	}
+	return codes
+}
+
+func TestCodes(t *testing.T) {
+	t.Run("lists every declared code", func(t *testing.T) {
+		assert.ElementsMatch(t, declaredCodes(t), apperr.Codes())
+	})
+
+	t.Run("is sorted", func(t *testing.T) {
+		assert.IsIncreasing(t, apperr.Codes())
+	})
 }
 
 func TestAttrs(t *testing.T) {
 	t.Run("collects the whole chain with innermost origin first", func(t *testing.T) {
-		inner := apperr.New(apperr.ErrValidation, "Dato errato", slog.String("field", "name"))
+		inner := apperr.New(apperr.ErrValidation, "wrong value", slog.String("field", "name"))
 		outer := apperr.Wrap(fmt.Errorf("context: %w", inner), "save", slog.String("table", "customer"))
 
 		attrs := apperr.Attrs(outer)

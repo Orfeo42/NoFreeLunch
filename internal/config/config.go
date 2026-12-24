@@ -21,6 +21,7 @@ type Config struct {
 	HTTPPort   uint16 `env:"HTTP_PORT" envDefault:"8080"`
 	HealthPort uint16 `env:"HEALTH_PORT" envDefault:"8081"`
 	Version    string `env:"APP_VERSION" envDefault:"dev"`
+	WebDir     string `env:"WEB_DIR"`
 	Postgres   Postgres
 }
 

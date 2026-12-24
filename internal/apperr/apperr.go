@@ -9,33 +9,57 @@ import (
 	"strconv"
 )
 
-type KindError string
+type CodeError string
 
-func (k KindError) Error() string {
-	return string(k)
+func (c CodeError) Error() string {
+	return string(c)
 }
 
 const (
-	ErrNotFound     KindError = "not found"
-	ErrValidation   KindError = "validation failed"
-	ErrConflict     KindError = "conflict"
-	ErrUnauthorized KindError = "unauthorized"
-	ErrForbidden    KindError = "forbidden"
+	ErrBadRequest           CodeError = "bad_request"
+	ErrUnauthorized         CodeError = "unauthorized"
+	ErrForbidden            CodeError = "forbidden"
+	ErrNotFound             CodeError = "not_found"
+	ErrNotAcceptable        CodeError = "not_acceptable"
+	ErrRequestTimeout       CodeError = "request_timeout"
+	ErrConflict             CodeError = "conflict"
+	ErrPayloadTooLarge      CodeError = "payload_too_large"
+	ErrUnsupportedMediaType CodeError = "unsupported_media_type"
+	ErrValidation           CodeError = "validation_failed"
+	ErrInternal             CodeError = "internal_error"
 )
+
+func Codes() []CodeError {
+	codes := []CodeError{
+		ErrBadRequest,
+		ErrUnauthorized,
+		ErrForbidden,
+		ErrNotFound,
+		ErrNotAcceptable,
+		ErrRequestTimeout,
+		ErrConflict,
+		ErrPayloadTooLarge,
+		ErrUnsupportedMediaType,
+		ErrValidation,
+		ErrInternal,
+	}
+	slices.Sort(codes)
+	return codes
+}
 
 const callerDepth = 2
 
 type annotated struct {
 	cause  error
 	msg    string
-	public bool
+	root   bool
 	attrs  []slog.Attr
 	origin string
 }
 
 func (e *annotated) Error() string {
-	if e.public {
-		return e.msg
+	if e.root {
+		return e.cause.Error() + ": " + e.msg
 	}
 	return e.msg + ": " + e.cause.Error()
 }
@@ -44,8 +68,8 @@ func (e *annotated) Unwrap() error {
 	return e.cause
 }
 
-func New(kind KindError, public string, attrs ...slog.Attr) error {
-	return &annotated{cause: kind, msg: public, public: true, attrs: attrs, origin: origin()}
+func New(code CodeError, msg string, attrs ...slog.Attr) error {
+	return &annotated{cause: code, msg: msg, root: true, attrs: attrs, origin: origin()}
 }
 
 func Wrap(err error, msg string, attrs ...slog.Attr) error {
@@ -69,17 +93,6 @@ func Attrs(err error) []slog.Attr {
 	}
 	slices.Reverse(origins)
 	return append(attrs, slog.Any("origin", origins))
-}
-
-func PublicMessage(err error) string {
-	var current *annotated
-	for errors.As(err, &current) {
-		if current.public {
-			return current.msg
-		}
-		err = current.cause
-	}
-	return ""
 }
 
 func origin() string {

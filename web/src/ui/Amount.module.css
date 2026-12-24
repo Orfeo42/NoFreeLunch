@@ -1,0 +1,10 @@
+.amount {
+  display: block;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.negative {
+  color: var(--mantine-color-error);
+}
