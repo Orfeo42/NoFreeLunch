@@ -418,22 +418,16 @@ describe("document totals", () => {
 
 const Chooser = ({
   initial,
-  knownName,
+  known,
 }: {
   initial: number | null;
-  knownName?: string;
+  known?: { id: number; name: string };
 }): JSX.Element => {
   const [value, setValue] = useState(initial);
 
   return (
     <>
-      <CustomerPicker
-        label="Cliente"
-        clearable
-        value={value}
-        knownName={knownName}
-        onChange={setValue}
-      />
+      <CustomerPicker label="Cliente" clearable value={value} known={known} onChange={setValue} />
       <output>{String(value)}</output>
     </>
   );
@@ -514,7 +508,7 @@ describe("CustomerPicker", () => {
 
   it("searches for what is typed over a saved choice", async () => {
     const user = userEvent.setup();
-    testRender(<Chooser initial={1} knownName="Alfa" />);
+    testRender(<Chooser initial={1} known={{ id: 1, name: "Alfa" }} />);
     expect(picker()).toHaveValue("Alfa");
 
     await user.tab();
@@ -527,10 +521,18 @@ describe("CustomerPicker", () => {
     expect(picker()).toHaveValue("be");
   });
 
+  it("does not use the known name for another customer", async () => {
+    testRender(<Chooser initial={1} known={{ id: 3, name: "Vecchio" }} />);
+
+    await waitFor(() => {
+      expect(picker()).toHaveValue("Alfa");
+    });
+  });
+
   it("keeps what is typed over a saved choice when its record arrives", async () => {
     const user = userEvent.setup();
     server.holdReads = true;
-    testRender(<Chooser initial={3} knownName="Vecchio" />);
+    testRender(<Chooser initial={3} known={{ id: 3, name: "Vecchio" }} />);
 
     await user.tab();
     await user.keyboard("b");

@@ -13,13 +13,13 @@ import { PICKER_SIZE, usePickerSearch } from "./usePickerSearch";
 
 type Props = SearchSelectProps & {
   value: number | null;
-  knownName?: string;
+  known?: { id: number; name: string };
   onChange: (id: number | null) => void;
 };
 
 export const CustomerPicker = ({
   value,
-  knownName,
+  known,
   placeholder,
   onChange,
   ...field
@@ -41,6 +41,7 @@ export const CustomerPicker = ({
     },
     enabled: value !== null,
   });
+  const knownName = known !== undefined && known.id === value ? known.name : undefined;
   const found = knownName ?? record.data?.name ?? (record.isError ? "" : undefined);
   if (value !== null && found !== undefined && settled?.value !== value) {
     setSettled({ value, name: found });

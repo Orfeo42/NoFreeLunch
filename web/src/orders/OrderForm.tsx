@@ -269,11 +269,7 @@ export const OrderForm = ({ order, query, rates }: Props): JSX.Element => {
                   data-path="customer_id"
                   inputWrapperOrder={HINT_BELOW}
                   value={form.values.customer_id === "" ? null : Number(form.values.customer_id)}
-                  knownName={
-                    form.values.customer_id === String(order.customer_id)
-                      ? order.customer_name
-                      : undefined
-                  }
+                  known={{ id: order.customer_id, name: order.customer_name }}
                   error={form.errors.customer_id}
                   onChange={(id) => {
                     form.setFieldValue("customer_id", id === null ? "" : String(id));
