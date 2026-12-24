@@ -38,6 +38,38 @@ openapi:
 image:
     docker build -f build/Dockerfile -t nofreelunch:dev .
 
+[group('app')]
+generate:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    spec="api/openapi.yaml"
+    mkdir -p api
+    tmp="$(mktemp "${spec}.XXXXXX")"
+    trap 'rm -f "${tmp}"' EXIT
+    go run ./cmd/nofreelunch openapi >"${tmp}"
+    chmod 644 "${tmp}"
+    mv "${tmp}" "${spec}"
+    npm --prefix web run generate
+
+[group('web')]
+web-install:
+    npm --prefix web ci
+
+[group('web')]
+web-dev:
+    npm --prefix web run dev
+
+[group('web')]
+web-check:
+    npm --prefix web run typecheck
+    npm --prefix web run lint
+    npm --prefix web run test
+    npm --prefix web run build
+
+[group('web')]
+web-fmt:
+    npm --prefix web run format
+
 [group('checks')]
 test pkgs="./...":
     go test -race -count=1 {{ pkgs }}

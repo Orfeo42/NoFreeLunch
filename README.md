@@ -2,11 +2,12 @@
 
 Billing application for one company: products and stock, orders, invoices and payments.
 
-The work is tracked in the [issues](https://github.com/Orfeo42/NoFreeLunch/issues), in build order. At this stage only the base of the application exists.
+The work is tracked in the [issues](https://github.com/Orfeo42/NoFreeLunch/issues), in build order. At this stage only the base of the application and the shell of its web interface exist.
 
 ## Prerequisites
 
 - Go 1.27.5
+- Node 26
 - Docker with Compose
 - [just](https://github.com/casey/just)
 - [golangci-lint](https://golangci-lint.run) 2.16.0
@@ -21,7 +22,27 @@ just up
 just run
 ```
 
-`just up` starts PostgreSQL. `just run` applies the pending migrations, then serves the application.
+`just up` starts PostgreSQL. `just run` applies the pending migrations, then serves the application. With `WEB_DIR` unset, as in `.env.example`, only the API is served.
+
+## Web interface
+
+The interface is the React and Vite project in `web/`. Install its dependencies once with `just web-install`, then run these in two terminals:
+
+```sh
+just run
+```
+
+```sh
+just web-dev
+```
+
+Open <http://localhost:5173>. Requests to `/api` are forwarded to the application on <http://localhost:8100>, or to the address in `API_URL`. In development only, <http://localhost:5173/dev/components> shows an overview of the components.
+
+The interface is in Italian or English, following the language of the device; any other language gets Italian. The API answers errors with a code and no translated text, and the interface turns the code into a message.
+
+`api/openapi.yaml` and `web/src/api/schema.d.ts` are generated and committed. After a change to the API run `just generate`; CI fails when they are out of date.
+
+The container image contains the built interface and the application serves it.
 
 ## Check that it runs
 
@@ -42,6 +63,7 @@ The health port must not be exposed publicly.
 | `HTTP_PORT` | no | `8080` | Port of the API, under `/api/v1` |
 | `HEALTH_PORT` | no | `8081` | Port of `/healthz` and `/readyz` |
 | `APP_VERSION` | no | `dev` | Version returned by the API |
+| `WEB_DIR` | no | | Directory of the built interface; without it only the API is served. The image sets `/srv/web` |
 | `POSTGRES_HOST` | yes | | Database host |
 | `POSTGRES_PORT` | yes | | Database port |
 | `POSTGRES_USER` | yes | | Database user |
@@ -67,10 +89,15 @@ The binary takes one optional argument:
 | `just run` | Applies the pending migrations, then runs the application |
 | `just openapi` | Prints the OpenAPI document |
 | `just image` | Builds the container image `nofreelunch:dev` |
-| `just test [pkgs]` | All tests with the race detector, database tests included (needs Docker) |
-| `just test-short [pkgs]` | Tests without the database tests |
-| `just lint [pkgs]` | Runs the linters |
-| `just fmt` | Formats the code |
+| `just generate` | Writes `api/openapi.yaml` and the TypeScript types of the API |
+| `just web-install` | Installs the interface dependencies from the lock file |
+| `just web-dev` | Runs the interface development server on port 5173 |
+| `just web-check` | Type check, lint, tests and build of the interface |
+| `just web-fmt` | Formats the interface code |
+| `just test [pkgs]` | All Go tests with the race detector, database tests included (needs Docker) |
+| `just test-short [pkgs]` | Go tests without the database tests |
+| `just lint [pkgs]` | Runs the Go linters |
+| `just fmt` | Formats the Go code |
 | `just chart` | Builds the chart dependencies, lints and renders the chart |
 | `just migrate` | Applies the pending migrations |
 | `just migrate-down` | Reverts the last migration |
