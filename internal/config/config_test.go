@@ -1,0 +1,120 @@
+package config_test
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Orfeo42/NoFreeLunch/internal/config"
+)
+
+const password = "s3cr3t-Passw0rd"
+
+func setRequired(t *testing.T) {
+	t.Helper()
+	t.Setenv("POSTGRES_HOST", "db.local")
+	t.Setenv("POSTGRES_PORT", "5432")
+	t.Setenv("POSTGRES_USER", "app")
+	t.Setenv("POSTGRES_PASSWORD", password)
+	t.Setenv("POSTGRES_DB", "billing")
+}
+
+func expectedPostgres() config.Postgres {
+	return config.Postgres{
+		Host:     "db.local",
+		Port:     5432,
+		User:     "app",
+		Password: password,
+		Database: "billing",
+		SSLMode:  "require",
+	}
+}
+
+func TestLoad(t *testing.T) {
+	t.Run("applies defaults", func(t *testing.T) {
+		setRequired(t)
+
+		cfg, err := config.Load()
+
+		require.NoError(t, err)
+		assert.Equal(t, config.Config{
+			HTTPPort:   8080,
+			HealthPort: 8081,
+			Version:    "dev",
+			Postgres:   expectedPostgres(),
+		}, cfg)
+	})
+
+	t.Run("reads overrides", func(t *testing.T) {
+		setRequired(t)
+		t.Setenv("HTTP_PORT", "9000")
+		t.Setenv("HEALTH_PORT", "9001")
+		t.Setenv("APP_VERSION", "1.2.3")
+		t.Setenv("POSTGRES_SSLMODE", "disable")
+
+		cfg, err := config.Load()
+
+		require.NoError(t, err)
+		assert.EqualValues(t, 9000, cfg.HTTPPort)
+		assert.EqualValues(t, 9001, cfg.HealthPort)
+		assert.Equal(t, "1.2.3", cfg.Version)
+		assert.Equal(t, "disable", cfg.Postgres.SSLMode)
+	})
+
+	for _, name := range []string{"POSTGRES_HOST", "POSTGRES_PORT", "POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"} {
+		t.Run("refuses empty "+name, func(t *testing.T) {
+			setRequired(t)
+			t.Setenv(name, "")
+
+			_, err := config.Load()
+
+			require.ErrorContains(t, err, name)
+			assert.NotContains(t, err.Error(), password)
+		})
+	}
+
+	t.Run("refuses an invalid port without leaking the password", func(t *testing.T) {
+		setRequired(t)
+		t.Setenv("POSTGRES_PORT", "not-a-port")
+
+		_, err := config.Load()
+
+		require.Error(t, err)
+		assert.NotContains(t, err.Error(), password)
+	})
+
+	t.Run("refuses equal ports", func(t *testing.T) {
+		setRequired(t)
+		t.Setenv("HTTP_PORT", "9000")
+		t.Setenv("HEALTH_PORT", "9000")
+
+		_, err := config.Load()
+
+		require.ErrorContains(t, err, "must differ")
+		assert.NotContains(t, err.Error(), password)
+	})
+}
+
+func TestLoadPostgres(t *testing.T) {
+	t.Run("ignores the server settings", func(t *testing.T) {
+		setRequired(t)
+		t.Setenv("HTTP_PORT", "not-a-port")
+		t.Setenv("HEALTH_PORT", "not-a-port")
+
+		cfg, err := config.LoadPostgres()
+
+		require.NoError(t, err)
+		assert.Equal(t, expectedPostgres(), cfg)
+	})
+
+	t.Run("refuses a missing setting without leaking the password", func(t *testing.T) {
+		setRequired(t)
+		t.Setenv("POSTGRES_HOST", "")
+
+		_, err := config.LoadPostgres()
+
+		require.ErrorContains(t, err, "POSTGRES_HOST")
+		assert.NotContains(t, err.Error(), password)
+	})
+}
