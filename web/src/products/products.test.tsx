@@ -40,6 +40,7 @@ const product = (id: number, change: Partial<Product> = {}): Product => ({
   unit: "pz",
   net_unit_price: "12.50",
   vat_rate: ordinary,
+  minimum_quantity: "0",
   version: 1,
   ...change,
 });
@@ -81,6 +82,7 @@ const stored = (body: ProductInput, id: number, version: number): Product => ({
   vat_rate: [...server.rates, old].find((item) => item.id === body.vat_rate_id) ?? ordinary,
   kind: body.kind,
   track_stock: body.track_stock,
+  minimum_quantity: body.minimum_quantity,
   archived: false,
   version,
 });
@@ -100,6 +102,21 @@ const respond = async (request: Request): Promise<Response> => {
   }
   const [, , , , id, action] = url.pathname.split("/");
   const found = server.products.find((item) => String(item.id) === id);
+  if (action === "stock" && found !== undefined) {
+    return Response.json({
+      id: found.id,
+      code: found.code,
+      name: found.name,
+      unit: found.unit,
+      on_hand: "0",
+      minimum_quantity: found.minimum_quantity,
+      below_minimum: false,
+      archived: false,
+    });
+  }
+  if (action === "stock-movements") {
+    return Response.json({ items: [], total: 0 });
+  }
   if (request.method === "GET") {
     return found === undefined ? problem(NOT_FOUND, "not_found") : Response.json(found);
   }
@@ -295,6 +312,7 @@ describe("new product", () => {
       vat_rate_id: 2,
       kind: "goods",
       track_stock: true,
+      minimum_quantity: "0",
       version: 0,
     });
   });
@@ -510,5 +528,92 @@ describe("product record", () => {
     expect(await screen.findByRole("textbox", { name: "Net unit price" })).toHaveValue("12.50");
     expect(screen.getByRole("switch", { name: "Track stock" })).not.toBeChecked();
     expect(screen.getByRole("heading", { level: 3, name: "Price" })).toBeInTheDocument();
+  });
+});
+
+const minimum = (): HTMLElement | null => screen.queryByRole("textbox", { name: "Scorta minima" });
+const tracking = (): HTMLElement => screen.getByRole("switch", { name: "Gestisci il magazzino" });
+const IN_USE =
+  "Ci sono movimenti di magazzino: il prodotto deve restare un bene con il magazzino gestito.";
+
+describe("product minimum quantity", () => {
+  it("appears only for tracked goods and sends what is typed, empty as zero", async () => {
+    const user = userEvent.setup();
+    await openRecord("/products/new");
+    await fill(user);
+    expect(minimum()).not.toBeInTheDocument();
+
+    await user.click(tracking());
+    expect(minimum()).toHaveValue("");
+    await user.type(screen.getByRole("textbox", { name: "Scorta minima" }), "2,5");
+    await user.click(saveButton());
+
+    await saved();
+    expect(server.sent[0]?.body).toMatchObject({ track_stock: true, minimum_quantity: "2.5" });
+    await user.clear(screen.getByRole("textbox", { name: "Scorta minima" }));
+    await user.click(saveButton());
+    await saved();
+    expect(server.sent[1]?.body).toMatchObject({ minimum_quantity: "0" });
+  });
+
+  it("sends zero when the product is not tracked", async () => {
+    const user = userEvent.setup();
+    server.products = [product(1, { track_stock: true, minimum_quantity: "4" })];
+    await openRecord("/products/1");
+    expect(minimum()).toHaveValue("4");
+
+    await user.click(tracking());
+    expect(minimum()).not.toBeInTheDocument();
+    await user.click(saveButton());
+
+    await saved();
+    expect(server.sent[0]?.body).toMatchObject({ track_stock: false, minimum_quantity: "0" });
+  });
+
+  it("refuses a negative or too precise minimum before sending", async () => {
+    const user = userEvent.setup();
+    server.products = [product(1, { track_stock: true })];
+    await openRecord("/products/1");
+
+    await user.clear(screen.getByRole("textbox", { name: "Scorta minima" }));
+    await user.type(screen.getByRole("textbox", { name: "Scorta minima" }), "-1{Enter}");
+
+    expect(minimum()).toHaveAccessibleDescription("Valore non valido.");
+    expect(server.sent).toEqual([]);
+  });
+
+  it("explains at the switch why tracking cannot be turned off", async () => {
+    const user = userEvent.setup();
+    server.products = [product(1, { track_stock: true })];
+    server.write = () => invalidField("body.track_stock", "in_use");
+    await openRecord("/products/1");
+
+    await user.click(tracking());
+    await user.click(saveButton());
+
+    await waitFor(() => {
+      expect(tracking()).toHaveAccessibleDescription(IN_USE);
+    });
+    expect(tracking()).toHaveFocus();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("explains at the kind why a tracked product cannot become a service", async () => {
+    const user = userEvent.setup();
+    server.products = [product(1, { track_stock: true })];
+    server.write = () => invalidField("body.track_stock", "in_use");
+    await openRecord("/products/1");
+
+    await user.click(screen.getByRole("radio", { name: "Servizio" }));
+    await user.click(saveButton());
+
+    const kind = screen.getByRole("radiogroup", { name: "Tipo" });
+    await waitFor(() => {
+      expect(kind).toHaveAccessibleDescription(IN_USE);
+    });
+    expect(screen.getByRole("radio", { name: "Servizio" })).toHaveFocus();
+    await user.click(screen.getByRole("radio", { name: "Bene" }));
+    expect(tracking()).not.toHaveAccessibleDescription(IN_USE);
+    expect(screen.queryByText(IN_USE)).not.toBeInTheDocument();
   });
 });

@@ -14,7 +14,7 @@ export type NumericInputProps = {
 };
 
 type Props = NumericInputProps & {
-  inputMode: "numeric" | "decimal";
+  inputMode: "numeric" | "decimal" | "text";
 };
 
 export const NumericTextInput = ({

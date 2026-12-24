@@ -6,6 +6,7 @@ type SettingKey = components["schemas"]["SettingKey"];
 type SettingSection = components["schemas"]["Setting"]["section"];
 
 type SettingKinds = {
+  allow_negative_stock: "boolean";
   payment_terms_days: "integer";
 };
 
@@ -40,6 +41,7 @@ export const italian = {
     home: "Home",
     customers: "Clienti",
     products: "Prodotti",
+    stock: "Magazzino",
     settings: "Impostazioni",
   },
   colorScheme: {
@@ -88,6 +90,7 @@ export const italian = {
     message: "Se lasci la pagina le modifiche vanno perse.",
     stay: "Resta",
     discard: "Abbandona modifiche",
+    closeMessage: "Se chiudi, le modifiche vanno perse.",
   },
   settingsPage: {
     title: "Impostazioni",
@@ -114,6 +117,7 @@ export const italian = {
   },
   settingSections: {
     invoices: "Fatture",
+    stock: "Magazzino",
   } satisfies Record<SettingSection, string>,
   settings: {
     payment_terms_days: {
@@ -121,6 +125,11 @@ export const italian = {
       description:
         "Giorni dopo la data della fattura entro cui è atteso il pagamento. Si usa quando il cliente non ha termini propri.",
       unit: { one: "giorno", other: "giorni" },
+    },
+    allow_negative_stock: {
+      name: "Consenti giacenza sotto zero",
+      description:
+        "Se attivo, un movimento può portare la giacenza sotto zero e compare un avviso; se non attivo, il movimento viene rifiutato.",
     },
   } satisfies SettingTexts,
   list: {
@@ -200,12 +209,47 @@ export const italian = {
     description: "Descrizione",
     trackStock: "Gestisci il magazzino",
     pricing: "Prezzo",
+    minimumQuantity: "Scorta minima",
+    stockInUse:
+      "Ci sono movimenti di magazzino: il prodotto deve restare un bene con il magazzino gestito.",
     notFoundTitle: "Prodotto non trovato",
     notFoundText: "Nessun prodotto corrisponde a questo indirizzo.",
     backToList: "Torna all'elenco",
     archiveTitle: "Archiviare il prodotto?",
     archiveMessage:
       "Non si potrà sceglierlo per nuovi documenti. Lo storico resta e puoi ripristinarlo.",
+  },
+  stockPage: {
+    title: "Magazzino",
+    search: "Cerca per codice o nome",
+    code: "Codice",
+    name: "Nome",
+    onHand: "Giacenza",
+    minimumQuantity: "Scorta minima",
+    state: "Stato",
+    negative: "Sotto zero",
+    belowMinimum: "Sotto scorta",
+    onlyBelowMinimum: "Solo sotto la scorta minima",
+    emptyTitle: "Nessun prodotto a magazzino",
+    emptyText: "Compaiono qui i prodotti attivi con «Gestisci il magazzino».",
+    goToProducts: "Vai ai prodotti",
+    negativeAlert: "La giacenza è sotto zero: manca un carico o serve una rettifica.",
+    newMovement: "Nuovo movimento",
+    record: "Registra",
+    final: "Un movimento registrato non si può modificare né eliminare.",
+    movementSaved: "Movimento salvato",
+    history: "Movimenti",
+    noMovements: "Nessun movimento",
+    date: "Data",
+    kind: "Tipo",
+    load: "Carico",
+    unload: "Scarico",
+    correction: "Rettifica",
+    quantity: "Quantità",
+    correctionHint: "La rettifica aggiunge questa quantità; con il meno davanti la toglie.",
+    reason: "Motivo",
+    recordedAt: "Registrato il {{when}}",
+    dateOutOfRange: "La data deve essere compresa tra il 1° gennaio 2000 e oggi.",
   },
   companyPage: {
     formLabel: "Profilo aziendale",
@@ -258,7 +302,6 @@ export const italian = {
     archiveMessage: "«{{description}}» non si potrà più scegliere per i nuovi prodotti.",
     restore: "Ripristina",
     restoreOf: "Ripristina: {{description}}",
-    closeMessage: "Se chiudi, le modifiche vanno perse.",
     percentageInUse:
       "Aliquota già usata: la percentuale non si può cambiare. Archiviala e creane una nuova.",
   },
@@ -302,6 +345,7 @@ export const italian = {
     invalid: "Valore non valido.",
     out_of_range: "Valore fuori dai limiti ammessi.",
     required: "Campo obbligatorio.",
+    stock_too_low: "Giacenza insufficiente.",
     too_long: "Il testo è troppo lungo.",
     wrong_check_digit:
       "Il codice di controllo non corrisponde: verifica di averlo scritto correttamente.",

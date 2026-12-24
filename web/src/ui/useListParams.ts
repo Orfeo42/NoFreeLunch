@@ -21,15 +21,33 @@ export type ListState<S extends string = string> = {
   setPage: (page: number) => void;
   replacePage: (page: number) => void;
   clear: () => void;
+  filtered: boolean;
 };
 
-export const useListParams = <S extends string>(
+type FilterValues = Record<string, readonly [string, ...string[]]>;
+
+type Filters<F extends FilterValues> = { [K in keyof F]: F[K][number] };
+
+type FilteredListState<S extends string, F extends FilterValues> = ListState<S> & {
+  filters: Filters<F>;
+  setFilter: (name: keyof F & string, value: string) => void;
+};
+
+export const useListParams = <S extends string, const F extends FilterValues = FilterValues>(
   sorts: readonly [S, ...S[]],
   defaultDirection: Sort["direction"] = "asc",
-): ListState<S> => {
+  filterValues?: F,
+): FilteredListState<S, F> => {
   const [params, setParams] = useSearchParams();
   const search = params.get("search") ?? "";
   const page = parseWholeNumber(params.get("page") ?? "");
+  const further = Object.entries(filterValues ?? {});
+  const filters: Record<string, string> = Object.fromEntries(
+    further.map(([name, values]) => [
+      name,
+      values.find((value) => value === params.get(name)) ?? values[0],
+    ]),
+  );
   const current = {
     search: search.length > SEARCH_LENGTH ? "" : search,
     status: STATUSES.find((status) => status === params.get("status")) ?? STATUSES[0],
@@ -37,7 +55,11 @@ export const useListParams = <S extends string>(
     direction:
       DIRECTIONS.find((direction) => direction === params.get("direction")) ?? defaultDirection,
     page: page === null || page < 1 ? 1 : page,
+    filters,
   };
+  const defaults: Record<string, string> = Object.fromEntries(
+    further.map(([name, values]) => [name, values[0]]),
+  );
 
   const write = (change: Partial<typeof current>, replace: boolean): void => {
     const next = { ...current, page: 1, ...change };
@@ -54,6 +76,11 @@ export const useListParams = <S extends string>(
     if (next.direction !== defaultDirection) {
       query.set("direction", next.direction);
     }
+    for (const [name, value] of Object.entries(next.filters)) {
+      if (value !== defaults[name]) {
+        query.set(name, value);
+      }
+    }
     if (next.page !== 1) {
       query.set("page", String(next.page));
     }
@@ -62,6 +89,17 @@ export const useListParams = <S extends string>(
 
   return {
     ...current,
+    filters: current.filters as Filters<F>,
+    filtered:
+      current.search !== "" ||
+      current.status !== STATUSES[0] ||
+      further.some(([name, values]) => current.filters[name] !== values[0]),
+    setFilter: (name, value) => {
+      const chosen = filterValues?.[name]?.find((item) => item === value) ?? defaults[name];
+      if (chosen !== undefined) {
+        write({ filters: { ...current.filters, [name]: chosen } }, false);
+      }
+    },
     setSearch: (value) => {
       write({ search: value }, true);
     },
@@ -78,7 +116,7 @@ export const useListParams = <S extends string>(
       write({ page: value }, true);
     },
     clear: () => {
-      write({ search: "", status: STATUSES[0] }, false);
+      write({ search: "", status: STATUSES[0], filters: defaults }, false);
     },
   };
 };

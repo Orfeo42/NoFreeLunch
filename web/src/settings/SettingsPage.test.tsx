@@ -521,3 +521,75 @@ describe("SettingsPage", () => {
     expect(screen.getByRole("columnheader", { name: "Old value" })).toBeInTheDocument();
   });
 });
+
+describe("SettingsPage with the stock setting", () => {
+  beforeEach(() => {
+    let allowed = true;
+    let changes: Change[] = [];
+    const stock = (): components["schemas"]["SettingList"] => ({
+      items: [
+        {
+          key: "allow_negative_stock",
+          section: "stock",
+          type: "boolean",
+          value: allowed,
+          default_value: true,
+        },
+      ],
+    });
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      if (!(input instanceof Request)) {
+        throw new TypeError("unexpected input");
+      }
+      const { pathname } = new URL(input.url);
+      if (pathname === "/api/v1/version") {
+        return Response.json({ version: "1.2.3" });
+      }
+      if (pathname === "/api/v1/settings/changes") {
+        return Response.json({ items: changes, total: changes.length });
+      }
+      if (input.method === "PATCH") {
+        const body = (await input.json()) as components["schemas"]["UpdateSettingsBody"];
+        server.patched.push(body);
+        allowed = body.values[0]?.value === true;
+        changes = [
+          {
+            id: changes.length + 1,
+            key: "allow_negative_stock",
+            old_value: !allowed,
+            new_value: allowed,
+            changed_at: "2026-03-01T12:30:00Z",
+          },
+          ...changes,
+        ];
+      }
+      return Response.json(stock());
+    });
+    server.patched = [];
+  });
+
+  it("turns it off, restores the default and lists the changes as on and off", async () => {
+    const user = userEvent.setup();
+    testRoutes(routes, "/settings");
+    const toggle = await screen.findByRole("switch", { name: "Consenti giacenza sotto zero" });
+    expect(screen.getByRole("heading", { level: 3, name: "Magazzino" })).toBeInTheDocument();
+    expect(toggle).toBeChecked();
+    expect(screen.getByText("Predefinito: Attivo")).toBeInTheDocument();
+
+    await user.click(toggle);
+    await user.click(saveButton());
+
+    expect(await screen.findByRole("cell", { name: "Non attivo" })).toBeInTheDocument();
+    expect(server.patched).toEqual([{ values: [{ key: "allow_negative_stock", value: false }] }]);
+    await user.click(
+      screen.getByRole("button", {
+        name: "Ripristina predefinito: Consenti giacenza sotto zero",
+      }),
+    );
+    expect(toggle).toBeChecked();
+    await user.click(saveButton());
+    await waitFor(() => {
+      expect(screen.getAllByRole("cell", { name: "Attivo" })).toHaveLength(2);
+    });
+  });
+});

@@ -53,6 +53,9 @@ export const formatPrice = (value: string): string =>
 export const formatQuantity = (value: string): string =>
   formatDecimal(value, { maximumFractionDigits: QUANTITY_DECIMALS });
 
+export const formatStockQuantity = (value: string, unit: string): string =>
+  unit === "" ? formatQuantity(value) : `${formatQuantity(value)} ${unit}`;
+
 export const formatPercentage = (value: string): string =>
   formatDecimal(value, {
     style: "unit",

@@ -18,6 +18,7 @@ export const english: typeof italian = {
     home: "Home",
     customers: "Customers",
     products: "Products",
+    stock: "Stock",
     settings: "Settings",
   },
   colorScheme: {
@@ -66,6 +67,7 @@ export const english: typeof italian = {
     message: "If you leave the page your changes will be lost.",
     stay: "Stay",
     discard: "Leave without saving",
+    closeMessage: "If you close, your changes will be lost.",
   },
   settingsPage: {
     title: "Settings",
@@ -92,6 +94,7 @@ export const english: typeof italian = {
   },
   settingSections: {
     invoices: "Invoices",
+    stock: "Stock",
   },
   settings: {
     payment_terms_days: {
@@ -99,6 +102,11 @@ export const english: typeof italian = {
       description:
         "Days after the invoice date within which payment is expected. Used when the customer has no terms of their own.",
       unit: { one: "day", other: "days" },
+    },
+    allow_negative_stock: {
+      name: "Allow stock below zero",
+      description:
+        "When on, a movement may bring the stock below zero and a warning is shown; when off, the movement is refused.",
     },
   },
   list: {
@@ -178,12 +186,46 @@ export const english: typeof italian = {
     description: "Description",
     trackStock: "Track stock",
     pricing: "Price",
+    minimumQuantity: "Minimum quantity",
+    stockInUse: "There are stock movements: the product must stay goods with stock tracking.",
     notFoundTitle: "Product not found",
     notFoundText: "No product matches this address.",
     backToList: "Back to the list",
     archiveTitle: "Archive the product?",
     archiveMessage:
       "It cannot be picked for new documents. Its history stays and you can restore it.",
+  },
+  stockPage: {
+    title: "Stock",
+    search: "Search by code or name",
+    code: "Code",
+    name: "Name",
+    onHand: "On hand",
+    minimumQuantity: "Minimum quantity",
+    state: "Status",
+    negative: "Below zero",
+    belowMinimum: "Low stock",
+    onlyBelowMinimum: "Only below the minimum quantity",
+    emptyTitle: "No products in stock",
+    emptyText: "Active products with “Track stock” appear here.",
+    goToProducts: "Go to products",
+    negativeAlert: "The stock is below zero: a load is missing or a correction is needed.",
+    newMovement: "New movement",
+    record: "Record",
+    final: "A recorded movement cannot be edited or deleted.",
+    movementSaved: "Movement saved",
+    history: "Movements",
+    noMovements: "No movements",
+    date: "Date",
+    kind: "Type",
+    load: "Load",
+    unload: "Unload",
+    correction: "Correction",
+    quantity: "Quantity",
+    correctionHint: "A correction adds this quantity; with a leading minus it removes it.",
+    reason: "Reason",
+    recordedAt: "Recorded on {{when}}",
+    dateOutOfRange: "The date must be between 1 January 2000 and today.",
   },
   companyPage: {
     formLabel: "Company profile",
@@ -236,7 +278,6 @@ export const english: typeof italian = {
     archiveMessage: "“{{description}}” can no longer be chosen for new products.",
     restore: "Restore",
     restoreOf: "Restore: {{description}}",
-    closeMessage: "If you close, your changes will be lost.",
     percentageInUse:
       "This rate is already in use: its percentage cannot change. Archive it and create a new one.",
   },
@@ -280,6 +321,7 @@ export const english: typeof italian = {
     invalid: "The value is not valid.",
     out_of_range: "The value is outside the allowed range.",
     required: "This field is required.",
+    stock_too_low: "Insufficient stock.",
     too_long: "The text is too long.",
     wrong_check_digit: "The check digit does not match: make sure you typed it correctly.",
   },

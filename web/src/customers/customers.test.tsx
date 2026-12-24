@@ -195,6 +195,7 @@ describe("customer list", () => {
       "Home",
       "Clienti",
       "Prodotti",
+      "Magazzino",
       "Impostazioni",
     ]);
     expect(links[1]).toHaveAttribute("aria-current", "page");
