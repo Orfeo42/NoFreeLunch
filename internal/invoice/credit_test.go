@@ -320,7 +320,7 @@ func TestIssueCreditNote(t *testing.T) {
 		note := issuedNote(t, service, noteOf(source, noteLine(source.Lines[0], "1")), 2)
 		found := get(t, service, source.ID)
 
-		assertMoney(t, found, invoice.PaymentStatusUnpaid, 0, tenGross-gross)
+		assertMoney(t, found, invoice.PaymentStatusPartlyPaid, 0, tenGross-gross)
 		assert.Equal(t, gross, found.CreditedCents)
 		assertMoney(t, note, invoice.PaymentStatusPaid, 0, 0)
 		assert.Equal(t, gross, note.CreditedCents)
