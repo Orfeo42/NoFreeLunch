@@ -113,6 +113,14 @@ func (s *Service) PaymentTermsDays(ctx context.Context) (int, error) {
 	return values[KeyPaymentTermsDays].Number, nil
 }
 
+func (s *Service) AllowNegativeStock(ctx context.Context, queryer sqlx.QueryerContext) (bool, error) {
+	values, err := effectiveValues(ctx, queryer)
+	if err != nil {
+		return false, err
+	}
+	return values[KeyAllowNegativeStock].Flag, nil
+}
+
 func (s *Service) Update(ctx context.Context, updates []Update) (err error) {
 	if fields := validate(updates); len(fields) > 0 {
 		return apperr.NewValidation("invalid settings", fields)

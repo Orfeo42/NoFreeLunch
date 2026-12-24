@@ -24,6 +24,8 @@ type productInput struct {
 	Kind         Kind   `json:"kind" enum:"goods,service"`
 	TrackStock   bool   `json:"track_stock"`
 	Version      int64  `json:"version" minimum:"0"`
+
+	MinimumQuantity string `json:"minimum_quantity" maxLength:"30"`
 }
 
 type productPage struct {
@@ -133,5 +135,7 @@ func toDraft(body productInput) Draft {
 		VatRateID:    body.VatRateID,
 		Kind:         body.Kind,
 		TrackStock:   body.TrackStock,
+
+		MinimumQuantity: body.MinimumQuantity,
 	}
 }

@@ -45,6 +45,7 @@ const (
 		"AND to_regclass('customers_active_vat_number') IS NOT NULL"
 	catalogueQuery = "SELECT to_regclass('vat_rates') IS NOT NULL AND to_regclass('products') IS NOT NULL " +
 		"AND to_regclass('vat_rates_active_key') IS NOT NULL AND to_regclass('products_code_key') IS NOT NULL"
+	stockQuery  = "SELECT to_regclass('stock_movements') IS NOT NULL AND to_regclass('stock_movements_history') IS NOT NULL"
 	searchQuery = "SELECT EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'contains_all_words')"
 )
 
@@ -59,6 +60,7 @@ func TestMigrate(t *testing.T) {
 		assert.True(t, exists(t, db, customersQuery))
 		assert.True(t, exists(t, db, catalogueQuery))
 		assert.True(t, exists(t, db, searchQuery))
+		assert.True(t, exists(t, db, stockQuery))
 
 		provider, err := newProvider(db)
 		require.NoError(t, err)
@@ -70,6 +72,7 @@ func TestMigrate(t *testing.T) {
 		assert.False(t, exists(t, db, customersQuery))
 		assert.False(t, exists(t, db, catalogueQuery))
 		assert.False(t, exists(t, db, searchQuery))
+		assert.False(t, exists(t, db, stockQuery))
 
 		require.NoError(t, Migrate(t.Context(), db))
 		assert.True(t, exists(t, db, collationQuery))
@@ -78,6 +81,7 @@ func TestMigrate(t *testing.T) {
 		assert.True(t, exists(t, db, customersQuery))
 		assert.True(t, exists(t, db, catalogueQuery))
 		assert.True(t, exists(t, db, searchQuery))
+		assert.True(t, exists(t, db, stockQuery))
 	})
 
 	t.Run("up twice", func(t *testing.T) {

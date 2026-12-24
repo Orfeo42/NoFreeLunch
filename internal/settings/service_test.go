@@ -85,6 +85,12 @@ func TestList(t *testing.T) {
 			DefaultValue: settings.Integer(defaultDays),
 			Minimum:      new(0),
 			Maximum:      new(maxDays),
+		}, {
+			Key:          settings.KeyAllowNegativeStock,
+			Section:      settings.SectionStock,
+			Type:         settings.TypeBoolean,
+			Value:        settings.Boolean(true),
+			DefaultValue: settings.Boolean(true),
 		}}, list)
 	})
 
@@ -95,7 +101,7 @@ func TestList(t *testing.T) {
 		list, err := service.List(t.Context())
 
 		require.NoError(t, err)
-		require.Len(t, list, 1)
+		require.Len(t, list, 2)
 		assert.Equal(t, settings.Integer(60), list[0].Value)
 	})
 
@@ -147,7 +153,7 @@ func TestPaymentTermsDays(t *testing.T) {
 		list, err := service.List(t.Context())
 
 		require.NoError(t, err)
-		assert.Len(t, list, 1)
+		assert.Len(t, list, 2)
 	})
 
 	t.Run("fails without a database", func(t *testing.T) {
@@ -155,6 +161,51 @@ func TestPaymentTermsDays(t *testing.T) {
 		cancel()
 
 		_, err := reset(t, db).PaymentTermsDays(ctx)
+
+		require.ErrorIs(t, err, context.Canceled)
+	})
+}
+
+func TestAllowNegativeStock(t *testing.T) {
+	db := testdb.New(t)
+
+	t.Run("allowed by default", func(t *testing.T) {
+		allowed, err := reset(t, db).AllowNegativeStock(t.Context(), db)
+
+		require.NoError(t, err)
+		assert.True(t, allowed)
+	})
+
+	t.Run("reads the stored value", func(t *testing.T) {
+		service := reset(t, db)
+		require.NoError(t, service.Update(t.Context(),
+			[]settings.Update{{Key: settings.KeyAllowNegativeStock, Value: settings.Boolean(false)}}))
+
+		allowed, err := service.AllowNegativeStock(t.Context(), db)
+
+		require.NoError(t, err)
+		assert.False(t, allowed)
+	})
+
+	t.Run("reads inside the transaction of the caller", func(t *testing.T) {
+		service := reset(t, db)
+		tx, err := db.BeginTxx(t.Context(), nil)
+		require.NoError(t, err)
+		_, err = tx.ExecContext(t.Context(), "INSERT INTO settings (key, value) VALUES ('allow_negative_stock', 'false')")
+		require.NoError(t, err)
+
+		inside, insideErr := service.AllowNegativeStock(t.Context(), tx)
+		require.NoError(t, tx.Rollback())
+
+		require.NoError(t, insideErr)
+		assert.False(t, inside)
+	})
+
+	t.Run("fails without a database", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		_, err := reset(t, db).AllowNegativeStock(ctx, db)
 
 		require.ErrorIs(t, err, context.Canceled)
 	})

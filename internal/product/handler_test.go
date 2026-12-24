@@ -19,10 +19,12 @@ const (
 	productPath  = "/api/v1/products/1"
 
 	newProduct = `{"code":"AB-1","name":"Widget","description":"","unit":"pz","net_unit_price":"0.29",` +
-		`"vat_rate_id":1,"kind":"goods","track_stock":true,"version":0}`
+		`"vat_rate_id":1,"kind":"goods","track_stock":true,"version":0,` +
+		`"minimum_quantity":""}`
 	createdProduct = `{"id":1,"code":"AB-1","name":"Widget","description":"","unit":"pz","net_unit_price":"0.29",` +
 		`"vat_rate":{"id":1,"percentage":"22","description":"Aliquota ordinaria","exemption_reason":"",` +
-		`"archived":false,"version":1},"kind":"goods","track_stock":true,"archived":false,"version":1}`
+		`"archived":false,"version":1},"kind":"goods","track_stock":true,"archived":false,"version":1,` +
+		`"minimum_quantity":"0"}`
 )
 
 func send(t *testing.T, handler http.Handler, method, path, body string) *httptest.ResponseRecorder {

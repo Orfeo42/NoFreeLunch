@@ -18,11 +18,13 @@ import (
 const (
 	codeIndex    = "products_code_key"
 	codeLocation = "body.code"
+
+	trackStockLocation = "body.track_stock"
 )
 
 const (
 	selectProduct = `SELECT p.id, p.code, p.name, p.description, p.unit, p.net_unit_price, p.kind, p.track_stock,
-			p.archived_at IS NOT NULL AS archived, p.version,
+			p.archived_at IS NOT NULL AS archived, p.version, p.minimum_quantity,
 			r.id AS "vat_rate.id", r.percentage AS "vat_rate.percentage", r.description AS "vat_rate.description",
 			r.exemption_reason AS "vat_rate.exemption_reason", r.archived_at IS NOT NULL AS "vat_rate.archived",
 			r.version AS "vat_rate.version"
@@ -44,17 +46,20 @@ const (
 			CASE WHEN :sort = 'net_unit_price' AND :direction = 'desc' THEN p.net_unit_price END DESC,
 			p.id
 		LIMIT :limit OFFSET :offset`
-	lockProduct = "SELECT id, vat_rate_id, version FROM products WHERE id = :id FOR UPDATE"
+	lockProduct = "SELECT id, vat_rate_id, version, track_stock FROM products WHERE id = :id FOR UPDATE"
+	selectMoved = "SELECT EXISTS (SELECT 1 FROM stock_movements WHERE product_id = :id)"
 	lockVatRate = "SELECT archived_at IS NOT NULL FROM vat_rates WHERE id = :vat_rate_id FOR SHARE"
 	selectTaken = `SELECT EXISTS (SELECT 1 FROM products
 		WHERE lower(code COLLATE italian) COLLATE "C" = lower(CAST(:code AS text) COLLATE italian) COLLATE "C"
 			AND id <> :id)`
-	insertProduct = `INSERT INTO products (code, name, description, unit, net_unit_price, vat_rate_id, kind, track_stock)
-		VALUES (:code, :name, :description, :unit, :net_unit_price, :vat_rate_id, :kind, :track_stock)
+	insertProduct = `INSERT INTO products (code, name, description, unit, net_unit_price, vat_rate_id, kind, track_stock,
+			minimum_quantity)
+		VALUES (:code, :name, :description, :unit, :net_unit_price, :vat_rate_id, :kind, :track_stock,
+			:minimum_quantity)
 		RETURNING id`
 	updateProduct = `UPDATE products SET code = :code, name = :name, description = :description, unit = :unit,
 			net_unit_price = :net_unit_price, vat_rate_id = :vat_rate_id, kind = :kind, track_stock = :track_stock,
-			version = version + 1, updated_at = now()
+			minimum_quantity = :minimum_quantity, version = version + 1, updated_at = now()
 		WHERE id = :id
 		RETURNING id`
 	archiveProduct = `UPDATE products SET archived_at = now(), version = version + 1, updated_at = now()
@@ -90,6 +95,8 @@ type Product struct {
 	TrackStock   bool             `json:"track_stock" db:"track_stock"`
 	Archived     bool             `json:"archived" db:"archived"`
 	Version      int64            `json:"version" db:"version"`
+
+	MinimumQuantity amount.Quantity `json:"minimum_quantity" db:"minimum_quantity"`
 }
 
 type Draft struct {
@@ -101,6 +108,8 @@ type Draft struct {
 	VatRateID    int64
 	Kind         Kind
 	TrackStock   bool
+
+	MinimumQuantity string
 }
 
 type Filter struct {
@@ -127,6 +136,8 @@ type record struct {
 	Kind         Kind             `db:"kind"`
 	TrackStock   bool             `db:"track_stock"`
 	Version      int64            `db:"version"`
+
+	MinimumQuantity amount.Quantity `db:"minimum_quantity"`
 }
 
 type listQuery struct {
@@ -252,7 +263,21 @@ func update(ctx context.Context, tx *sqlx.Tx, id int64, draft Draft, version int
 	if current.Version != version {
 		return apperr.New(apperr.ErrOutdated, "product changed since it was loaded")
 	}
-	_, err = save(ctx, tx, updateProduct, draft, current, nil)
+	var fields []apperr.FieldError
+	if current.TrackStock && !draft.TrackStock {
+		query, args, err := tx.BindNamed(selectMoved, current)
+		if err != nil {
+			return apperr.Wrap(err, "bind product movement lookup")
+		}
+		var moved bool
+		if err := tx.GetContext(ctx, &moved, query, args...); err != nil {
+			return apperr.Wrap(err, "look up product movements")
+		}
+		if moved {
+			fields = append(fields, apperr.FieldError{Location: trackStockLocation, Code: apperr.FieldInUse})
+		}
+	}
+	_, err = save(ctx, tx, updateProduct, draft, current, fields)
 	return err
 }
 
@@ -348,7 +373,23 @@ func normalize(draft Draft) (record, []apperr.FieldError) {
 		fields = append(fields, apperr.FieldError{Location: "body.net_unit_price", Code: code})
 	}
 	if normalized.TrackStock && normalized.Kind == KindService {
-		fields = append(fields, apperr.FieldError{Location: "body.track_stock", Code: apperr.FieldInvalid})
+		fields = append(fields, apperr.FieldError{Location: trackStockLocation, Code: apperr.FieldInvalid})
+	}
+	minimum, code := parseMinimum(draft.MinimumQuantity, normalized.TrackStock)
+	normalized.MinimumQuantity = minimum
+	if code != "" {
+		fields = append(fields, apperr.FieldError{Location: "body.minimum_quantity", Code: code})
 	}
 	return normalized, fields
+}
+
+func parseMinimum(text string, tracked bool) (amount.Quantity, apperr.FieldCode) {
+	if text == "" {
+		return 0, ""
+	}
+	minimum, code := amount.ParseQuantity(text)
+	if code == "" && (minimum < 0 || (minimum > 0 && !tracked)) {
+		return 0, apperr.FieldInvalid
+	}
+	return minimum, code
 }

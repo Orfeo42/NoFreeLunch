@@ -59,6 +59,7 @@ const (
 	FieldInvalid         FieldCode = "invalid"
 	FieldOutOfRange      FieldCode = "out_of_range"
 	FieldRequired        FieldCode = "required"
+	FieldStockTooLow     FieldCode = "stock_too_low"
 	FieldTooLong         FieldCode = "too_long"
 	FieldWrongCheckDigit FieldCode = "wrong_check_digit"
 )
@@ -70,6 +71,7 @@ func FieldCodes() []FieldCode {
 		FieldInvalid,
 		FieldOutOfRange,
 		FieldRequired,
+		FieldStockTooLow,
 		FieldTooLong,
 		FieldWrongCheckDigit,
 	}

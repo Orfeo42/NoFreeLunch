@@ -242,6 +242,7 @@ components:
             - invalid
             - out_of_range
             - required
+            - stock_too_low
             - too_long
             - wrong_check_digit
           type: string
@@ -303,6 +304,8 @@ components:
             - goods
             - service
           type: string
+        minimum_quantity:
+          type: string
         name:
           type: string
         net_unit_price:
@@ -328,6 +331,7 @@ components:
         - track_stock
         - archived
         - version
+        - minimum_quantity
       type: object
     ProductInput:
       additionalProperties: false
@@ -343,6 +347,9 @@ components:
           enum:
             - goods
             - service
+          type: string
+        minimum_quantity:
+          maxLength: 30
           type: string
         name:
           maxLength: 200
@@ -374,6 +381,7 @@ components:
         - kind
         - track_stock
         - version
+        - minimum_quantity
       type: object
     ProductPage:
       additionalProperties: false
@@ -405,6 +413,7 @@ components:
         section:
           enum:
             - invoices
+            - stock
           type: string
         type:
           enum:
@@ -458,6 +467,7 @@ components:
       type: object
     SettingKey:
       enum:
+        - allow_negative_stock
         - payment_terms_days
       type: string
     SettingList:
@@ -486,6 +496,118 @@ components:
         - format: int64
           type: integer
         - type: boolean
+    StockLevel:
+      additionalProperties: false
+      properties:
+        archived:
+          type: boolean
+        below_minimum:
+          type: boolean
+        code:
+          type: string
+        id:
+          format: int64
+          type: integer
+        minimum_quantity:
+          type: string
+        name:
+          type: string
+        on_hand:
+          type: string
+        unit:
+          type: string
+      required:
+        - id
+        - code
+        - name
+        - unit
+        - on_hand
+        - minimum_quantity
+        - below_minimum
+        - archived
+      type: object
+    StockLevelPage:
+      additionalProperties: false
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/StockLevel"
+          type: array
+        total:
+          format: int64
+          type: integer
+      required:
+        - items
+        - total
+      type: object
+    StockMovement:
+      additionalProperties: false
+      properties:
+        date:
+          format: date
+          type: string
+        id:
+          format: int64
+          type: integer
+        kind:
+          enum:
+            - correction
+            - load
+            - unload
+          type: string
+        quantity:
+          type: string
+        reason:
+          type: string
+        recorded_at:
+          format: date-time
+          type: string
+      required:
+        - id
+        - kind
+        - date
+        - quantity
+        - reason
+        - recorded_at
+      type: object
+    StockMovementInput:
+      additionalProperties: false
+      properties:
+        date:
+          format: date
+          type: string
+        kind:
+          enum:
+            - correction
+            - load
+            - unload
+          type: string
+        quantity:
+          maxLength: 30
+          type: string
+        reason:
+          maxLength: 200
+          type: string
+      required:
+        - kind
+        - date
+        - quantity
+        - reason
+      type: object
+    StockMovementPage:
+      additionalProperties: false
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/StockMovement"
+          type: array
+        total:
+          format: int64
+          type: integer
+      required:
+        - items
+        - total
+      type: object
     UpdateSettingsBody:
       additionalProperties: false
       properties:
@@ -1052,6 +1174,100 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
           description: Error
+  /api/v1/products/{id}/stock:
+    get:
+      operationId: get-product-stock
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockLevel"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+  /api/v1/products/{id}/stock-movements:
+    get:
+      operationId: list-stock-movements
+      parameters:
+        - explode: false
+          in: query
+          name: page
+          schema:
+            default: 1
+            format: int64
+            minimum: 1
+            type: integer
+        - explode: false
+          in: query
+          name: page_size
+          schema:
+            default: 20
+            format: int64
+            maximum: 100
+            minimum: 1
+            type: integer
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockMovementPage"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+    post:
+      operationId: create-stock-movement
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StockMovementInput"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockLevel"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
   /api/v1/settings:
     get:
       operationId: list-settings
@@ -1116,6 +1332,81 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SettingChangePage"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+  /api/v1/stock:
+    get:
+      operationId: list-stock
+      parameters:
+        - explode: false
+          in: query
+          name: status
+          schema:
+            default: active
+            enum:
+              - active
+              - all
+              - archived
+            type: string
+        - explode: false
+          in: query
+          name: direction
+          schema:
+            default: asc
+            enum:
+              - asc
+              - desc
+            type: string
+        - explode: false
+          in: query
+          name: page
+          schema:
+            default: 1
+            format: int64
+            minimum: 1
+            type: integer
+        - explode: false
+          in: query
+          name: page_size
+          schema:
+            default: 20
+            format: int64
+            maximum: 100
+            minimum: 1
+            type: integer
+        - explode: false
+          in: query
+          name: search
+          schema:
+            maxLength: 100
+            type: string
+        - explode: false
+          in: query
+          name: below_minimum
+          schema:
+            default: false
+            type: boolean
+        - explode: false
+          in: query
+          name: sort
+          schema:
+            default: name
+            enum:
+              - code
+              - name
+              - on_hand
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockLevelPage"
           description: OK
         default:
           content:
