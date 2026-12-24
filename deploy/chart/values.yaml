@@ -7,6 +7,11 @@ image:
 global:
   createDefaultServiceAccount: false
 
+configMaps:
+  initdb:
+    includeChecksumInControllers:
+      - postgres
+
 defaultPodOptions:
   automountServiceAccountToken: false
   enableServiceLinks: false
@@ -115,9 +120,11 @@ controllers:
           tag: 19.0-alpine3.25
           pullPolicy: IfNotPresent
         env:
-          POSTGRES_USER: nofreelunch
-          POSTGRES_DB: nofreelunch
+          POSTGRES_USER: postgres
+          POSTGRES_DB: postgres
           POSTGRES_PASSWORD_FILE: /secrets/db-password
+          APP_DB_USER: nofreelunch
+          APP_DB_NAME: nofreelunch
         securityContext: *containerSecurityContext
         probes:
           startup:
@@ -188,6 +195,14 @@ persistence:
       postgres:
         app:
           - path: /var/lib/postgresql
+  initdb:
+    type: configMap
+    identifier: initdb
+    advancedMounts:
+      postgres:
+        app:
+          - path: /docker-entrypoint-initdb.d
+            readOnly: true
   tmp:
     type: emptyDir
     advancedMounts:

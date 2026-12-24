@@ -95,15 +95,18 @@ Both directions must be idempotent.
 
 The chart in `deploy/chart` runs:
 
-- the application: one replica, replaced with the `Recreate` strategy, so an old version never runs against a newer schema
+- the application: one replica, replaced with the `Recreate` strategy, so during an upgrade the old and the new version never run together
 - PostgreSQL 19.0 as a StatefulSet with a 2Gi volume
 
 An init container runs `migrate` with the same image as the application. The application starts only after it succeeds.
+
+A rollback does not revert migrations: the older version then runs on the newer schema. Keep every migration compatible with the previous release.
 
 The cluster must provide:
 
 - a namespace for the release
 - in that namespace, the Secret `nofreelunch-secrets` with the key `db-password`
+- a default StorageClass, or set `persistence.pgdata.storageClass`
 - an Ingress controller, only if the Ingress is enabled with `ingress.main.enabled=true`; set `host` to the host name. The annotations and class are for Traefik.
 
 The health port is in no Service. The application has no login yet, so access to it must be restricted.
@@ -111,6 +114,55 @@ The health port is in no Service. The application has no login yet, so access to
 The database volume is kept on uninstall. The chart makes no backups.
 
 After the first release the GHCR packages (image and chart) must be public, or the cluster needs pull credentials.
+
+### Database roles
+
+The application connects as `nofreelunch`, which is not a superuser, cannot create roles or databases, and owns only its own database.
+
+The `postgres` superuser has no password, so it cannot log in from another pod. From inside the PostgreSQL pod it needs none, through the local socket or the loopback address: whoever may `exec` or `port-forward` into that pod is a superuser. The commands below assume that the release and the namespace are both named `nofreelunch`:
+
+```sh
+kubectl -n nofreelunch exec -it nofreelunch-postgres-0 -- psql -U postgres -d postgres
+```
+
+The role and the database are created by `deploy/chart/files/create-app-role.sql`, only when the database volume is first initialised. If that first initialisation fails, PostgreSQL skips it at the next start: delete the volume, which holds no data yet, and install again.
+
+Changing the Secret later does not change the password of the role. To change it:
+
+1. Change `db-password` in the Secret `nofreelunch-secrets`.
+2. Restart PostgreSQL, so that it sees the new value:
+
+   ```sh
+   kubectl -n nofreelunch rollout restart statefulset nofreelunch-postgres
+   kubectl -n nofreelunch rollout status statefulset nofreelunch-postgres
+   ```
+
+3. Set the new password on the role, reading it from the mounted Secret:
+
+   ```sh
+   kubectl -n nofreelunch exec -i nofreelunch-postgres-0 -- psql -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+   \set app_password `cat /secrets/db-password`
+   ALTER ROLE nofreelunch PASSWORD :'app_password';
+   SQL
+   ```
+
+4. Restart the application:
+
+   ```sh
+   kubectl -n nofreelunch rollout restart deployment nofreelunch-app
+   ```
+
+## Test the chart locally
+
+A local [kind](https://kind.sigs.k8s.io) cluster named `nofreelunch`, with its own kubeconfig so the current `kubectl` context does not change:
+
+| Recipe | What it does |
+| --- | --- |
+| `just kind-up` | Creates the cluster if it is missing |
+| `just kind-deploy` | Builds the image, loads it, and installs or upgrades the chart |
+| `just kind-down` | Deletes the cluster and its data |
+
+`just kind-deploy` creates the database Secret with a random password the first time.
 
 ## Release
 

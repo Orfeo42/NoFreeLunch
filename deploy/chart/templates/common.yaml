@@ -7,5 +7,6 @@ global:
 {{ end }}
 {{- end -}}
 {{- $_ := mergeOverwrite .Values (include "nofreelunch.hardcodedValues" . | fromYaml) -}}
+{{- $_ := set .Values.configMaps.initdb "data" (dict "create-app-role.sql" (.Files.Get "files/create-app-role.sql")) -}}
 
 {{ include "bjw-s.common.loader.generate" . }}
