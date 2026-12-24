@@ -1,6 +1,6 @@
 import { Alert, Button, Group, SegmentedControl, Stack, Text, VisuallyHidden } from "@mantine/core";
 import { useDocumentTitle } from "@mantine/hooks";
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { IconAlertCircle, IconPlus } from "@tabler/icons-react";
 import type { DataTableColumn } from "mantine-datatable";
 import { useEffect, useRef, useState } from "react";
@@ -11,14 +11,17 @@ import { errorMessage } from "../api/errorMessage";
 import { fieldErrors } from "../api/fieldErrors";
 import type { components } from "../api/schema";
 import { APP_NAME } from "../appName";
+import classes from "../ui/cells.module.css";
 import { ConfirmButton } from "../ui/ConfirmButton";
 import { DataTable } from "../ui/DataTable";
 import { formatPercentage } from "../ui/format";
 import { QueryState } from "../ui/QueryState";
 import { StatusBadge } from "../ui/StatusBadge";
+import { wideScreen } from "../ui/wideScreen";
 import { VAT_RATE_LIST_KEY } from "./queryKeys";
 import { VatRateDialog } from "./VatRateDialog";
-import classes from "./VatRatesPage.module.css";
+import { useVatRates } from "./useVatRates";
+import layout from "./VatRatesPage.module.css";
 
 const ICON_SIZE = 18;
 const FILTERS = [
@@ -45,20 +48,7 @@ export const VatRatesPage = (): JSX.Element => {
   const [focused, setFocused] = useState<{ id: number | null } | null>(null);
   const add = useRef<HTMLButtonElement>(null);
 
-  const rates = useQuery({
-    queryKey: [...VAT_RATE_LIST_KEY, filter],
-    queryFn: async ({ signal }) => {
-      const { data, response } = await api.GET("/api/v1/vat-rates", {
-        params: { query: { status: filter } },
-        signal,
-      });
-      if (data === undefined) {
-        throw new ApiError(response.status, null);
-      }
-      return data;
-    },
-    placeholderData: keepPreviousData,
-  });
+  const rates = useVatRates(filter);
 
   const refresh = async (id: number | null): Promise<void> => {
     await queryClient.invalidateQueries({ queryKey: VAT_RATE_LIST_KEY });
@@ -123,18 +113,18 @@ export const VatRatesPage = (): JSX.Element => {
       accessor: "exemption_reason",
       title: t("vatRatesPage.exemptionReason"),
       cellsClassName: classes.wrap,
-      visibleMediaQuery: (theme) => `(min-width: ${theme.breakpoints.md})`,
+      visibleMediaQuery: wideScreen,
     },
     {
       accessor: "archived",
       title: t("vatRatesPage.status"),
-      cellsClassName: classes.status,
-      visibleMediaQuery: (theme) => `(min-width: ${theme.breakpoints.md})`,
+      cellsClassName: layout.status,
+      visibleMediaQuery: wideScreen,
       render: badge,
     },
     {
       accessor: "actions",
-      cellsClassName: classes.actions,
+      cellsClassName: layout.actions,
       title: <VisuallyHidden>{t("table.actions")}</VisuallyHidden>,
       textAlign: "right",
       render: (rate) => {
@@ -164,6 +154,7 @@ export const VatRatesPage = (): JSX.Element => {
             ) : (
               <ConfirmButton
                 label={t("vatRatesPage.archive")}
+                aria-label={t("vatRatesPage.archiveOf", { description: rate.description })}
                 title={t("vatRatesPage.archiveTitle")}
                 message={t("vatRatesPage.archiveMessage", { description: rate.description })}
                 loading={pending}
@@ -216,10 +207,6 @@ export const VatRatesPage = (): JSX.Element => {
           <DataTable
             columns={columns}
             records={data.items}
-            total={data.items.length}
-            page={1}
-            pageSize={Math.max(data.items.length, 1)}
-            onPageChange={() => undefined}
             loading={rates.isFetching}
             emptyText={t("vatRatesPage.empty")}
           />

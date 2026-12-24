@@ -54,6 +54,20 @@ export const routes: RouteObject[] = [
             },
           },
           {
+            path: "products",
+            lazy: async (): Promise<Pick<RouteObject, "Component">> => {
+              const module = await import("./products/ProductsPage");
+              return { Component: module.ProductsPage };
+            },
+          },
+          {
+            path: "products/:id",
+            lazy: async (): Promise<Pick<RouteObject, "Component">> => {
+              const module = await import("./products/ProductPage");
+              return { Component: module.ProductPage };
+            },
+          },
+          {
             path: "settings",
             lazy: async (): Promise<Pick<RouteObject, "Component">> => {
               const module = await import("./settings/SettingsLayout");

@@ -17,6 +17,7 @@ export const english: typeof italian = {
   sections: {
     home: "Home",
     customers: "Customers",
+    products: "Products",
     settings: "Settings",
   },
   colorScheme: {
@@ -151,6 +152,39 @@ export const english: typeof italian = {
     archiveMessage:
       "It cannot be picked for new documents. Its history stays and you can restore it.",
   },
+  productsPage: {
+    title: "Products",
+    newProduct: "New product",
+    search: "Search by code, name or description",
+    code: "Code",
+    name: "Name",
+    kind: "Type",
+    goods: "Goods",
+    service: "Service",
+    unit: "Unit of measure",
+    unitShort: "Unit",
+    netUnitPrice: "Net unit price",
+    price: "Net price",
+    vatRate: "VAT rate",
+    vat: "VAT",
+    rateOption: "{{percentage}} - {{description}}",
+    archivedRateOption: "{{percentage}} - {{description}} (archived)",
+    noActiveRates: "There are no active VAT rates.",
+    manageRates: "Manage the rates in the settings",
+    emptyTitle: "No active products",
+    emptyText: "The products and services you create appear here.",
+    formLabel: "Product record",
+    data: "Details",
+    description: "Description",
+    trackStock: "Track stock",
+    pricing: "Price",
+    notFoundTitle: "Product not found",
+    notFoundText: "No product matches this address.",
+    backToList: "Back to the list",
+    archiveTitle: "Archive the product?",
+    archiveMessage:
+      "It cannot be picked for new documents. Its history stays and you can restore it.",
+  },
   companyPage: {
     formLabel: "Company profile",
     data: "Company details",
@@ -197,11 +231,14 @@ export const english: typeof italian = {
     edit: "Edit",
     editOf: "Edit: {{description}}",
     archive: "Archive",
+    archiveOf: "Archive: {{description}}",
     archiveTitle: "Archive the rate?",
     archiveMessage: "“{{description}}” can no longer be chosen for new products.",
     restore: "Restore",
     restoreOf: "Restore: {{description}}",
     closeMessage: "If you close, your changes will be lost.",
+    percentageInUse:
+      "This rate is already in use: its percentage cannot change. Archive it and create a new one.",
   },
   address: {
     street: "Street and number",
@@ -236,8 +273,7 @@ export const english: typeof italian = {
   },
   fieldErrors: {
     already_used: "This value is already used.",
-    in_use:
-      "This rate is already in use: its percentage cannot change. Archive it and create a new one.",
+    in_use: "This value is in use and cannot be changed.",
     invalid: "The value is not valid.",
     out_of_range: "The value is outside the allowed range.",
     required: "This field is required.",

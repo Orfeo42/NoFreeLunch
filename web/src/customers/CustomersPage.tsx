@@ -1,5 +1,4 @@
 import { Group, Text } from "@mantine/core";
-import type { MantineTheme } from "@mantine/core";
 import { useDocumentTitle } from "@mantine/hooks";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { IconUsers } from "@tabler/icons-react";
@@ -8,16 +7,16 @@ import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
 import { api, ApiError } from "../api/client";
 import { APP_NAME } from "../appName";
+import classes from "../ui/cells.module.css";
 import { ListPage } from "../ui/ListPage";
+import { NEW_ID } from "../ui/recordState";
 import { StatusBadge } from "../ui/StatusBadge";
 import { LIST_PAGE_SIZE, useListParams } from "../ui/useListParams";
-import { CUSTOMERS_KEY, NEW_ID } from "./customer";
+import { wideScreen } from "../ui/wideScreen";
+import { CUSTOMERS_KEY } from "./customer";
 import type { Customer } from "./customer";
-import classes from "./CustomersPage.module.css";
 
 const ICON_SIZE = 28;
-
-const wideScreen = (theme: MantineTheme): string => `(min-width: ${theme.breakpoints.md})`;
 
 export const CustomersPage = (): JSX.Element => {
   const { t } = useTranslation();

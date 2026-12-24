@@ -32,6 +32,7 @@ export const StatusBadge = ({ label, tone }: Props): JSX.Element => {
 
   return (
     <Badge
+      className={classes.badge}
       variant="default"
       data-tone={tone}
       leftSection={<ToneIcon size={ICON_SIZE} className={classes[tone]} aria-hidden />}

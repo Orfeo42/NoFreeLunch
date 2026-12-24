@@ -87,7 +87,7 @@ const answer = async (input: RequestInfo | URL): Promise<Response> => {
   const saved: VatRate = {
     ...draft,
     id: found?.id ?? stored.length + 1,
-    archived: false,
+    archived: found?.archived ?? false,
     version: draft.version + 1,
   };
   stored =
@@ -385,7 +385,7 @@ describe("VatRatesPage", () => {
   it("archives after confirmation, updates the list and moves the focus", async () => {
     const user = await open();
 
-    await user.click(within(row("Esente")).getByRole("button", { name: "Archivia" }));
+    await user.click(within(row("Esente")).getByRole("button", { name: "Archivia: Esente" }));
     const dialog = await screen.findByRole("dialog", { name: "Archiviare l'aliquota?" });
     await user.click(within(dialog).getByRole("button", { name: "Archivia" }));
 
@@ -407,13 +407,38 @@ describe("VatRatesPage", () => {
 
     await waitFor(() => {
       expect(
-        within(row("Vecchia aliquota")).getByRole("button", { name: "Archivia" }),
+        within(row("Vecchia aliquota")).getByRole("button", {
+          name: "Archivia: Vecchia aliquota",
+        }),
       ).toBeInTheDocument();
     });
     expect(sent).toEqual([{ method: "POST", path: "/api/v1/vat-rates/3/restore", body: null }]);
     await waitFor(() => {
       expect(button("Modifica: Vecchia aliquota")).toHaveFocus();
     });
+  });
+
+  it("sends the current version after a restore", async () => {
+    const user = await open();
+    await user.click(screen.getByRole("radio", { name: "Tutte" }));
+    await screen.findByText("Vecchia aliquota");
+    const change = async (name: string): Promise<void> => {
+      await edit(user, name);
+      await user.type(description(), "!");
+      await user.click(button("Salva"));
+      await closed();
+    };
+
+    await change("Vecchia aliquota");
+    await user.click(await screen.findByRole("button", { name: "Ripristina: Vecchia aliquota!" }));
+    await screen.findByRole("button", { name: /^Archivia: Vecchia/ });
+    await change("Vecchia aliquota!");
+
+    expect(sent.map(({ body }) => body)).toEqual([
+      expect.objectContaining({ version: old.version }),
+      null,
+      expect.objectContaining({ version: old.version + 2 }),
+    ]);
   });
 
   it("says why a rate could not be restored", async () => {
@@ -443,5 +468,13 @@ describe("VatRatesPage", () => {
     await user.click(button("Edit: Aliquota ordinaria"));
     await screen.findByRole("dialog", { name: "Edit VAT rate" });
     expect(field(/^Percentage/)).toHaveValue("8.25");
+  });
+
+  it("names the rate in each archive button and has no paging footer", async () => {
+    await open();
+
+    expect(button("Archivia: Aliquota ordinaria")).toHaveTextContent("Archivia");
+    expect(button("Archivia: Esente")).toHaveTextContent("Archivia");
+    expect(screen.queryByRole("button", { name: "Pagina successiva" })).not.toBeInTheDocument();
   });
 });

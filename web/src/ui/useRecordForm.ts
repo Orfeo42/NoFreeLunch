@@ -6,6 +6,7 @@ import { useEffect, useEffectEvent, useRef } from "react";
 import type { SubmitEvent } from "react";
 import { ApiError } from "../api/client";
 import { fieldErrors } from "../api/fieldErrors";
+import type { FieldTexts } from "../api/fieldErrors";
 
 type Versioned = { version: number };
 
@@ -17,6 +18,7 @@ type Options<Values, Loaded> = {
   send: (values: Values, version: number) => Promise<Loaded>;
   validate?: FormValidateInput<Values>;
   onSaved?: (saved: Loaded) => void;
+  errorTexts?: FieldTexts;
 };
 
 export type RecordFormState<Values> = {
@@ -74,6 +76,7 @@ export const useRecordForm = <Values extends object, Loaded extends Versioned>({
   send,
   validate,
   onSaved,
+  errorTexts,
 }: Options<Values, Loaded>): RecordFormHandle<Values, Loaded> => {
   const queryClient = useQueryClient();
   const form = useForm<Values>({ initialValues: toValues(record), validate });
@@ -124,7 +127,7 @@ export const useRecordForm = <Values extends object, Loaded extends Versioned>({
       take(answer);
     },
     onError: (error) => {
-      const errors = fieldErrors(error);
+      const errors = fieldErrors(error, errorTexts);
       form.setErrors(errors);
       focusFirst(Object.keys(errors));
     },

@@ -39,6 +39,7 @@ export const italian = {
   sections: {
     home: "Home",
     customers: "Clienti",
+    products: "Prodotti",
     settings: "Impostazioni",
   },
   colorScheme: {
@@ -173,6 +174,39 @@ export const italian = {
     archiveMessage:
       "Non si potrà sceglierlo per nuovi documenti. Lo storico resta e puoi ripristinarlo.",
   },
+  productsPage: {
+    title: "Prodotti",
+    newProduct: "Nuovo prodotto",
+    search: "Cerca per codice, nome o descrizione",
+    code: "Codice",
+    name: "Nome",
+    kind: "Tipo",
+    goods: "Bene",
+    service: "Servizio",
+    unit: "Unità di misura",
+    unitShort: "Unità",
+    netUnitPrice: "Prezzo unitario netto",
+    price: "Prezzo netto",
+    vatRate: "Aliquota IVA",
+    vat: "IVA",
+    rateOption: "{{percentage}} - {{description}}",
+    archivedRateOption: "{{percentage}} - {{description}} (archiviata)",
+    noActiveRates: "Non ci sono aliquote IVA attive.",
+    manageRates: "Gestisci le aliquote nelle impostazioni",
+    emptyTitle: "Nessun prodotto attivo",
+    emptyText: "I prodotti e i servizi che crei compaiono qui.",
+    formLabel: "Scheda prodotto",
+    data: "Dati",
+    description: "Descrizione",
+    trackStock: "Gestisci il magazzino",
+    pricing: "Prezzo",
+    notFoundTitle: "Prodotto non trovato",
+    notFoundText: "Nessun prodotto corrisponde a questo indirizzo.",
+    backToList: "Torna all'elenco",
+    archiveTitle: "Archiviare il prodotto?",
+    archiveMessage:
+      "Non si potrà sceglierlo per nuovi documenti. Lo storico resta e puoi ripristinarlo.",
+  },
   companyPage: {
     formLabel: "Profilo aziendale",
     data: "Dati aziendali",
@@ -219,11 +253,14 @@ export const italian = {
     edit: "Modifica",
     editOf: "Modifica: {{description}}",
     archive: "Archivia",
+    archiveOf: "Archivia: {{description}}",
     archiveTitle: "Archiviare l'aliquota?",
     archiveMessage: "«{{description}}» non si potrà più scegliere per i nuovi prodotti.",
     restore: "Ripristina",
     restoreOf: "Ripristina: {{description}}",
     closeMessage: "Se chiudi, le modifiche vanno perse.",
+    percentageInUse:
+      "Aliquota già usata: la percentuale non si può cambiare. Archiviala e creane una nuova.",
   },
   address: {
     street: "Via e numero civico",
@@ -258,8 +295,7 @@ export const italian = {
   } satisfies Record<ProblemCode, string>,
   fieldErrors: {
     already_used: "Valore già usato.",
-    in_use:
-      "Aliquota già usata: la percentuale non si può cambiare. Archiviala e creane una nuova.",
+    in_use: "Valore in uso: non si può modificare.",
     invalid: "Valore non valido.",
     out_of_range: "Valore fuori dai limiti ammessi.",
     required: "Campo obbligatorio.",

@@ -90,4 +90,24 @@ describe("ConfirmButton", () => {
 
     expect(screen.getByRole("button", { name: "Apri" })).toBeDisabled();
   });
+
+  it("takes an accessible name apart from its text", async () => {
+    const user = userEvent.setup();
+    testRender(
+      <ConfirmButton
+        label="Apri"
+        aria-label="Apri: voce"
+        title="Titolo"
+        message="Sicuro?"
+        onConfirm={() => undefined}
+      />,
+    );
+
+    const trigger = screen.getByRole("button", { name: "Apri: voce" });
+    expect(trigger).toHaveTextContent("Apri");
+    await user.click(trigger);
+
+    const dialog = await screen.findByRole("dialog", { name: "Titolo" });
+    expect(within(dialog).getByRole("button", { name: "Apri" })).toBeInTheDocument();
+  });
 });

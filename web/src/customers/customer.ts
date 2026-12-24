@@ -4,8 +4,6 @@ export type Customer = components["schemas"]["Customer"];
 
 export const CUSTOMERS_KEY = ["customers"] as const;
 
-export const NEW_ID = "new";
-
 export const NEW_CUSTOMER: Customer = {
   id: 0,
   kind: "business",

@@ -5,6 +5,7 @@ import { parseWholeNumber } from "./wholeNumber";
 export const LIST_PAGE_SIZE = 20;
 export const SEARCH_LENGTH = 100;
 export const STATUSES = ["active", "archived", "all"] as const;
+const DIRECTIONS = ["asc", "desc"] as const;
 
 export type Status = (typeof STATUSES)[number];
 
@@ -22,7 +23,10 @@ export type ListState<S extends string = string> = {
   clear: () => void;
 };
 
-export const useListParams = <S extends string>(sorts: readonly [S, ...S[]]): ListState<S> => {
+export const useListParams = <S extends string>(
+  sorts: readonly [S, ...S[]],
+  defaultDirection: Sort["direction"] = "asc",
+): ListState<S> => {
   const [params, setParams] = useSearchParams();
   const search = params.get("search") ?? "";
   const page = parseWholeNumber(params.get("page") ?? "");
@@ -30,7 +34,8 @@ export const useListParams = <S extends string>(sorts: readonly [S, ...S[]]): Li
     search: search.length > SEARCH_LENGTH ? "" : search,
     status: STATUSES.find((status) => status === params.get("status")) ?? STATUSES[0],
     sort: sorts.find((sort) => sort === params.get("sort")) ?? sorts[0],
-    direction: params.get("direction") === "desc" ? ("desc" as const) : ("asc" as const),
+    direction:
+      DIRECTIONS.find((direction) => direction === params.get("direction")) ?? defaultDirection,
     page: page === null || page < 1 ? 1 : page,
   };
 
@@ -46,7 +51,7 @@ export const useListParams = <S extends string>(sorts: readonly [S, ...S[]]): Li
     if (next.sort !== sorts[0]) {
       query.set("sort", next.sort);
     }
-    if (next.direction !== "asc") {
+    if (next.direction !== defaultDirection) {
       query.set("direction", next.direction);
     }
     if (next.page !== 1) {

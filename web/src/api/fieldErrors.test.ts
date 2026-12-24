@@ -25,6 +25,23 @@ describe("fieldErrors", () => {
     });
   });
 
+  it("says in neutral words that a value is in use, unless the field has its own text", () => {
+    const used = new ApiError(UNPROCESSABLE, {
+      title: "x",
+      status: UNPROCESSABLE,
+      code: "validation_failed",
+      errors: [
+        { location: "body.unit", code: "in_use" },
+        { location: "body.percentage", code: "in_use" },
+      ],
+    });
+
+    expect(fieldErrors(used, { percentage: { in_use: "Percentuale bloccata." } })).toEqual({
+      unit: "Valore in uso: non si può modificare.",
+      percentage: "Percentuale bloccata.",
+    });
+  });
+
   it("follows the language", async () => {
     await i18n.changeLanguage("en");
 

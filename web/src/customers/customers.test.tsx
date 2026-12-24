@@ -191,7 +191,12 @@ describe("customer list", () => {
     expect(document.title).toBe("Clienti · NoFreeLunch");
     const navigation = screen.getByRole("navigation", { name: "Sezioni" });
     const links = within(navigation).getAllByRole("link");
-    expect(links.map((link) => link.textContent)).toEqual(["Home", "Clienti", "Impostazioni"]);
+    expect(links.map((link) => link.textContent)).toEqual([
+      "Home",
+      "Clienti",
+      "Prodotti",
+      "Impostazioni",
+    ]);
     expect(links[1]).toHaveAttribute("aria-current", "page");
     expect(headers()).toEqual(["Nome", "Partita IVA", "Città", "Email", "Telefono", "Azioni"]);
     expect(rows()).toHaveLength(1);

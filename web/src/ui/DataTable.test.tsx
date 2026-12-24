@@ -139,4 +139,14 @@ describe("DataTable", () => {
     expect(await screen.findByText("Dettaglio")).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/rows/2");
   });
+
+  it("has no paging footer when the list is not paged", () => {
+    testRender(
+      <DataTable columns={COLUMNS} records={RECORDS} loading={false} emptyText="Nessuna voce" />,
+    );
+
+    expect(names()).toEqual(["Zeta", "Alfa", "Mira"]);
+    expect(screen.queryByRole("button", { name: "Pagina successiva" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/ di /)).not.toBeInTheDocument();
+  });
 });

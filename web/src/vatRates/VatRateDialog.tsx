@@ -2,7 +2,8 @@ import { Button, Group, Modal, Stack, Text, TextInput } from "@mantine/core";
 import type { FormValidateInput } from "@mantine/form";
 import { useWindowEvent } from "@mantine/hooks";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import type { QueryKey } from "@tanstack/react-query";
+import { useRef, useState } from "react";
 import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
 import { api, ApiError } from "../api/client";
@@ -87,12 +88,13 @@ const toInput = (values: VatRateValues, version: number): components["schemas"][
   };
 };
 
+const rateKey = ({ id, version }: VatRate): QueryKey => [...VAT_RATE_RECORD_KEY, id, version];
+
 export const VatRateDialog = ({ rate, onClose }: Props): JSX.Element => {
   const { t } = useTranslation();
   const id = rate?.id ?? null;
-  const queryKey = [...VAT_RATE_RECORD_KEY, id];
   const query = useQuery({
-    queryKey,
+    queryKey: rateKey(rate ?? NEW_RATE),
     queryFn: async ({ signal }) => {
       if (id === null) {
         return NEW_RATE;
@@ -113,7 +115,7 @@ export const VatRateDialog = ({ rate, onClose }: Props): JSX.Element => {
   const state = useRecordForm<VatRateValues, VatRate>({
     record: query.data,
     query,
-    queryKey,
+    queryKey: rateKey,
     toValues,
     send: async (values, version) => {
       const body = toInput(values, version);
@@ -127,6 +129,10 @@ export const VatRateDialog = ({ rate, onClose }: Props): JSX.Element => {
       return data;
     },
     validate: rules(),
+    onSaved: (saved) => {
+      onClose(saved.id);
+    },
+    errorTexts: { percentage: { in_use: t("vatRatesPage.percentageInUse") } },
   });
   const { form } = state;
   const [confirming, setConfirming] = useState(false);
@@ -162,15 +168,6 @@ export const VatRateDialog = ({ rate, onClose }: Props): JSX.Element => {
     },
     { capture: true },
   );
-
-  const finish = useEffectEvent(() => {
-    onClose(query.data.id);
-  });
-  useEffect(() => {
-    if (state.saved) {
-      finish();
-    }
-  }, [state.saved]);
 
   const title = t(id === null ? "vatRatesPage.createTitle" : "vatRatesPage.editTitle");
 
