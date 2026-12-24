@@ -43,7 +43,8 @@ const (
 			coalesce(p.bank_name, '') AS bank_name,
 			coalesce(p.iban, '') AS iban,
 			coalesce(p.version, 0) AS version,
-			coalesce(l.sha256, '') AS logo_version
+			coalesce(l.sha256, '') AS logo_version,
+			coalesce(l.media_type, '') AS logo_media_type
 		FROM (SELECT 1) AS single
 		LEFT JOIN company_profile AS p ON true
 		LEFT JOIN company_logo AS l ON true`
@@ -82,8 +83,9 @@ type Profile struct {
 type Company struct {
 	Profile
 
-	Version     int64  `json:"version" db:"version"`
-	LogoVersion string `json:"logo_version" db:"logo_version"`
+	Version       int64  `json:"version" db:"version"`
+	LogoVersion   string `json:"logo_version" db:"logo_version"`
+	LogoMediaType string `json:"-" db:"logo_media_type"`
 }
 
 type logoEntity struct {
@@ -112,8 +114,12 @@ func NewService(db *sqlx.DB, store *storage.Store) *Service {
 }
 
 func (s *Service) Get(ctx context.Context) (Company, error) {
+	return Read(ctx, s.db)
+}
+
+func Read(ctx context.Context, queryer sqlx.QueryerContext) (Company, error) {
 	var company Company
-	if err := s.db.GetContext(ctx, &company, selectCompany); err != nil {
+	if err := sqlx.GetContext(ctx, queryer, &company, selectCompany); err != nil {
 		return Company{}, apperr.Wrap(err, "read company")
 	}
 	return company, nil

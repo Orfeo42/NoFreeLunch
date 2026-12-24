@@ -39,6 +39,20 @@ func seed(t *testing.T, db *sqlx.DB) *invoice.Service {
 	return service
 }
 
+func seedNumbered(t *testing.T, db *sqlx.DB) *invoice.Service {
+	t.Helper()
+	service := ready(t, db)
+	for range 4 {
+		create(t, service, draft(free("1")))
+	}
+	execute(t, db, "UPDATE invoices SET invoice_date = DATE '2025-03-10' WHERE id = 3")
+	issue(t, service, 1, 12)
+	issue(t, service, 2, 3)
+	issue(t, service, 3, 90)
+	cancel(t, service, 2)
+	return service
+}
+
 func assertListed(t *testing.T, service *invoice.Service, asked invoice.Filter, total int64, ids ...int64) {
 	t.Helper()
 	page, err := service.List(t.Context(), asked)
@@ -235,5 +249,44 @@ func TestListTieBreak(t *testing.T) {
 		asked.Sort, asked.Direction = invoice.SortGross, httpapi.Descending
 
 		assertListed(t, service, asked, 3, 3, 2, 1)
+	})
+}
+
+func TestListIssued(t *testing.T) {
+	db := testdb.New(t)
+
+	t.Run("by number with drafts last", func(t *testing.T) {
+		numbered := seedNumbered(t, db)
+		asked := filter()
+		asked.Sort, asked.Direction = invoice.SortNumber, httpapi.Ascending
+
+		assertListed(t, numbered, asked, 4, 3, 2, 1, 4)
+	})
+
+	t.Run("by number descending with drafts last", func(t *testing.T) {
+		numbered := seedNumbered(t, db)
+		asked := filter()
+		asked.Sort = invoice.SortNumber
+
+		assertListed(t, numbered, asked, 4, 1, 2, 3, 4)
+	})
+
+	t.Run("by status", func(t *testing.T) {
+		numbered := seedNumbered(t, db)
+		asked := filter()
+		asked.Status = invoice.StatusIssued
+		assertListed(t, numbered, asked, 2, 1, 3)
+		asked.Status = invoice.StatusCancelled
+		assertListed(t, numbered, asked, 1, 2)
+		asked.Status = invoice.StatusDraft
+		assertListed(t, numbered, asked, 1, 4)
+	})
+
+	t.Run("invoice number with year", func(t *testing.T) {
+		numbered := seedNumbered(t, db)
+		asked := filter()
+		asked.Search = "12/2026"
+
+		assertListed(t, numbered, asked, 1, 1)
 	})
 }

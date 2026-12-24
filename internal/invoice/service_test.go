@@ -3,6 +3,7 @@ package invoice_test
 import (
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
@@ -18,6 +19,7 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/pricing"
 	"github.com/Orfeo42/NoFreeLunch/internal/product"
 	"github.com/Orfeo42/NoFreeLunch/internal/settings"
+	"github.com/Orfeo42/NoFreeLunch/internal/stock"
 	"github.com/Orfeo42/NoFreeLunch/internal/testdb"
 	"github.com/Orfeo42/NoFreeLunch/internal/vatrate"
 )
@@ -47,8 +49,13 @@ func reset(t *testing.T, db *sqlx.DB) *invoice.Service {
 	return newService(db)
 }
 
+func now() time.Time {
+	return time.Date(2026, time.March, 9, 23, 30, 0, 0, time.UTC)
+}
+
 func newService(db *sqlx.DB) *invoice.Service {
-	return invoice.NewService(db, customers(db), settings.NewService(db))
+	config := settings.NewService(db)
+	return invoice.NewService(db, customers(db), config, stock.NewService(db, config, now))
 }
 
 func customers(db *sqlx.DB) *customer.Service {

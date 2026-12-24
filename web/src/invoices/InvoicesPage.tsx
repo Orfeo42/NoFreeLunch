@@ -8,7 +8,6 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, ApiError } from "../api/client";
 import { APP_NAME } from "../appName";
-import { DocumentFilters } from "../documents/DocumentFilters";
 import { DOCUMENT_FILTERS } from "../documents/filterRules";
 import { orderNumber } from "../orders/order";
 import { Amount } from "../ui/Amount";
@@ -18,8 +17,9 @@ import { ListPage } from "../ui/ListPage";
 import { NEW_ID } from "../ui/recordState";
 import { LIST_PAGE_SIZE, useListParams } from "../ui/useListParams";
 import { wideScreen } from "../ui/wideScreen";
-import { INVOICE_LIST_KEY } from "./invoice";
+import { INVOICE_LIST_KEY, INVOICE_STATUSES, invoiceNumber } from "./invoice";
 import type { InvoiceSummary } from "./invoice";
+import { InvoiceFilters } from "./InvoiceFilters";
 import { InvoiceStatusBadge } from "./InvoiceStatusBadge";
 
 const ICON_SIZE = 28;
@@ -28,9 +28,9 @@ export const InvoicesPage = (): JSX.Element => {
   const { t } = useTranslation();
   useDocumentTitle(`${t("invoicesPage.title")} · ${APP_NAME}`);
   const list = useListParams({
-    sorts: ["date", "due_date", "customer", "gross"],
+    sorts: ["date", "number", "due_date", "customer", "gross"],
     direction: "desc",
-    filters: DOCUMENT_FILTERS,
+    filters: { ...DOCUMENT_FILTERS, status: INVOICE_STATUSES },
   });
   const { search, sort, direction, page, filters } = list;
   const invoices = useQuery({
@@ -40,6 +40,7 @@ export const InvoicesPage = (): JSX.Element => {
         params: {
           query: {
             search: search === "" ? undefined : search,
+            status: filters.status === "all" ? undefined : filters.status,
             customer_id: filters.customer_id === "" ? undefined : Number(filters.customer_id),
             from: filters.from === "" ? undefined : filters.from,
             to: filters.to === "" ? undefined : filters.to,
@@ -80,6 +81,13 @@ export const InvoicesPage = (): JSX.Element => {
 
   const columns: DataTableColumn<InvoiceSummary>[] = [
     {
+      accessor: "number",
+      title: t("invoicesPage.number"),
+      sortable: true,
+      noWrap: true,
+      render: (invoice) => invoiceNumber(invoice) ?? t("invoicesPage.draft"),
+    },
+    {
       accessor: "customer",
       title: t("invoicesPage.customer"),
       sortable: true,
@@ -96,9 +104,11 @@ export const InvoicesPage = (): JSX.Element => {
           <Text size="sm" hiddenFrom="md">
             {orderLink(invoice, (number) => t("ordersPage.name", { number }))}
           </Text>
-          <Text component="div" hiddenFrom="md">
-            <InvoiceStatusBadge />
-          </Text>
+          {invoice.status === "draft" ? null : (
+            <Text component="div" hiddenFrom="md">
+              <InvoiceStatusBadge status={invoice.status} />
+            </Text>
+          )}
         </Stack>
       ),
     },
@@ -127,7 +137,7 @@ export const InvoicesPage = (): JSX.Element => {
       accessor: "status",
       title: t("invoicesPage.status"),
       visibleMediaQuery: wideScreen,
-      render: () => <InvoiceStatusBadge />,
+      render: (invoice) => <InvoiceStatusBadge status={invoice.status} />,
     },
     {
       accessor: "gross",
@@ -148,7 +158,7 @@ export const InvoicesPage = (): JSX.Element => {
       emptyIcon={<IconFileInvoice size={ICON_SIZE} />}
       emptyTitle={t("invoicesPage.emptyTitle")}
       emptyText={t("invoicesPage.emptyText")}
-      filters={<DocumentFilters list={list} />}
+      filters={<InvoiceFilters list={list} />}
       list={list}
       query={invoices}
       columns={columns}

@@ -96,16 +96,17 @@ func registrars(db *sqlx.DB, store *storage.Store) []httpapi.Registrar {
 	settingsService := settings.NewService(db)
 	vatRateService := vatrate.NewService(db)
 	customerService := customer.NewService(db)
+	stockService := stock.NewService(db, settingsService, time.Now)
 	return []httpapi.Registrar{
 		settingsService.Register,
 		company.NewService(db, store).Register,
 		customerService.Register,
 		vatRateService.Register,
 		product.NewService(db).Register,
-		stock.NewService(db, settingsService, time.Now).Register,
+		stockService.Register,
 		pricing.NewService(vatRateService).Register,
 		order.NewService(db).Register,
-		invoice.NewService(db, customerService, settingsService).Register,
+		invoice.NewService(db, customerService, settingsService, stockService).Register,
 	}
 }
 

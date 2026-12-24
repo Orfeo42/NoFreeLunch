@@ -1,12 +1,14 @@
-import { Alert, Button, Group, Stack, Text, Title } from "@mantine/core";
+import { Alert, Anchor, Button, Group, Stack, Text, Title } from "@mantine/core";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { IconAlertOctagon, IconPlus } from "@tabler/icons-react";
 import type { DataTableColumn } from "mantine-datatable";
 import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
 import { api, ApiError } from "../api/client";
 import type { components } from "../api/schema";
+import { orderNumber } from "../orders/order";
 import classes from "../ui/cells.module.css";
 import { DataTable } from "../ui/DataTable";
 import { DateText } from "../ui/DateText";
@@ -89,6 +91,18 @@ export const StockCard = ({ productId, onUnsavedChange }: Props): JSX.Element =>
       render: (movement) => (
         <Stack gap={4}>
           <Text size="sm">{t(`stockPage.${movement.kind}`)}</Text>
+          {movement.invoice_id === null ||
+          movement.invoice_number === null ||
+          movement.invoice_year === null ? null : (
+            <Anchor component={Link} to={`/invoices/${String(movement.invoice_id)}`} size="sm">
+              {t("invoicesPage.name", {
+                number: orderNumber({
+                  number: movement.invoice_number,
+                  year: movement.invoice_year,
+                }),
+              })}
+            </Anchor>
+          )}
           {movement.reason === "" ? null : (
             <Text size="sm" c="dimmed" hiddenFrom="md">
               {movement.reason}

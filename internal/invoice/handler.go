@@ -15,6 +15,10 @@ const (
 	itemPath        = "/invoices/{id}"
 	invoiceablePath = "/orders/{id}/invoiceable-lines"
 	proposedDuePath = "/proposed-due-date"
+	issuePath       = "/invoices/{id}/issue"
+	cancelPath      = "/invoices/{id}/cancel"
+	nextNumberPath  = "/next-invoice-number"
+	shortagesPath   = "/invoices/{id}/stock-shortages"
 )
 
 type invoiceLineInput struct {
@@ -51,10 +55,10 @@ type listInput struct {
 	Search     string            `query:"search" maxLength:"100"`
 	CustomerID int64             `query:"customer_id" minimum:"1"`
 	OrderID    int64             `query:"order_id" minimum:"1"`
-	Status     Status            `query:"status" default:"all" enum:"all,draft"`
+	Status     Status            `query:"status" default:"all" enum:"all,cancelled,draft,issued"`
 	From       string            `query:"from" format:"date"`
 	To         string            `query:"to" format:"date"`
-	Sort       Sort              `query:"sort" default:"date" enum:"customer,date,due_date,gross"`
+	Sort       Sort              `query:"sort" default:"date" enum:"customer,date,due_date,gross,number"`
 	Direction  httpapi.Direction `query:"direction" default:"desc" enum:"asc,desc"`
 }
 
@@ -91,6 +95,53 @@ type proposedDueInput struct {
 
 type proposedDueOutput struct {
 	Body ProposedDueDate
+}
+
+type issueInvoiceBody struct {
+	Number  int64 `json:"number" minimum:"1" maximum:"999999999"`
+	Version int64 `json:"version" minimum:"1"`
+}
+
+type cancelInvoiceBody struct {
+	Reason  string `json:"reason" minLength:"1" maxLength:"500"`
+	Version int64  `json:"version" minimum:"1"`
+}
+
+type issueInput struct {
+	ID   int64 `path:"id" minimum:"1"`
+	Body issueInvoiceBody
+}
+
+type cancelInput struct {
+	ID   int64 `path:"id" minimum:"1"`
+	Body cancelInvoiceBody
+}
+
+type stockShortages struct {
+	Items []StockShortage `json:"items" nullable:"false"`
+}
+
+type shortagesOutput struct {
+	Body stockShortages
+}
+
+type nextNumberInput struct {
+	Year int64 `query:"year" required:"true" minimum:"2000" maximum:"2100"`
+}
+
+type nextInvoiceNumber NextNumber
+
+type nextNumberOutput struct {
+	Body nextInvoiceNumber
+}
+
+func (Invoice) TransformSchema(_ huma.Registry, schema *huma.Schema) *huma.Schema {
+	for _, name := range []string{"company", "customer"} {
+		schema.Properties[name] = &huma.Schema{
+			AnyOf: []*huma.Schema{{Ref: schema.Properties[name].Ref}, {Type: "null"}},
+		}
+	}
+	return schema
 }
 
 type invoiceOutput struct {
@@ -135,6 +186,7 @@ func (s *Service) Register(api huma.API) {
 	})
 	s.registerRecord(api)
 	s.registerProposals(api)
+	s.registerIssuing(api)
 }
 
 func (s *Service) registerProposals(api huma.API) {
@@ -182,6 +234,43 @@ func (s *Service) registerRecord(api huma.API) {
 			return nil, err
 		}
 		return &struct{}{}, nil
+	})
+}
+
+func (s *Service) registerIssuing(api huma.API) {
+	httpapi.Register(api, huma.Operation{OperationID: "issue-invoice", Method: http.MethodPost, Path: issuePath},
+		func(ctx context.Context, input *issueInput) (*invoiceOutput, error) {
+			issued, err := s.Issue(ctx, input.ID, input.Body.Number, input.Body.Version)
+			if err != nil {
+				return nil, err
+			}
+			return &invoiceOutput{Body: issued}, nil
+		})
+	httpapi.Register(api, huma.Operation{OperationID: "cancel-invoice", Method: http.MethodPost, Path: cancelPath},
+		func(ctx context.Context, input *cancelInput) (*invoiceOutput, error) {
+			cancelled, err := s.Cancel(ctx, input.ID, input.Body.Reason, input.Body.Version)
+			if err != nil {
+				return nil, err
+			}
+			return &invoiceOutput{Body: cancelled}, nil
+		})
+	httpapi.Register(api, huma.Operation{
+		OperationID: "get-next-invoice-number", Method: http.MethodGet, Path: nextNumberPath,
+	}, func(ctx context.Context, input *nextNumberInput) (*nextNumberOutput, error) {
+		next, err := s.NextNumber(ctx, input.Year)
+		if err != nil {
+			return nil, err
+		}
+		return &nextNumberOutput{Body: nextInvoiceNumber(next)}, nil
+	})
+	httpapi.Register(api, huma.Operation{
+		OperationID: "list-stock-shortages", Method: http.MethodGet, Path: shortagesPath,
+	}, func(ctx context.Context, input *idInput) (*shortagesOutput, error) {
+		found, err := s.Shortages(ctx, input.ID)
+		if err != nil {
+			return nil, err
+		}
+		return &shortagesOutput{Body: stockShortages{Items: found}}, nil
 	})
 }
 

@@ -27,6 +27,8 @@ const (
 	ErrVATNumberInUse       CodeError = "vat_number_in_use"
 	ErrOrderNotOpen         CodeError = "order_not_open"
 	ErrOrderInvoiced        CodeError = "order_invoiced"
+	ErrInvoiceNotDraft      CodeError = "invoice_not_draft"
+	ErrInvoiceNotIssued     CodeError = "invoice_not_issued"
 	ErrPayloadTooLarge      CodeError = "payload_too_large"
 	ErrUnsupportedMediaType CodeError = "unsupported_media_type"
 	ErrValidation           CodeError = "validation_failed"
@@ -47,6 +49,8 @@ func Codes() []CodeError {
 		ErrVATNumberInUse,
 		ErrOrderNotOpen,
 		ErrOrderInvoiced,
+		ErrInvoiceNotDraft,
+		ErrInvoiceNotIssued,
 		ErrPayloadTooLarge,
 		ErrUnsupportedMediaType,
 		ErrValidation,

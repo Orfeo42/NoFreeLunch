@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Orfeo42/NoFreeLunch/internal/check"
+	"github.com/Orfeo42/NoFreeLunch/internal/company"
 	"github.com/Orfeo42/NoFreeLunch/internal/customer"
 	"github.com/Orfeo42/NoFreeLunch/internal/documentline"
 	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
@@ -73,7 +74,7 @@ func TestPromisedInvoiced(t *testing.T) {
 		orderID := promise(t, db, id, "10")
 		source, err := order.NewService(db).Get(t.Context(), orderID)
 		require.NoError(t, err)
-		drafts := invoice.NewService(db, customer.NewService(db), settings.NewService(db))
+		drafts := invoice.NewService(db, customer.NewService(db), settings.NewService(db), service)
 		_, err = drafts.Create(t.Context(), billed(source.CustomerID, &source.ID, &source.Lines[0].ID, id), 0)
 		require.NoError(t, err)
 		_, err = drafts.Create(t.Context(), billed(source.CustomerID, nil, nil, id), 0)
@@ -88,6 +89,55 @@ func TestPromisedInvoiced(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "10", open.Promised.String())
 		assert.Equal(t, "4", closed.Promised.String())
+	})
+}
+
+func TestPromisedIssued(t *testing.T) {
+	db := testdb.New(t)
+
+	t.Run("open, closed and cancelled orders with draft, issued and cancelled invoices", func(t *testing.T) {
+		service := reset(t, db)
+		execute(t, db, "TRUNCATE company_profile, company_logo")
+		require.NoError(t, company.NewService(db, nil).Update(t.Context(), company.Profile{
+			Name: "Example Seller", VATNumber: "12345678903",
+			Address: check.Address{Street: "Via Esempio 1", PostalCode: "00100", City: "Roma", Country: "IT"},
+		}, 0))
+		id := add(t, db, "A", "Alpha", "0")
+		orderID := promise(t, db, id, "20")
+		execute(t, db, "UPDATE customers SET street = 'Via Prova 2', postal_code = '00100', city = 'Roma', vat_number = '12345678903'")
+		source, err := order.NewService(db).Get(t.Context(), orderID)
+		require.NoError(t, err)
+		invoices := invoice.NewService(db, customer.NewService(db), settings.NewService(db), service)
+		bill := billed(source.CustomerID, &source.ID, &source.Lines[0].ID, id)
+		_, err = invoices.Create(t.Context(), bill, 0)
+		require.NoError(t, err)
+		issued, err := invoices.Create(t.Context(), bill, 0)
+		require.NoError(t, err)
+		cancelled, err := invoices.Create(t.Context(), bill, 0)
+		require.NoError(t, err)
+		_, err = invoices.Issue(t.Context(), issued.ID, 1, 1)
+		require.NoError(t, err)
+		_, err = invoices.Issue(t.Context(), cancelled.ID, 2, 1)
+		require.NoError(t, err)
+		_, err = invoices.Cancel(t.Context(), cancelled.ID, "no", 2)
+		require.NoError(t, err)
+		dropped := promise(t, db, add(t, db, "B", "Beta", "0"), "5")
+
+		open, err := service.Level(t.Context(), id)
+		require.NoError(t, err)
+		_, err = order.NewService(db).Close(t.Context(), orderID)
+		require.NoError(t, err)
+		closed, err := service.Level(t.Context(), id)
+		require.NoError(t, err)
+		_, err = order.NewService(db).Cancel(t.Context(), dropped)
+		require.NoError(t, err)
+		gone, err := service.Level(t.Context(), id+1)
+
+		require.NoError(t, err)
+		assert.Equal(t, "16", open.Promised.String())
+		assert.Equal(t, "4", closed.Promised.String())
+		assert.Equal(t, "0", gone.Promised.String())
+		assert.Equal(t, "-4", closed.OnHand.String())
 	})
 }
 

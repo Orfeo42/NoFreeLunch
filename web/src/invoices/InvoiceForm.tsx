@@ -1,4 +1,4 @@
-import { Anchor, Button, Group, SimpleGrid, Stack, Text, Textarea } from "@mantine/core";
+import { Alert, Anchor, Button, Group, SimpleGrid, Stack, Text, Textarea } from "@mantine/core";
 import { formRootRule } from "@mantine/form";
 import type { FormValidateInput } from "@mantine/form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -6,6 +6,8 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
+import { IconAlertTriangle } from "@tabler/icons-react";
+import { ConfirmButton } from "../ui/ConfirmButton";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { api, ApiError } from "../api/client";
 import { CustomerPicker } from "../documents/CustomerPicker";
@@ -40,9 +42,10 @@ import { today } from "../ui/today";
 import { useOpenCreated } from "../ui/useOpenCreated";
 import { parseWholeNumber } from "../ui/wholeNumber";
 import { VAT_RATE_LIST_KEY } from "../vatRates/queryKeys";
-import { fromOrderLine, INVOICES_KEY } from "./invoice";
+import { fromOrderLine, INVOICES_KEY, invoiceNumber } from "./invoice";
 import type { Invoice, InvoiceInput } from "./invoice";
 import { InvoiceStatusBadge } from "./InvoiceStatusBadge";
+import { IssueDialog } from "./IssueDialog";
 
 const NOTES_LENGTH = 2000;
 const NOTES_ROWS = 3;
@@ -62,6 +65,7 @@ type Props = {
   rates: VatRate[];
   order: Order | null;
   available: ReadonlyMap<number, string>;
+  onUnsavedChange: (unsaved: boolean) => void;
 };
 
 const rules = (available: ReadonlyMap<number, string>): FormValidateInput<InvoiceValues> => ({
@@ -93,7 +97,14 @@ const rules = (available: ReadonlyMap<number, string>): FormValidateInput<Invoic
   },
 });
 
-export const InvoiceForm = ({ invoice, query, rates, order, available }: Props): JSX.Element => {
+export const InvoiceForm = ({
+  invoice,
+  query,
+  rates,
+  order,
+  available,
+  onUnsavedChange,
+}: Props): JSX.Element => {
   const { t } = useTranslation();
   const openCreated = useOpenCreated("/invoices");
   const queryClient = useQueryClient();
@@ -108,6 +119,8 @@ export const InvoiceForm = ({ invoice, query, rates, order, available }: Props):
   const refresh = useRefreshDocuments();
 
   const validate = useMemo(() => rules(available), [available]);
+  const [issuing, setIssuing] = useState(false);
+  const issueTrigger = useRef<Element | null>(null);
 
   const state = useDocumentForm<InvoiceValues, Invoice>({
     record: invoice,
@@ -175,6 +188,10 @@ export const InvoiceForm = ({ invoice, query, rates, order, available }: Props):
   });
   const { form, changeLine, addLine, removeLine } = state;
   const totals = useDocumentTotals(form.values.lines);
+
+  useEffect(() => {
+    onUnsavedChange(state.changed);
+  }, [onUnsavedChange, state.changed]);
 
   const customerId = form.values.customer_id === "" ? null : Number(form.values.customer_id);
   const untouchedDue = form.values.due_date === null;
@@ -261,7 +278,14 @@ export const InvoiceForm = ({ invoice, query, rates, order, available }: Props):
         {creating ? null : (
           <RecordActions
             state={invoice.status}
-            badge={<InvoiceStatusBadge />}
+            badge={<InvoiceStatusBadge status={invoice.status} />}
+            open={{
+              label: t("issueInvoice.action"),
+              onOpen: () => {
+                issueTrigger.current = document.activeElement;
+                setIssuing(true);
+              },
+            }}
             actions={[
               {
                 name: "delete" as const,
@@ -280,6 +304,22 @@ export const InvoiceForm = ({ invoice, query, rates, order, available }: Props):
             send={remove}
             onDone={leave}
           />
+        )}
+        {invoice.status === "draft" || state.superseded !== null ? null : (
+          <Alert color="orange" role="alert" icon={<IconAlertTriangle aria-hidden />}>
+            <Stack gap="sm" align="flex-start">
+              <Text size="sm">{t("invoicesPage.noLongerDraft")}</Text>
+              <ConfirmButton
+                label={t("common.reload")}
+                title={t("recordForm.reloadTitle")}
+                message={t("recordForm.reloadMessage")}
+                loading={state.reloading}
+                onConfirm={() => {
+                  void state.reload();
+                }}
+              />
+            </Stack>
+          </Alert>
         )}
         <RecordForm
           state={state}
@@ -381,6 +421,23 @@ export const InvoiceForm = ({ invoice, query, rates, order, available }: Props):
           )}
           <DocumentTotals {...totals} />
         </RecordForm>
+        {issuing ? (
+          <IssueDialog
+            invoice={invoice}
+            query={query}
+            onClose={() => {
+              setIssuing(false);
+              if (issueTrigger.current instanceof HTMLElement) {
+                issueTrigger.current.focus();
+              }
+            }}
+            onIssued={async (issued) => {
+              await state.adopt(issued);
+              refresh();
+              announce(t("issueInvoice.done", { number: invoiceNumber(issued) }));
+            }}
+          />
+        ) : null}
       </Stack>
     </>
   );

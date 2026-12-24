@@ -16,6 +16,7 @@ export type RecordAction<A extends string> = {
 type Props<A extends string, T> = {
   state: string;
   badge?: ReactNode;
+  open?: { label: string; onOpen: () => void };
   link?: { label: string; to: string };
   actions: readonly RecordAction<A>[];
   unsaved: boolean;
@@ -27,6 +28,7 @@ type Props<A extends string, T> = {
 export const RecordActions = <A extends string, T>({
   state,
   badge,
+  open,
   link,
   actions,
   unsaved,
@@ -64,6 +66,11 @@ export const RecordActions = <A extends string, T>({
     <Stack gap="sm">
       <Group ref={element} gap="sm" tabIndex={-1}>
         {badge}
+        {open === undefined ? null : (
+          <Button disabled={unsaved} onClick={open.onOpen}>
+            {open.label}
+          </Button>
+        )}
         {link === undefined ? null : unsaved ? (
           <Button disabled>{link.label}</Button>
         ) : (
@@ -99,7 +106,7 @@ export const RecordActions = <A extends string, T>({
             />
           ),
         )}
-        {unsaved && (actions.length > 0 || link !== undefined) ? (
+        {unsaved && (actions.length > 0 || link !== undefined || open !== undefined) ? (
           <Text size="sm" c="dimmed">
             {blockedText}
           </Text>

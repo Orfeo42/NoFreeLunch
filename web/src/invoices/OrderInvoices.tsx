@@ -3,7 +3,7 @@ import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
 import { api, ApiError } from "../api/client";
 import { DocumentCard } from "../documents/DocumentCard";
-import { INVOICE_LIST_KEY } from "./invoice";
+import { INVOICE_LIST_KEY, invoiceNumber } from "./invoice";
 import { InvoiceStatusBadge } from "./InvoiceStatusBadge";
 
 const SHOWN = 100;
@@ -31,9 +31,9 @@ export const OrderInvoices = ({ orderId }: Props): JSX.Element => {
       rows: data.items.map((invoice) => ({
         id: invoice.id,
         to: `/invoices/${String(invoice.id)}`,
-        name: t("invoicesPage.draft"),
+        name: invoiceNumber(invoice) ?? t("invoicesPage.draft"),
         date: invoice.date,
-        badge: <InvoiceStatusBadge />,
+        badge: <InvoiceStatusBadge status={invoice.status} />,
         cents: invoice.gross_cents,
       })),
     }),

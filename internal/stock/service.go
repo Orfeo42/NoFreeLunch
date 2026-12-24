@@ -24,8 +24,8 @@ const (
 const (
 	lockProducts = "SELECT id, track_stock FROM products WHERE id = ANY(:ids) ORDER BY id FOR UPDATE"
 
-	insertMovements = `INSERT INTO stock_movements (product_id, kind, movement_date, quantity, reason)
-		VALUES (:product_id, :kind, :movement_date, :quantity, :reason)`
+	insertMovements = `INSERT INTO stock_movements (product_id, kind, movement_date, quantity, reason, invoice_id)
+		VALUES (:product_id, :kind, :movement_date, :quantity, :reason, :invoice_id)`
 	selectOnHand = `SELECT product_id, CAST(sum(quantity) AS bigint) AS on_hand FROM stock_movements
 		WHERE product_id = ANY(:ids)
 		GROUP BY product_id`
@@ -34,9 +34,11 @@ const (
 type Kind string
 
 const (
-	KindLoad       Kind = "load"
-	KindUnload     Kind = "unload"
-	KindCorrection Kind = "correction"
+	KindLoad          Kind = "load"
+	KindUnload        Kind = "unload"
+	KindCorrection    Kind = "correction"
+	KindSale          Kind = "sale"
+	KindSaleCancelled Kind = "sale_cancelled"
 )
 
 type Draft struct {
@@ -52,6 +54,7 @@ type Entry struct {
 	Date      time.Time       `db:"movement_date"`
 	Quantity  amount.Quantity `db:"quantity"`
 	Reason    string          `db:"reason"`
+	InvoiceID *int64          `db:"invoice_id"`
 	Location  string          `db:"-"`
 }
 
@@ -189,10 +192,18 @@ func lockTracked(ctx context.Context, tx *sqlx.Tx, products productSet) error {
 	return nil
 }
 
-func (s *Service) toEntry(draft Draft) (Entry, error) {
+func (s *Service) Today() (time.Time, error) {
 	zone, err := time.LoadLocation(businessZone)
 	if err != nil {
-		return Entry{}, apperr.Wrap(err, "load business time zone")
+		return time.Time{}, apperr.Wrap(err, "load business time zone")
+	}
+	return s.now().In(zone), nil
+}
+
+func (s *Service) toEntry(draft Draft) (Entry, error) {
+	today, err := s.Today()
+	if err != nil {
+		return Entry{}, err
 	}
 	entry := Entry{Kind: draft.Kind, Reason: strings.TrimSpace(draft.Reason), Location: quantityLocation}
 	var fields []apperr.FieldError
@@ -209,7 +220,7 @@ func (s *Service) toEntry(draft Draft) (Entry, error) {
 	switch {
 	case err != nil:
 		fields = append(fields, apperr.FieldError{Location: "body.date", Code: apperr.FieldInvalid})
-	case draft.Date < firstDate || draft.Date > s.now().In(zone).Format(time.DateOnly):
+	case draft.Date < firstDate || draft.Date > today.Format(time.DateOnly):
 		fields = append(fields, apperr.FieldError{Location: "body.date", Code: apperr.FieldOutOfRange})
 	}
 	if len(fields) > 0 {

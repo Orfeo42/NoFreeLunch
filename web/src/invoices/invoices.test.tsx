@@ -1,3 +1,4 @@
+import { focusManager } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { UserEvent } from "@testing-library/user-event";
@@ -15,6 +16,7 @@ import type { Invoice, InvoiceInput, InvoiceSummary } from "./invoice";
 
 type OrderLine = components["schemas"]["OrderLine"];
 type InvoiceLine = components["schemas"]["InvoiceLine"];
+type StockShortage = components["schemas"]["StockShortage"];
 
 const CREATED = 201;
 const NO_CONTENT = 204;
@@ -105,6 +107,8 @@ const summary = (change: Partial<InvoiceSummary> = {}): InvoiceSummary => ({
   due_date: "2026-04-09",
   status: "draft",
   gross_cents: 976,
+  number: null,
+  year: null,
   ...change,
 });
 
@@ -115,6 +119,52 @@ const CUSTOMER: Customer = {
   payment_terms_days: 60,
   version: 1,
 };
+
+const issued = (change: Partial<Invoice> = {}): Invoice =>
+  invoice({
+    status: "issued",
+    number: 12,
+    year: 2026,
+    issued_at: "2026-03-10T10:00:00Z",
+    customer_name: "Alfa di allora",
+    customer: {
+      kind: "business",
+      name: "Alfa di allora",
+      vat_number: "IT00000000000",
+      tax_code: "",
+      address: {
+        street: "Via Vecchia 1",
+        postal_code: "00100",
+        city: "Roma",
+        province: "RM",
+        country: "IT",
+      },
+      email: "",
+      phone: "",
+    },
+    company: {
+      name: "Emittente Uno",
+      vat_number: "IT11111111111",
+      tax_code: "",
+      address: {
+        street: "Via Ditta 2",
+        postal_code: "20100",
+        city: "Milano",
+        province: "MI",
+        country: "IT",
+      },
+      email: "",
+      certified_email: "",
+      phone: "",
+      website: "",
+      bank_name: "",
+      iban: "IT60X0542811101000000123456",
+      logo_version: "",
+    },
+    totals: { net_cents: 800, vat_cents: 176, gross_cents: 976, vat_summary: [] },
+    version: 2,
+    ...change,
+  });
 
 const server = {
   order: order(),
@@ -131,6 +181,10 @@ const server = {
   write: null as (() => Response) | null,
   saving: null as Promise<void> | null,
   invoiceableFails: false,
+  next: 12 as number | null,
+  issued: [] as { path: string; body: unknown }[],
+  reads: [] as string[],
+  shortages: [] as StockShortage[] | null,
 };
 
 const problem = (status: number, code: string, errors: unknown = null): Response =>
@@ -156,6 +210,37 @@ const stored = (body: InvoiceInput): Invoice =>
 const respond = async (request: Request): Promise<Response> => {
   const url = new URL(request.url);
   const path = url.pathname.replace("/api/v1/", "");
+  if (request.method === "GET") {
+    server.reads.push(`${path}${url.search}`);
+  }
+  if (path.endsWith("/stock-shortages")) {
+    return server.shortages === null
+      ? problem(FAILED, "internal_error")
+      : Response.json({ items: server.shortages });
+  }
+  if (path === "next-invoice-number") {
+    return server.next === null
+      ? problem(FAILED, "internal_error")
+      : Response.json({ number: server.next, year: Number(url.searchParams.get("year")) });
+  }
+  if (/^invoices\/\d+\/(issue|cancel)$/.test(path)) {
+    const body = (await request.json()) as { number?: number; reason?: string };
+    server.issued.push({ path, body });
+    if (server.write !== null) {
+      return server.write();
+    }
+    server.invoice =
+      body.number === undefined
+        ? {
+            ...server.invoice,
+            status: "cancelled",
+            cancelled_at: "2026-03-12T23:30:00Z",
+            cancel_reason: body.reason ?? "",
+            version: server.invoice.version + 1,
+          }
+        : issued({ number: body.number, version: server.invoice.version + 1 });
+    return Response.json(server.invoice);
+  }
   if (path === "invoices" && request.method === "GET") {
     server.queries.push(url.search);
     return Response.json({ items: server.summaries, total: server.summaries.length });
@@ -260,6 +345,10 @@ beforeEach(() => {
   server.write = null;
   server.saving = null;
   server.invoiceableFails = false;
+  server.next = 12;
+  server.issued = [];
+  server.reads = [];
+  server.shortages = [];
   vi.mocked(fetch).mockImplementation((input) => {
     if (!(input instanceof Request)) {
       throw new TypeError("unexpected input");
@@ -315,7 +404,7 @@ describe("invoice list", () => {
       "/orders/4",
     );
     expect(server.queries[0]).toBe("?sort=date&direction=desc&page=1&page_size=20");
-    expect(screen.queryByRole("combobox", { name: "Stato" })).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Stato" })).toHaveValue("all");
   });
 
   it("reads the filters and the due date order from the address", async () => {
@@ -878,5 +967,492 @@ describe("customer invoices", () => {
       "href",
       "/invoices/new?customer=1",
     );
+  });
+});
+
+const openIssue = async (user: UserEvent): Promise<HTMLElement> => {
+  await user.click(button("Emetti fattura"));
+  const dialog = screen.getByRole("dialog", { name: "Emettere la fattura?" });
+  await waitFor(() => {
+    expect(within(dialog).getByRole("button", { name: "Emetti fattura" })).toBeEnabled();
+  });
+  return dialog;
+};
+
+const numberField = (): HTMLElement => screen.getByRole("textbox", { name: "Numero" });
+
+const issueIn = (dialog: HTMLElement): HTMLElement =>
+  within(dialog).getByRole("button", { name: "Emetti fattura" });
+
+const refuse = (errors: { location: string; code: string }[]): void => {
+  server.write = () => problem(UNPROCESSABLE, "validation_failed", errors);
+};
+
+describe("issuing", () => {
+  it("proposes the number of the year, sends the chosen one and shows the issued invoice", async () => {
+    const user = userEvent.setup();
+    await openForm("/invoices/7");
+    const dialog = await openIssue(user);
+
+    await waitFor(() => {
+      expect(numberField()).toHaveValue("12");
+    });
+    expect(server.reads).toContain("next-invoice-number?year=2026");
+    expect(dialog).toHaveTextContent("/ 2026");
+    expect(dialog).toHaveTextContent("fatturazione elettronica");
+    expect(dialog).toHaveTextContent("10/03/2026");
+    expect(dialog).toHaveTextContent("Alfa");
+
+    await retype(user, numberField(), "15");
+    server.reads = [];
+    await user.dblClick(issueIn(dialog));
+
+    const title = await screen.findByRole("heading", { name: "Fattura 15/2026" });
+    expect(title).toBeInTheDocument();
+    expect(server.issued).toEqual([{ path: "invoices/7/issue", body: { number: 15, version: 1 } }]);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Salva" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Elimina bozza" })).not.toBeInTheDocument();
+    expect(screen.getByText("Fattura 15/2026 emessa.")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(button("Annulla fattura")).toHaveFocus();
+    });
+  });
+
+  it("lets the number be typed when there is no proposal", async () => {
+    const user = userEvent.setup();
+    server.next = null;
+    await openForm("/invoices/7");
+    const dialog = await openIssue(user);
+
+    await user.click(issueIn(dialog));
+    expect(numberField()).toHaveAccessibleDescription("Campo obbligatorio.");
+    await user.type(numberField(), "3");
+    await user.click(issueIn(dialog));
+
+    await screen.findByRole("heading", { name: "Fattura 3/2026" });
+  });
+
+  it("keeps the dialog and the number when the number is taken", async () => {
+    const user = userEvent.setup();
+    await openForm("/invoices/7");
+    const dialog = await openIssue(user);
+    await waitFor(() => {
+      expect(numberField()).toHaveValue("12");
+    });
+    refuse([{ location: "body.number", code: "already_used" }]);
+    server.next = 13;
+
+    await user.click(issueIn(dialog));
+
+    await waitFor(() => {
+      expect(numberField()).toHaveAccessibleDescription("Valore già usato.");
+    });
+    expect(numberField()).toHaveValue("12");
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("suggests the next free number and uses it only on request", async () => {
+    const user = userEvent.setup();
+    await openForm("/invoices/7");
+    const dialog = await openIssue(user);
+    await waitFor(() => {
+      expect(numberField()).toHaveValue("12");
+    });
+    refuse([{ location: "body.number", code: "already_used" }]);
+    server.next = 13;
+
+    await user.click(issueIn(dialog));
+    const suggestion = await within(dialog).findByRole("button", {
+      name: "Prossimo numero libero: 13",
+    });
+    expect(numberField()).toHaveValue("12");
+    await user.click(suggestion);
+
+    expect(numberField()).toHaveValue("13");
+    expect(numberField()).toHaveFocus();
+    expect(numberField()).not.toHaveAccessibleDescription("Valore già usato.");
+    expect(suggestion).not.toBeInTheDocument();
+    server.write = null;
+    await user.click(issueIn(dialog));
+    await screen.findByRole("heading", { name: "Fattura 13/2026" });
+  });
+
+  it("suggests nothing when the next number cannot be read again", async () => {
+    const user = userEvent.setup();
+    await openForm("/invoices/7");
+    const dialog = await openIssue(user);
+    await waitFor(() => {
+      expect(numberField()).toHaveValue("12");
+    });
+    refuse([{ location: "body.number", code: "already_used" }]);
+    server.next = null;
+    server.reads = [];
+
+    await user.click(issueIn(dialog));
+    await waitFor(() => {
+      expect(server.reads).toContain("next-invoice-number?year=2026");
+    });
+    await act(pause);
+
+    expect(numberField()).toHaveValue("12");
+    expect(within(dialog).queryByRole("button", { name: /^Prossimo/ })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["company.name", "required", "Manca il nome o la ragione sociale", "/settings/company"],
+    ["company.vat_number", "required", "Manca la partita IVA", "/settings/company"],
+    ["company.address.street", "required", "Manca la via", "/settings/company"],
+    ["company.address.postal_code", "required", "Manca il CAP", "/settings/company"],
+    ["company.address.city", "required", "Manca la città", "/settings/company"],
+    ["company.address.country", "required", "Manca il paese", "/settings/company"],
+    ["customer.address.street", "required", "Manca la via", "/customers/1"],
+    ["customer.address.city", "required", "Manca la città", "/customers/1"],
+    ["customer.address.country", "required", "Manca il paese", "/customers/1"],
+    [
+      "customer.vat_number",
+      "required",
+      "Manca la partita IVA o il codice fiscale: ne basta uno",
+      "/customers/1",
+    ],
+    [
+      "customer.tax_code",
+      "required",
+      "Manca il codice fiscale o la partita IVA: ne basta uno",
+      "/customers/1",
+    ],
+    ["customer.address.postal_code", "required", "Manca il CAP", "/customers/1"],
+  ])("says that %s is missing, with its link", async (location, code, text, href) => {
+    const user = userEvent.setup();
+    await openForm("/invoices/7");
+    const dialog = await openIssue(user);
+    await waitFor(() => {
+      expect(numberField()).toHaveValue("12");
+    });
+    refuse([{ location, code }]);
+
+    await user.click(issueIn(dialog));
+
+    const list = await within(dialog).findByRole("alert");
+    expect(within(list).getByText(text)).toBeInTheDocument();
+    expect(within(list).getByRole("link")).toHaveAttribute("href", href);
+  });
+
+  it("points at the line short of stock, the late date and what it does not know", async () => {
+    const user = userEvent.setup();
+    server.invoice = invoice({ lines: [invoiceLine(1, { product_id: 3 })] });
+    await openForm("/invoices/7");
+    const dialog = await openIssue(user);
+    await waitFor(() => {
+      expect(numberField()).toHaveValue("12");
+    });
+    refuse([
+      { location: "lines[0].quantity", code: "stock_too_low" },
+      { location: "invoice.date", code: "out_of_range" },
+      { location: "somewhere.else", code: "invalid" },
+    ]);
+
+    await user.click(issueIn(dialog));
+
+    const list = await within(dialog).findByRole("alert");
+    expect(within(list).getByRole("link", { name: "Riga 1: Voce 1" })).toHaveAttribute(
+      "href",
+      "/products/3",
+    );
+    expect(list).toHaveTextContent("Giacenza insufficiente");
+    expect(list).toHaveTextContent("La data della fattura è nel futuro");
+    expect(list).toHaveTextContent("Un altro dato impedisce l'emissione.");
+  });
+
+  it.each(["outdated", "invoice_not_draft"])(
+    "offers to load the current state on %s",
+    async (code) => {
+      const user = userEvent.setup();
+      await openForm("/invoices/7");
+      const dialog = await openIssue(user);
+      await waitFor(() => {
+        expect(numberField()).toHaveValue("12");
+      });
+      server.write = () => problem(CONFLICT, code);
+      await user.click(issueIn(dialog));
+      await within(dialog).findByRole("alert");
+
+      server.invoice = issued({ number: 9 });
+      await user.click(within(dialog).getByRole("button", { name: "Ricarica" }));
+
+      await screen.findByRole("heading", { name: "Fattura 9/2026" });
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    },
+  );
+
+  it("is not offered with unsaved changes", async () => {
+    const user = userEvent.setup();
+    await openForm("/invoices/7");
+
+    await user.type(field("Note"), "x");
+
+    expect(button("Emetti fattura")).toBeDisabled();
+  });
+
+  it("gives the focus back to its button when closed", async () => {
+    const user = userEvent.setup();
+    await openForm("/invoices/7");
+    await openIssue(user);
+    await waitFor(() => {
+      expect(numberField()).toHaveValue("12");
+    });
+
+    await user.keyboard("{Escape}");
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(button("Emetti fattura")).toHaveFocus();
+  });
+});
+
+describe("issued invoice", () => {
+  it("shows the frozen data, not the current customer", async () => {
+    server.invoice = issued({ order_id: 4, order_number: 12, order_year: 2026, notes: "Grazie" });
+
+    testRoutes(routes, "/invoices/7");
+
+    await screen.findByRole("heading", { name: "Fattura 12/2026" });
+    const page = screen.getByRole("main");
+    expect(page).toHaveTextContent("Alfa di allora");
+    expect(page).toHaveTextContent("Via Vecchia 1");
+    expect(page).toHaveTextContent("IT00000000000");
+    expect(page).toHaveTextContent("Emittente Uno");
+    expect(page).toHaveTextContent("IT60X0542811101000000123456");
+    expect(page).toHaveTextContent("Grazie");
+    expect(screen.getByRole("link", { name: "12/2026" })).toHaveAttribute("href", "/orders/4");
+    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    expect(server.reads.some((path) => path.startsWith("customers/"))).toBe(false);
+    expect(server.reads.some((path) => path.startsWith("company"))).toBe(false);
+  });
+
+  it("is cancelled with a reason only and keeps showing it", async () => {
+    const user = userEvent.setup();
+    server.invoice = issued();
+    testRoutes(routes, "/invoices/7");
+    await user.click(await screen.findByRole("button", { name: "Annulla fattura" }));
+    const dialog = screen.getByRole("dialog", { name: "Annullare la fattura?" });
+    const submit = within(dialog).getByRole("button", { name: "Annulla fattura" });
+
+    await user.click(submit);
+    const reason = within(dialog).getByRole("textbox", { name: "Motivo" });
+    expect(reason).toHaveAccessibleDescription("Campo obbligatorio.");
+    expect(server.issued).toEqual([]);
+
+    await user.type(reason, "Errore di prezzo");
+    await user.dblClick(submit);
+
+    expect(await screen.findByText("Fattura annullata il 13/03/2026")).toBeInTheDocument();
+    expect(screen.getByText("Motivo: Errore di prezzo")).toBeInTheDocument();
+    expect(screen.getByText("Fattura 12/2026 annullata.")).toBeInTheDocument();
+    expect(server.issued).toEqual([
+      { path: "invoices/7/cancel", body: { reason: "Errore di prezzo", version: 2 } },
+    ]);
+    expect(screen.queryByRole("button", { name: "Annulla fattura" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Fattura 12/2026" })).toBeInTheDocument();
+  });
+
+  it("gives the focus back to the cancel button when closed", async () => {
+    const user = userEvent.setup();
+    server.invoice = issued();
+    testRoutes(routes, "/invoices/7");
+    await user.click(await screen.findByRole("button", { name: "Annulla fattura" }));
+
+    await user.click(screen.getByRole("button", { name: "Non annullare" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(button("Annulla fattura")).toHaveFocus();
+  });
+
+  it("says why it cannot be cancelled and loads the current state", async () => {
+    const user = userEvent.setup();
+    server.invoice = issued();
+    testRoutes(routes, "/invoices/7");
+    await user.click(await screen.findByRole("button", { name: "Annulla fattura" }));
+    const dialog = screen.getByRole("dialog");
+    await user.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "No");
+    server.write = () => problem(CONFLICT, "invoice_not_issued");
+    await user.click(within(dialog).getByRole("button", { name: "Annulla fattura" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("non è emessa");
+    server.invoice = issued({
+      status: "cancelled",
+      cancelled_at: "2026-03-11T08:00:00Z",
+      cancel_reason: "Altro",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Ricarica" }));
+
+    expect(await screen.findByText("Motivo: Altro")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("invoice numbers and statuses", () => {
+  const three = [
+    summary(),
+    summary({ id: 8, status: "issued", number: 2, year: 2026 }),
+    summary({ id: 9, status: "cancelled", number: 1, year: 2026 }),
+  ];
+
+  it("shows them in the list, filtered and sorted by the server", async () => {
+    const user = userEvent.setup();
+    server.summaries = three;
+    testRoutes(routes, "/invoices?sort=number&direction=asc");
+    const table = await screen.findByRole("table");
+    await within(table).findAllByText("Alfa");
+
+    const [, draft, sent, cancelled] = within(table).getAllByRole("row");
+    expect(draft).toHaveTextContent("Bozza");
+    expect(sent).toHaveTextContent("2/2026");
+    expect(sent).toHaveTextContent("Emessa");
+    expect(cancelled).toHaveTextContent("1/2026");
+    expect(cancelled).toHaveTextContent("Annullata");
+    expect(server.queries[0]).toBe("?sort=number&direction=asc&page=1&page_size=20");
+
+    await user.selectOptions(screen.getByRole("combobox", { name: "Stato" }), "cancelled");
+
+    await waitFor(() => {
+      expect(server.queries.at(-1)).toContain("status=cancelled");
+    });
+  });
+
+  it("names the invoices of an order and of a customer", async () => {
+    server.summaries = three;
+
+    testRoutes(routes, "/orders/4");
+
+    expect(await screen.findByRole("link", { name: "2/2026" })).toHaveAttribute(
+      "href",
+      "/invoices/8",
+    );
+    expect(screen.getByRole("link", { name: "1/2026" })).toHaveAttribute("href", "/invoices/9");
+  });
+});
+
+const shortage = (id: number, change: Partial<StockShortage> = {}): StockShortage => ({
+  product_id: id,
+  code: `P${String(id)}`,
+  name: `Prodotto ${String(id)}`,
+  unit: "pz",
+  needed: "10",
+  on_hand: "6",
+  ...change,
+});
+
+describe("stock check before issuing", () => {
+  it("warns about every product short and still lets the invoice be issued", async () => {
+    const user = userEvent.setup();
+    server.shortages = [shortage(3), shortage(5, { needed: "2.5", on_hand: "-1", unit: "kg" })];
+    await openForm("/invoices/7");
+    const dialog = await openIssue(user);
+
+    expect(dialog).toHaveTextContent("Giacenza insufficiente");
+    expect(dialog).toHaveTextContent("servono 10 pz, in magazzino 6 pz");
+    expect(dialog).toHaveTextContent("servono 2,5 kg, in magazzino -1 kg");
+    expect(within(dialog).getByRole("link", { name: "P3 Prodotto 3" })).toHaveAttribute(
+      "href",
+      "/products/3",
+    );
+    expect(within(dialog).getByRole("link", { name: "P5 Prodotto 5" })).toHaveAttribute(
+      "href",
+      "/products/5",
+    );
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+
+    await user.click(issueIn(dialog));
+
+    await screen.findByRole("heading", { name: "Fattura 12/2026" });
+  });
+
+  it("says when there is enough", async () => {
+    const user = userEvent.setup();
+    await openForm("/invoices/7");
+    const dialog = await openIssue(user);
+
+    expect(dialog).toHaveTextContent("Giacenza sufficiente.");
+    expect(dialog).not.toHaveTextContent("Giacenza insufficiente");
+  });
+
+  it("does not block issuing when it fails, and asks again when reopened", async () => {
+    const user = userEvent.setup();
+    server.shortages = null;
+    await openForm("/invoices/7");
+    const first = await openIssue(user);
+
+    expect(first).toHaveTextContent("Non è stato possibile controllare la giacenza.");
+
+    await user.keyboard("{Escape}");
+    server.shortages = [shortage(3)];
+    const dialog = await openIssue(user);
+
+    expect(dialog).toHaveTextContent("servono 10 pz");
+    await user.click(issueIn(dialog));
+    await screen.findByRole("heading", { name: "Fattura 12/2026" });
+  });
+
+  it("is replaced by the refusal of the server", async () => {
+    const user = userEvent.setup();
+    server.invoice = invoice({ lines: [invoiceLine(1, { product_id: 3 })] });
+    server.shortages = [shortage(3)];
+    await openForm("/invoices/7");
+    const dialog = await openIssue(user);
+    refuse([{ location: "lines[0].quantity", code: "stock_too_low" }]);
+
+    await user.click(issueIn(dialog));
+
+    await within(dialog).findByRole("alert");
+    expect(dialog).not.toHaveTextContent("servono 10 pz");
+    expect(within(dialog).getAllByRole("link")).toHaveLength(1);
+  });
+});
+
+describe("draft issued elsewhere", () => {
+  const refetch = async (): Promise<void> => {
+    server.invoice = issued({ version: 2 });
+    await act(async () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await new Promise<void>((resolve) => setTimeout(resolve, PAUSE_MS));
+    });
+    focusManager.setFocused(undefined);
+  };
+
+  it("shows the issued invoice when nothing was changed", async () => {
+    await openForm("/invoices/7");
+
+    await refetch();
+
+    expect(await screen.findByRole("heading", { name: "Fattura 12/2026" })).toBeInTheDocument();
+    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+  });
+
+  it("keeps the changed form until the current state is loaded", async () => {
+    const user = userEvent.setup();
+    await openForm("/invoices/7");
+    await user.type(field("Note"), "Mie note");
+
+    await refetch();
+
+    expect(field("Note")).toHaveValue("Mie note");
+    expect(screen.getByRole("alert")).toHaveTextContent("non è più una bozza");
+
+    await confirm(user, "Ricarica");
+
+    expect(await screen.findByRole("heading", { name: "Fattura 12/2026" })).toBeInTheDocument();
+    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+  });
+
+  it("switches when the changes are discarded", async () => {
+    const user = userEvent.setup();
+    await openForm("/invoices/7");
+    await user.type(field("Note"), "Mie note");
+    await refetch();
+
+    await user.click(button("Annulla modifiche"));
+
+    expect(await screen.findByRole("heading", { name: "Fattura 12/2026" })).toBeInTheDocument();
   });
 });
