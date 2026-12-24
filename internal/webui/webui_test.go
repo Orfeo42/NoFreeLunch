@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -69,6 +70,80 @@ func assertMissing(t *testing.T, target string) {
 	assert.Equal(t, http.StatusNotFound, response.Code)
 	assert.Equal(t, "no-cache", response.Header().Get("Cache-Control"))
 	assert.NotContains(t, response.Body.String(), secret)
+}
+
+func handlerFor(t *testing.T, dir string) http.Handler {
+	t.Helper()
+	handler, err := webui.NewHandler(dir)
+	require.NoError(t, err)
+	return handler
+}
+
+func conditional(t *testing.T, handler http.Handler, method, target, header, value string) *httptest.ResponseRecorder {
+	t.Helper()
+	incoming := httptest.NewRequestWithContext(t.Context(), method, target, nil)
+	incoming.Header.Set(header, value)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, incoming)
+	return response
+}
+
+func TestRevalidation(t *testing.T) {
+	t.Run("answers not modified for the same content", func(t *testing.T) {
+		handler := handlerFor(t, site(t))
+		tag := conditional(t, handler, http.MethodGet, "/", "If-None-Match", "").Header().Get("ETag")
+		require.Regexp(t, `^"[0-9a-f]{64}"$`, tag)
+
+		response := conditional(t, handler, http.MethodGet, "/customers", "If-None-Match", tag)
+
+		assert.Equal(t, http.StatusNotModified, response.Code)
+		assert.Empty(t, response.Body.String())
+	})
+
+	t.Run("answers changed content with a new tag", func(t *testing.T) {
+		dir := site(t)
+		handler := handlerFor(t, dir)
+		tag := conditional(t, handler, http.MethodGet, "/", "If-None-Match", "").Header().Get("ETag")
+		write(t, filepath.Join(dir, "index.html"), "<html>rolled back</html>")
+
+		response := conditional(t, handler, http.MethodGet, "/", "If-None-Match", tag)
+
+		assert.Equal(t, http.StatusOK, response.Code)
+		assert.Equal(t, "<html>rolled back</html>", response.Body.String())
+		assert.NotEqual(t, tag, response.Header().Get("ETag"))
+	})
+
+	t.Run("ignores the date for an older file", func(t *testing.T) {
+		dir := site(t)
+		old := time.Now().Add(-time.Hour)
+		require.NoError(t, os.Chtimes(filepath.Join(dir, "index.html"), old, old))
+
+		response := conditional(t, handlerFor(t, dir), http.MethodGet, "/", "If-Modified-Since",
+			time.Now().UTC().Format(http.TimeFormat))
+
+		assert.Equal(t, http.StatusOK, response.Code)
+		assert.Equal(t, index, response.Body.String())
+		assert.Empty(t, response.Header().Get("Last-Modified"))
+	})
+
+	t.Run("tags a HEAD answer without a body", func(t *testing.T) {
+		handler := handlerFor(t, site(t))
+		tag := conditional(t, handler, http.MethodGet, "/favicon.svg", "If-None-Match", "").Header().Get("ETag")
+
+		response := conditional(t, handler, http.MethodHead, "/favicon.svg", "If-None-Match", "")
+
+		assert.Equal(t, http.StatusOK, response.Code)
+		assert.Equal(t, tag, response.Header().Get("ETag"))
+		assert.NotEmpty(t, tag)
+		assert.Empty(t, response.Body.String())
+	})
+
+	t.Run("sends no validator for an asset", func(t *testing.T) {
+		response := request(t, http.MethodGet, "/assets/app.js")
+
+		assert.Empty(t, response.Header().Get("Last-Modified"))
+		assert.Empty(t, response.Header().Get("ETag"))
+	})
 }
 
 func TestNewHandler(t *testing.T) {

@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -47,6 +48,11 @@ type problemBody struct {
 	Status int                 `json:"status"`
 	Code   apperr.CodeError    `json:"code"`
 	Errors []*huma.ErrorDetail `json:"errors"`
+}
+
+func TestMain(m *testing.M) {
+	httpapi.New(version)
+	os.Exit(m.Run())
 }
 
 func failing(err error) httpapi.Registrar {
@@ -276,13 +282,14 @@ func TestRegisterErrors(t *testing.T) {
 
 	t.Run("answers every code with itself", func(t *testing.T) {
 		testutil.CaptureLogs(t)
+		served := make([]apperr.CodeError, 0, len(apperr.Codes()))
 		for _, code := range apperr.Codes() {
 			handler, _ := httpapi.New(version, failing(code))
 
-			response := get(t.Context(), handler, probe)
-
-			assert.Equal(t, code, decodeProblem(t, response).Code)
+			served = append(served, decodeProblem(t, get(t.Context(), handler, probe)).Code)
 		}
+
+		assert.Equal(t, apperr.Codes(), served)
 	})
 
 	t.Run("unknown error", func(t *testing.T) {

@@ -154,9 +154,6 @@ linters:
           - noctx
           - gochecknoglobals
           - goconst
-      - path: ^internal/httpapi/problem\.go$
-        linters:
-          - gochecknoinits
       - path: ^internal/config/
         text: only internal/config reads the environment
         linters:

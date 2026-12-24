@@ -49,6 +49,7 @@ func (w *trackedWriter) Unwrap() http.ResponseWriter {
 }
 
 func New(version string, registrars ...Registrar) (http.Handler, *huma.OpenAPI) {
+	huma.NewError = newProblem
 	mux := http.NewServeMux()
 	cfg := huma.DefaultConfig(title, version)
 	cfg.OpenAPIPath = ""

@@ -1,13 +1,17 @@
 package webui
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
 )
@@ -81,12 +85,23 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	info, err := file.Stat()
-	if err != nil {
-		h.fail(w, r, err)
-		return
+	h.serveContent(w, r, file)
+}
+
+func (h *handler) serveContent(w http.ResponseWriter, r *http.Request, file *os.File) {
+	if w.Header().Get("Cache-Control") == revalidate {
+		hash := sha256.New()
+		if _, err := io.Copy(hash, file); err != nil {
+			h.fail(w, r, apperr.Wrap(err, "hash web file"))
+			return
+		}
+		if _, err := file.Seek(0, io.SeekStart); err != nil {
+			h.fail(w, r, apperr.Wrap(err, "rewind web file"))
+			return
+		}
+		w.Header().Set("ETag", `"`+hex.EncodeToString(hash.Sum(nil))+`"`)
 	}
-	http.ServeContent(w, r, info.Name(), info.ModTime(), file)
+	http.ServeContent(w, r, file.Name(), time.Time{}, file)
 }
 
 func (h *handler) fail(w http.ResponseWriter, r *http.Request, err error) {

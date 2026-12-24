@@ -13,10 +13,6 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
 )
 
-func init() {
-	huma.NewError = newProblem
-}
-
 type problem struct {
 	Title  string              `json:"title"`
 	Status int                 `json:"status"`
