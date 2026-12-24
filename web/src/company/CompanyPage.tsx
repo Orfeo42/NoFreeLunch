@@ -27,7 +27,7 @@ export const CompanyPage = (): JSX.Element => {
   return (
     <QueryState query={company}>
       {(data) => (
-        <Stack gap="lg" maw="40rem">
+        <Stack gap="lg">
           <CompanyForm company={data} query={company} />
           <LogoCard logoVersion={data.logo_version} />
         </Stack>

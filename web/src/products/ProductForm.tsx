@@ -26,6 +26,8 @@ import { StockCard } from "../stock/StockCard";
 import { STOCK_KEY } from "../stock/queryKeys";
 import { ArchiveActions } from "../ui/ArchiveActions";
 import type { ArchiveAction } from "../ui/ArchiveActions";
+import { CARD_COLUMNS } from "../ui/cardColumns";
+import { CardGrid } from "../ui/CardGrid";
 import { decimalText, parseDecimal } from "../ui/decimal";
 import { decimalError } from "../ui/decimalError";
 import { DecimalInput } from "../ui/DecimalInput";
@@ -216,7 +218,7 @@ export const ProductForm = ({ product, query, activeRates }: Props): JSX.Element
   return (
     <>
       <PageHeader title={creating ? t("productsPage.newProduct") : product.name} />
-      <Stack gap="lg" maw="40rem">
+      <Stack gap="lg">
         {creating ? null : (
           <ArchiveActions
             archived={product.archived}
@@ -233,98 +235,100 @@ export const ProductForm = ({ product, query, activeRates }: Props): JSX.Element
           cancelPath={creating ? "/products" : undefined}
           unsavedElsewhere={movementUnsaved}
         >
-          <TitledCard title={t("productsPage.data")}>
-            <Input.Wrapper
-              label={t("productsPage.kind")}
-              labelElement="div"
-              error={kindError}
-              errorProps={{ id: kindErrorId }}
-            >
-              <div>
-                <SegmentedControl
-                  {...form.getInputProps("kind")}
-                  ref={kindControl}
-                  onChange={(value) => {
-                    form.setFieldValue("kind", value === "service" ? "service" : "goods");
-                    form.clearFieldError("track_stock");
-                  }}
-                  aria-label={t("productsPage.kind")}
-                  aria-describedby={kindError === undefined ? undefined : kindErrorId}
-                  data={[
-                    { value: "goods", label: t("productsPage.goods") },
-                    { value: "service", label: t("productsPage.service") },
-                  ]}
-                />
-              </div>
-            </Input.Wrapper>
-            <TextInput
-              {...form.getInputProps("code")}
-              label={t("productsPage.code")}
-              autoCapitalize="off"
-              spellCheck={false}
-              required
-            />
-            <TextInput {...form.getInputProps("name")} label={t("productsPage.name")} required />
-            <Textarea
-              {...form.getInputProps("description")}
-              label={t("productsPage.description")}
-              autosize
-              minRows={DESCRIPTION_ROWS}
-            />
-            {form.values.kind === "goods" ? (
-              <Switch
-                {...form.getInputProps("track_stock", { type: "checkbox" })}
-                label={t("productsPage.trackStock")}
-                aria-label={t("productsPage.trackStock")}
-              />
-            ) : null}
-            {tracked(form.values) ? (
-              <DecimalInput
-                {...form.getInputProps("minimum_quantity")}
-                label={t("productsPage.minimumQuantity")}
-                value={form.values.minimum_quantity}
-                onChange={(value) => {
-                  form.setFieldValue("minimum_quantity", value);
-                }}
-                unit={form.values.unit === "" ? undefined : form.values.unit}
-              />
-            ) : null}
-          </TitledCard>
-          <TitledCard title={t("productsPage.pricing")}>
-            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
-              <DecimalInput
-                {...form.getInputProps("net_unit_price")}
-                label={t("productsPage.netUnitPrice")}
-                value={form.values.net_unit_price}
-                onChange={(value) => {
-                  form.setFieldValue("net_unit_price", value);
-                }}
-                unit={CURRENCY}
+          <CardGrid>
+            <TitledCard title={t("productsPage.data")}>
+              <Input.Wrapper
+                label={t("productsPage.kind")}
+                labelElement="div"
+                error={kindError}
+                errorProps={{ id: kindErrorId }}
+              >
+                <div>
+                  <SegmentedControl
+                    {...form.getInputProps("kind")}
+                    ref={kindControl}
+                    onChange={(value) => {
+                      form.setFieldValue("kind", value === "service" ? "service" : "goods");
+                      form.clearFieldError("track_stock");
+                    }}
+                    aria-label={t("productsPage.kind")}
+                    aria-describedby={kindError === undefined ? undefined : kindErrorId}
+                    data={[
+                      { value: "goods", label: t("productsPage.goods") },
+                      { value: "service", label: t("productsPage.service") },
+                    ]}
+                  />
+                </div>
+              </Input.Wrapper>
+              <TextInput
+                {...form.getInputProps("code")}
+                label={t("productsPage.code")}
+                autoCapitalize="off"
+                spellCheck={false}
                 required
               />
-              <Autocomplete
-                {...form.getInputProps("unit")}
-                label={t("productsPage.unit")}
-                data={UNITS}
+              <TextInput {...form.getInputProps("name")} label={t("productsPage.name")} required />
+              <Textarea
+                {...form.getInputProps("description")}
+                label={t("productsPage.description")}
+                autosize
+                minRows={DESCRIPTION_ROWS}
               />
-            </SimpleGrid>
-            <Select
-              {...form.getInputProps("vat_rate_id")}
-              label={t("productsPage.vatRate")}
-              data={rateOptions}
-              value={selected?.value ?? null}
-              allowDeselect={false}
-              required
-            />
-            {activeRates.length === 0 ? (
-              <Text size="sm">
-                {t("productsPage.noActiveRates")}{" "}
-                <Anchor component={Link} to="/settings/vat-rates" inherit>
-                  {t("productsPage.manageRates")}
-                </Anchor>
-              </Text>
-            ) : null}
-          </TitledCard>
+              {form.values.kind === "goods" ? (
+                <Switch
+                  {...form.getInputProps("track_stock", { type: "checkbox" })}
+                  label={t("productsPage.trackStock")}
+                  aria-label={t("productsPage.trackStock")}
+                />
+              ) : null}
+              {tracked(form.values) ? (
+                <DecimalInput
+                  {...form.getInputProps("minimum_quantity")}
+                  label={t("productsPage.minimumQuantity")}
+                  value={form.values.minimum_quantity}
+                  onChange={(value) => {
+                    form.setFieldValue("minimum_quantity", value);
+                  }}
+                  unit={form.values.unit === "" ? undefined : form.values.unit}
+                />
+              ) : null}
+            </TitledCard>
+            <TitledCard title={t("productsPage.pricing")}>
+              <SimpleGrid type="container" cols={CARD_COLUMNS} spacing="md">
+                <DecimalInput
+                  {...form.getInputProps("net_unit_price")}
+                  label={t("productsPage.netUnitPrice")}
+                  value={form.values.net_unit_price}
+                  onChange={(value) => {
+                    form.setFieldValue("net_unit_price", value);
+                  }}
+                  unit={CURRENCY}
+                  required
+                />
+                <Autocomplete
+                  {...form.getInputProps("unit")}
+                  label={t("productsPage.unit")}
+                  data={UNITS}
+                />
+              </SimpleGrid>
+              <Select
+                {...form.getInputProps("vat_rate_id")}
+                label={t("productsPage.vatRate")}
+                data={rateOptions}
+                value={selected?.value ?? null}
+                allowDeselect={false}
+                required
+              />
+              {activeRates.length === 0 ? (
+                <Text size="sm">
+                  {t("productsPage.noActiveRates")}{" "}
+                  <Anchor component={Link} to="/settings/vat-rates" inherit>
+                    {t("productsPage.manageRates")}
+                  </Anchor>
+                </Text>
+              ) : null}
+            </TitledCard>
+          </CardGrid>
         </RecordForm>
         {product.track_stock && !creating ? (
           <StockCard productId={product.id} onUnsavedChange={setMovementUnsaved} />

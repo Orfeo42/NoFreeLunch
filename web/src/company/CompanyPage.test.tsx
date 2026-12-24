@@ -201,6 +201,21 @@ describe("CompanyPage", () => {
     expect(within(logoCard()).getByText("Nessun logo")).toBeInTheDocument();
   });
 
+  it("keeps the logo card after the company form and outside it", async () => {
+    await open();
+    const form = screen.getByRole("form");
+
+    expect(screen.getAllByRole("heading", { level: 3 }).map((card) => card.textContent)).toEqual([
+      "Dati aziendali",
+      "Indirizzo",
+      "Contatti",
+      "Banca",
+      "Logo",
+    ]);
+    expect(form).not.toContainElement(logoCard());
+    expect(form.compareDocumentPosition(logoCard())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   it("saves a new profile, asking only for the name", async () => {
     const user = userEvent.setup();
     server.company = empty;

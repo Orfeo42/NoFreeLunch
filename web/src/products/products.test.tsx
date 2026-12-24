@@ -434,6 +434,20 @@ describe("new product", () => {
 });
 
 describe("product record", () => {
+  it("keeps the stock card after the cards of the form and outside it", async () => {
+    server.products = [product(1, { name: "Vite", track_stock: true })];
+    await openRecord("/products/1");
+    const form = screen.getByRole("form", { name: "Scheda prodotto" });
+    await screen.findByRole("region", { name: "Magazzino" });
+
+    expect(screen.getAllByRole("heading", { level: 3 }).map((card) => card.textContent)).toEqual([
+      "Dati",
+      "Prezzo",
+      "Magazzino",
+    ]);
+    expect(within(form).queryByRole("region", { name: "Magazzino" })).not.toBeInTheDocument();
+  });
+
   it("edits a product", async () => {
     const user = userEvent.setup();
     await openRecord("/products/1");
