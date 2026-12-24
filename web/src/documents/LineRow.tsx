@@ -39,16 +39,21 @@ const Row = ({ index, line, amount, rates, errors, onChange, onRemove }: Props):
   const number = index + 1;
   const path = `lines.${String(index)}`;
   const named = (field: string): string => t("documents.ofLine", { field, line: number });
-  const offered = rates.filter(
+  const carried = [line.kept_rate, line.picked_rate].filter(
+    (rate, position, both): rate is VatRate =>
+      rate !== null &&
+      !rates.some((item) => item.id === rate.id) &&
+      both.findIndex((item) => item?.id === rate.id) === position,
+  );
+  const offered = [...rates, ...carried].filter(
     (rate) =>
-      !rate.archived ||
-      String(rate.id) === line.vat_rate_id ||
-      String(rate.id) === line.kept_vat_rate_id,
+      !rate.archived || String(rate.id) === line.vat_rate_id || rate.id === line.kept_rate?.id,
   );
   const options = offered.map((rate) => ({
     value: String(rate.id),
     label: rateLabel(rate, offered),
   }));
+  const known = options.some((option) => option.value === line.vat_rate_id);
 
   return (
     <li className={classes.row} data-path={path} tabIndex={-1}>
@@ -86,6 +91,7 @@ const Row = ({ index, line, amount, rates, errors, onChange, onRemove }: Props):
                       i18n.resolvedLanguage ?? "it",
                     ),
                     vat_rate_id: String(product.vat_rate.id),
+                    picked_rate: product.vat_rate,
                   },
             );
           }}
@@ -150,8 +156,8 @@ const Row = ({ index, line, amount, rates, errors, onChange, onRemove }: Props):
         withAsterisk
         aria-required
         data-path={`${path}.vat_rate_id`}
-        data={line.vat_rate_id === "" ? [{ value: "", label: "" }, ...options] : options}
-        value={line.vat_rate_id}
+        data={known ? options : [{ value: "", label: "" }, ...options]}
+        value={known ? line.vat_rate_id : ""}
         error={errors.vat_rate_id}
         onChange={(event) => {
           onChange(index, { vat_rate_id: event.currentTarget.value });
@@ -190,6 +196,6 @@ export const LineRow = memo(
     previous.rates === next.rates &&
     previous.onChange === next.onChange &&
     previous.onRemove === next.onRemove &&
-    sameValues(previous.line, next.line) &&
+    JSON.stringify(previous.line) === JSON.stringify(next.line) &&
     sameValues(previous.errors, next.errors),
 );

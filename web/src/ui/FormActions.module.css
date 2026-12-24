@@ -1,0 +1,3 @@
+form:has([data-unchosen]) .status {
+  visibility: hidden;
+}

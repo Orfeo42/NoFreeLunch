@@ -310,6 +310,8 @@ export const italian = {
     linesRequired: "Aggiungi almeno una riga.",
     productOption: "{{code}} - {{name}}",
     archivedCustomer: "Cliente archiviato",
+    customerFallback: "Cliente n. {{id}}",
+    customerUnread: "Non è stato possibile leggere il cliente.",
     archivedRateOption: "{{label}} (archiviata)",
     totals: "Totali",
     net: "Imponibile",

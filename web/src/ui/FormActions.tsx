@@ -2,6 +2,7 @@ import { Button, Group, Text } from "@mantine/core";
 import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
+import classes from "./FormActions.module.css";
 
 type Props = {
   changed: boolean;
@@ -54,7 +55,7 @@ export const FormActions = ({
           {t("form.discard")}
         </Button>
       ) : null}
-      <Text role="status" c="dimmed">
+      <Text role="status" c="dimmed" className={classes.status}>
         {saved ? t("form.saved") : null}
       </Text>
     </Group>

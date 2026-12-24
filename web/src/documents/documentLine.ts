@@ -26,7 +26,8 @@ export type LineValues = {
   unit: string;
   net_unit_price: string;
   vat_rate_id: string;
-  kept_vat_rate_id: string;
+  kept_rate: VatRate | null;
+  picked_rate: VatRate | null;
 };
 
 export const LINE_FIELDS = [
@@ -57,7 +58,8 @@ export const blankLine = (rates: VatRate[], key?: string): LineValues => {
     unit: "",
     net_unit_price: "",
     vat_rate_id: rate === undefined ? "" : String(rate.id),
-    kept_vat_rate_id: "",
+    kept_rate: null,
+    picked_rate: null,
   };
 };
 
@@ -71,7 +73,8 @@ export const fromDocumentLine = (line: DocumentLine, key: string): LineValues =>
   unit: line.unit,
   net_unit_price: decimalText(line.net_unit_price, language()),
   vat_rate_id: String(line.vat_rate.id),
-  kept_vat_rate_id: String(line.vat_rate.id),
+  kept_rate: line.vat_rate,
+  picked_rate: null,
 });
 
 export const pricedLine = (line: LineValues): TotalsLine | null => {

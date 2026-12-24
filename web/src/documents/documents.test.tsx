@@ -68,6 +68,7 @@ const customer = (id: number, change: Partial<Customer> = {}): Customer => ({
 });
 
 const server = {
+  product: SCREW,
   customers: [] as Customer[],
   queries: [] as string[],
   sent: [] as TotalsInput[],
@@ -123,7 +124,7 @@ const respond = async (request: Request): Promise<Response> => {
   }
   if (url.pathname === "/api/v1/products") {
     server.queries.push(url.search);
-    return Response.json({ items: [SCREW], total: 1 });
+    return Response.json({ items: [server.product], total: 1 });
   }
   if (url.pathname === "/api/v1/products/7") {
     return Response.json(SCREW);
@@ -146,6 +147,7 @@ beforeEach(() => {
     customer(2, { name: "Beta" }),
     customer(3, { name: "Vecchio", archived: true }),
   ];
+  server.product = SCREW;
   server.queries = [];
   server.sent = [];
   server.held = [];
@@ -306,10 +308,55 @@ describe("DocumentLines", () => {
   });
 
   it("keeps the archived rate of a saved line, without offering it to other lines", () => {
-    testRender(<Editor initial={[line({ vat_rate_id: "3", kept_vat_rate_id: "3" }), line()]} />);
+    testRender(
+      <Editor initial={[line({ vat_rate_id: "3", kept_rate: rate(3, "4", true) }), line()]} />,
+    );
 
     expect(rates(1)).toHaveDisplayValue("4% (archiviata)");
     expect(within(rates(2)).queryByRole("option", { name: /archiviata/ })).not.toBeInTheDocument();
+  });
+
+  it("offers and shows the rate of a saved line that the list does not have", () => {
+    testRender(<Editor initial={[line({ vat_rate_id: "9", kept_rate: rate(9, "5") }), line()]} />);
+
+    expect(rates(1)).toHaveDisplayValue("5%");
+    expect(within(rates(2)).queryByRole("option", { name: "5%" })).not.toBeInTheDocument();
+  });
+
+  it("offers and shows the rate of a chosen product that the list does not have", async () => {
+    const user = userEvent.setup();
+    server.product = { ...SCREW, vat_rate: rate(9, "5") };
+    testRender(<Editor initial={[line()]} />);
+
+    await user.click(product(1));
+    await user.click(await screen.findByRole("option", { name: "V1 - Vite" }));
+
+    expect(rates(1)).toHaveDisplayValue("5%");
+    expect(rates(1)).toHaveValue("9");
+  });
+
+  it("shows an empty choice for a value without a rate", () => {
+    testRender(<Editor initial={[line({ vat_rate_id: "99" })]} />);
+
+    expect(rates(1)).toHaveValue("");
+    expect(rates(1)).toHaveDisplayValue("");
+  });
+
+  it("does not choose a result on Enter when none is highlighted", async () => {
+    const user = userEvent.setup();
+    server.product = { ...SCREW, id: 8, code: "D1", name: "Dado" };
+    testRender(<Editor initial={[line({ product_id: 8, product_code: "D1" })]} />);
+    await user.click(product(1));
+    await screen.findByRole("option", { name: "D1 - Dado" });
+    await user.keyboard("{Escape}");
+    server.product = SCREW;
+
+    await user.keyboard("v");
+    await screen.findByRole("option", { name: "V1 - Vite" });
+    await user.keyboard("{Enter}");
+
+    expect(rates(1)).toHaveValue("1");
+    expect(field("Descrizione, riga 1")).toHaveValue("Lavoro");
   });
 
   it("shows an error at the field of its line", () => {
@@ -568,6 +615,57 @@ describe("CustomerPicker", () => {
 
     expect(picker()).toHaveValue("Beta");
     expect(picker()).toBeEnabled();
+  });
+
+  it("names a choice that cannot be read by its number and says so", async () => {
+    server.failRecords = true;
+    testRender(<Chooser initial={6} />);
+
+    await waitFor(() => {
+      expect(picker()).toHaveValue("Cliente n. 6");
+    });
+    expect(picker()).toHaveAccessibleDescription("Non è stato possibile leggere il cliente.");
+    expect(picker()).toBeInvalid();
+  });
+
+  it("tells customers with the same name apart in the list", async () => {
+    const user = userEvent.setup();
+    const address = NEW_CUSTOMER.address;
+    server.customers = [
+      customer(1, {
+        name: "Rossi",
+        vat_number: "01234567890",
+        address: { ...address, city: "Esempio" },
+      }),
+      customer(2, { name: "Rossi", tax_code: "CODICEDIPROVA" }),
+      customer(3, { name: "Rossi" }),
+    ];
+    testRender(<Chooser initial={null} />);
+
+    await user.click(picker());
+    await screen.findByRole("option", { name: "Rossi · 01234567890 · Esempio" });
+    expect(screen.getByRole("option", { name: "Rossi · CODICEDIPROVA" })).toBeInTheDocument();
+    await user.click(screen.getByRole("option", { name: "Rossi" }));
+
+    expect(picker()).toHaveValue("Rossi");
+    expect(screen.getByRole("status")).toHaveTextContent("3");
+  });
+
+  it("shows the label again when the same choice is taken again", async () => {
+    const user = userEvent.setup();
+    testRender(<Chooser initial={1} />);
+    await waitFor(() => {
+      expect(picker()).toHaveValue("Alfa");
+    });
+
+    await user.click(picker());
+    await user.clear(picker());
+    await user.keyboard("Al");
+    await pause();
+    await user.keyboard("{ArrowDown}{Enter}");
+
+    expect(picker()).toHaveValue("Alfa");
+    expect(screen.getByRole("status")).toHaveTextContent("1");
   });
 
   it("shows the chosen name when its record cannot be read", async () => {

@@ -3,7 +3,7 @@ import { formRootRule } from "@mantine/form";
 import type { FormValidateInput } from "@mantine/form";
 import { useQueryClient } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
@@ -14,6 +14,7 @@ import type { LineValues, VatRate } from "../documents/documentLine";
 import { DocumentLines } from "../documents/DocumentLines";
 import { DocumentTotals } from "../documents/DocumentTotals";
 import { DocumentView } from "../documents/DocumentView";
+import { useDocumentForm } from "../documents/useDocumentForm";
 import { useDocumentTotals } from "../documents/useDocumentTotals";
 import { i18n } from "../i18n/i18n";
 import { STOCK_KEY } from "../stock/queryKeys";
@@ -26,7 +27,6 @@ import { recordKey } from "../ui/recordState";
 import { TitledCard } from "../ui/TitledCard";
 import { today } from "../ui/today";
 import { useOpenCreated } from "../ui/useOpenCreated";
-import { useRecordForm } from "../ui/useRecordForm";
 import { parseWholeNumber } from "../ui/wholeNumber";
 import { VAT_RATE_LIST_KEY } from "../vatRates/queryKeys";
 import { ORDER_LIST_KEY, ORDERS_KEY, orderNumber } from "./order";
@@ -90,18 +90,17 @@ export const OrderForm = ({ order, query, rates }: Props): JSX.Element => {
     const customer = parseWholeNumber(params.get("customer") ?? "") ?? 0;
     return customer > 0 ? String(customer) : "";
   });
-  const [keys] = useState(() => new Map<number, string>());
 
   const refresh = (): void => {
     void queryClient.invalidateQueries({ queryKey: ORDER_LIST_KEY });
     void queryClient.invalidateQueries({ queryKey: STOCK_KEY });
   };
 
-  const state = useRecordForm<OrderValues, Order>({
+  const state = useDocumentForm<OrderValues, Order>({
     record: order,
     query,
     queryKey: ({ id }) => recordKey(ORDERS_KEY, String(id)),
-    toValues: (record) =>
+    toValues: (record, keys) =>
       record.id === 0
         ? {
             customer_id: preselected,
@@ -128,12 +127,6 @@ export const OrderForm = ({ order, query, rates }: Props): JSX.Element => {
         if (data === undefined) {
           throw new ApiError(response.status, null);
         }
-        values.lines.forEach((line, index) => {
-          const stored = data.lines[index];
-          if (stored !== undefined) {
-            keys.set(stored.id, line.key);
-          }
-        });
         return data;
       } catch (error: unknown) {
         void queryClient.invalidateQueries({ queryKey: VAT_RATE_LIST_KEY });
@@ -149,32 +142,8 @@ export const OrderForm = ({ order, query, rates }: Props): JSX.Element => {
     validate: RULES,
     errorTexts: { expected_delivery_date: { invalid: t("documents.beforeDate") } },
   });
-  const { form } = state;
-  const { setFieldValue, insertListItem, removeListItem, clearFieldError } = form;
+  const { form, changeLine, addLine, removeLine } = state;
   const totals = useDocumentTotals(form.values.lines);
-
-  const changeLine = useCallback(
-    (index: number, patch: Partial<LineValues>): void => {
-      for (const [field, value] of Object.entries(patch)) {
-        setFieldValue(`lines.${String(index)}.${field}`, value);
-      }
-    },
-    [setFieldValue],
-  );
-  const addLine = useCallback(
-    (line: LineValues): void => {
-      clearFieldError("lines");
-      insertListItem("lines", line);
-    },
-    [insertListItem, clearFieldError],
-  );
-  const removeLine = useCallback(
-    (index: number): void => {
-      clearFieldError("lines");
-      removeListItem("lines", index);
-    },
-    [removeListItem, clearFieldError],
-  );
 
   const readOnly = order.status !== "open" && !state.changed;
   const view = useRef<HTMLDivElement>(null);

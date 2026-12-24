@@ -1,4 +1,5 @@
 import { CheckIcon, Select } from "@mantine/core";
+import { useRef } from "react";
 import type { JSX, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { PickerSearch } from "./usePickerSearch";
@@ -46,6 +47,9 @@ export const SearchSelect = ({
   ...field
 }: Props): JSX.Element => {
   const { t } = useTranslation();
+  const unhighlightedEnter = useRef(false);
+  const chosen = selected?.label ?? "";
+  const unchosen = picker.search !== chosen;
   const listed = selected === null || results.some((item) => item.value === selected.value);
   const data = [
     ...results.map((item) =>
@@ -100,7 +104,32 @@ export const SearchSelect = ({
           onChange(null);
         }
       }}
-      onChange={onChange}
+      data-unchosen={unchosen || undefined}
+      onKeyDown={(event) => {
+        if (event.key !== "Enter") {
+          return;
+        }
+        const list = document.getElementById(
+          event.currentTarget.getAttribute("aria-controls") ?? "",
+        );
+        unhighlightedEnter.current = list?.querySelector("[data-combobox-selected]") === null;
+        if (picker.opened || unchosen) {
+          event.preventDefault();
+        }
+      }}
+      onKeyUp={() => {
+        unhighlightedEnter.current = false;
+      }}
+      onOptionSubmit={(value) => {
+        if (value === selected?.value) {
+          picker.setSearch(chosen);
+        }
+      }}
+      onChange={(value) => {
+        if (!unhighlightedEnter.current) {
+          onChange(value);
+        }
+      }}
     />
   );
 };

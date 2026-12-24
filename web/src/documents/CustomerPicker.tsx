@@ -42,11 +42,13 @@ export const CustomerPicker = ({
     enabled: value !== null,
   });
   const knownName = known !== undefined && known.id === value ? known.name : undefined;
-  const found = knownName ?? record.data?.name ?? (record.isError ? "" : undefined);
+  const found = knownName ?? record.data?.name;
   if (value !== null && found !== undefined && settled?.value !== value) {
     setSettled({ value, name: found });
   }
-  const name = settled !== null && settled.value === value ? settled.name : found;
+  const read = settled !== null && settled.value === value ? settled.name : found;
+  const unread = value !== null && read === undefined && record.isError;
+  const name = unread ? t("documents.customerFallback", { id: value }) : read;
   const unnamed = value !== null && name === undefined;
   const picker = usePickerSearch(name ?? "");
   const customers = useQuery({
@@ -74,6 +76,7 @@ export const CustomerPicker = ({
   return (
     <SearchSelect
       {...field}
+      error={field.error ?? (unread ? t("documents.customerUnread") : undefined)}
       placeholder={unnamed ? t("common.loading") : placeholder}
       disabled={unnamed}
       description={record.data?.archived === true ? t("documents.archivedCustomer") : undefined}
@@ -82,6 +85,9 @@ export const CustomerPicker = ({
       results={(customers.data?.items ?? []).map((item) => ({
         value: String(item.id),
         label: item.name,
+        text: [item.name, item.vat_number || item.tax_code, item.address.city]
+          .filter((part) => part !== "")
+          .join(" · "),
       }))}
       total={customers.data?.total ?? 0}
       loading={customers.isFetching}

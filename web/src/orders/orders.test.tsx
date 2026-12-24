@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { components } from "../api/schema";
 import type * as ProductPickerModule from "../documents/ProductPicker";
 import { NEW_CUSTOMER } from "../customers/customer";
+import { NEW_PRODUCT } from "../products/product";
+import type { Product } from "../products/product";
 import type { Customer } from "../customers/customer";
 import { routes } from "../routes";
 import { testRoutes } from "../ui/testRender";
@@ -85,7 +87,17 @@ const summary = (change: Partial<OrderSummary> = {}): OrderSummary => ({
 
 const CUSTOMER: Customer = { ...NEW_CUSTOMER, id: 1, name: "Alfa", version: 1 };
 
+const PRODUCT: Product = {
+  ...NEW_PRODUCT,
+  id: 7,
+  code: "V1",
+  name: "Vite",
+  vat_rate: RATE,
+  version: 1,
+};
+
 const server = {
+  rateReads: 0,
   order: order(),
   customer: CUSTOMER,
   summaries: [] as OrderSummary[],
@@ -142,7 +154,11 @@ const respond = async (request: Request): Promise<Response> => {
     });
   }
   if (path === "vat-rates") {
+    server.rateReads += 1;
     return Response.json({ items: [RATE] });
+  }
+  if (path === "products") {
+    return Response.json({ items: [PRODUCT], total: 1 });
   }
   if (path === "customers/1") {
     return Response.json(server.customer);
@@ -160,6 +176,7 @@ beforeEach(() => {
   server.order = order();
   server.customer = CUSTOMER;
   server.summaries = [summary()];
+  server.rateReads = 0;
   server.queries = [];
   server.sent = [];
   server.write = null;
@@ -445,6 +462,139 @@ describe("saved order", () => {
     await screen.findByRole("table", { name: "Righe" });
     expect(screen.queryByRole("form", { name: "Scheda ordine" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Salva" })).not.toBeInTheDocument();
+  });
+});
+
+const combobox = (name: string): HTMLElement => screen.getByRole("combobox", { name });
+
+describe.each([
+  ["Cliente", "Alfa"],
+  ["Prodotto, riga 1", ""],
+])("typed text in %s that is not a choice", (name, label) => {
+  describe.each([
+    ["new", "/orders/new?customer=1"],
+    ["saved", "/orders/4"],
+  ])("on a %s order", (_kind, path) => {
+    const fill = async (user: UserEvent): Promise<HTMLElement> => {
+      await openOrder(path);
+      await waitFor(() => {
+        expect(combobox("Cliente")).toHaveValue("Alfa");
+      });
+      await user.clear(field("Descrizione, riga 1"));
+      await user.type(field("Descrizione, riga 1"), "Posa");
+      await user.clear(field("Prezzo netto, riga 1"));
+      await user.type(field("Prezzo netto, riga 1"), "3");
+      await user.click(combobox(name));
+      await user.keyboard("{Control>}a{/Control}zz");
+      return combobox(name);
+    };
+
+    it("does not send the form on Enter, with the list open or closed", async () => {
+      const user = userEvent.setup();
+      const picker = await fill(user);
+
+      await user.keyboard("{Enter}");
+      await user.keyboard("{Escape}{Enter}");
+      await pause();
+
+      expect(server.sent).toEqual([]);
+      expect(picker).toHaveValue("zz");
+    });
+
+    it.each(["mouse", "keyboard"])("is gone before a save by %s", async (way) => {
+      const user = userEvent.setup();
+      const picker = await fill(user);
+
+      if (way === "mouse") {
+        await user.click(save());
+      } else {
+        act(() => {
+          save().focus();
+        });
+        await user.keyboard("{Enter}");
+      }
+
+      await waitFor(() => {
+        expect(server.sent).toHaveLength(1);
+      });
+      expect(picker.getAttribute("value") ?? "").not.toBe("zz");
+      if (server.sent[0]?.path === "orders") {
+        expect(server.sent[0].body?.customer_id).toBe(1);
+      }
+      expect(label === "" || server.sent[0]?.body?.customer_id === 1).toBe(true);
+    });
+  });
+});
+
+describe("lines of an order", () => {
+  it("leaves no general alert when the refused line is removed", async () => {
+    const user = userEvent.setup();
+    server.write = () =>
+      Promise.resolve(
+        problem(UNPROCESSABLE, "validation_failed", [
+          { location: "body.lines[1].quantity", code: "out_of_range" },
+        ]),
+      );
+    await openOrder();
+    await user.type(field("Descrizione, riga 1"), "x");
+    await user.click(save());
+    await waitFor(() => {
+      expect(field("Quantità, riga 2")).toBeInvalid();
+    });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Rimuovi riga 2" }));
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("gives the stored ids to lines edited while the save runs", async () => {
+    const user = userEvent.setup();
+    let release = (): void => undefined;
+    server.write = () =>
+      new Promise<Response>((resolve) => {
+        release = () => {
+          const body = server.sent.at(-1)?.body;
+          if (body) {
+            server.order = stored(body);
+          }
+          resolve(Response.json(server.order));
+        };
+      });
+    await openOrder();
+    await user.click(screen.getByRole("button", { name: "Aggiungi riga" }));
+    await user.type(field("Descrizione, riga 3"), "Nuova");
+    await user.type(field("Prezzo netto, riga 3"), "1");
+    await user.click(save());
+    await waitFor(() => {
+      expect(server.sent).toHaveLength(1);
+    });
+    await user.type(field("Descrizione, riga 3"), "!");
+    act(() => {
+      release();
+    });
+    await waitFor(() => {
+      expect(save()).toHaveAttribute("aria-disabled", "false");
+    });
+    server.write = null;
+
+    await user.click(save());
+
+    await waitFor(() => {
+      expect(server.sent).toHaveLength(2);
+    });
+    expect(server.sent[1]?.body?.lines.map((item) => item.id)).toEqual([1, 2, 12]);
+    expect(server.sent[1]?.body?.lines[2]?.description).toBe("Nuova!");
+  });
+
+  it("reads the rates again when a line has one that is not listed", async () => {
+    server.order = order({ lines: [line(1, { vat_rate: { ...RATE, id: 9, percentage: "5" } })] });
+    await openOrder();
+
+    expect(screen.getByRole("combobox", { name: "IVA, riga 1" })).toHaveDisplayValue("5%");
+    await waitFor(() => {
+      expect(server.rateReads).toBeGreaterThan(1);
+    });
   });
 });
 

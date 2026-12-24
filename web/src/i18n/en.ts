@@ -285,6 +285,8 @@ export const english: typeof italian = {
     linesRequired: "Add at least one line.",
     productOption: "{{code}} - {{name}}",
     archivedCustomer: "Archived customer",
+    customerFallback: "Customer no. {{id}}",
+    customerUnread: "The customer could not be read.",
     archivedRateOption: "{{label}} (archived)",
     totals: "Totals",
     net: "Net",

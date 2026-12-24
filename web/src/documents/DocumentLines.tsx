@@ -1,9 +1,11 @@
 import { Button, Group, Stack, Text } from "@mantine/core";
 import { IconPlus } from "@tabler/icons-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef } from "react";
 import type { JSX, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { TitledCard } from "../ui/TitledCard";
+import { VAT_RATE_LIST_KEY } from "../vatRates/queryKeys";
 import { blankLine, LINE_FIELDS, MAX_LINES, priceSignature, pricedLine } from "./documentLine";
 import type { LineErrors, LineValues, VatRate } from "./documentLine";
 import classes from "./DocumentLines.module.css";
@@ -54,6 +56,18 @@ export const DocumentLines = ({
   const add = useRef<HTMLButtonElement>(null);
   const target = useRef<number | null>(null);
   const full = lines.length >= MAX_LINES;
+  const queryClient = useQueryClient();
+  const unlisted = lines
+    .flatMap((line) => [line.kept_rate, line.picked_rate])
+    .filter((rate) => rate !== null && !rates.some((item) => item.id === rate.id))
+    .map((rate) => rate?.id)
+    .join();
+
+  useEffect(() => {
+    if (unlisted !== "") {
+      void queryClient.invalidateQueries({ queryKey: VAT_RATE_LIST_KEY });
+    }
+  }, [unlisted, queryClient]);
 
   const remove = useCallback(
     (index: number): void => {

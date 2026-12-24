@@ -25,13 +25,21 @@ export const formatDateTime = (instant: string): string =>
     minute: "2-digit",
   }).format(new Date(instant));
 
+const formatters = new Map<string, Intl.NumberFormat>();
+
 const isNumericText = (text: string): text is Intl.StringNumericLiteral =>
   /^-?\d+(\.\d+)?$/.test(text);
 
-const formatDecimal = (text: string, options: Intl.NumberFormatOptions): string =>
-  isNumericText(text)
-    ? new Intl.NumberFormat(locale(), { useGrouping: "always", ...options }).format(text)
-    : text;
+const formatDecimal = (text: string, options: Intl.NumberFormatOptions): string => {
+  if (!isNumericText(text)) {
+    return text;
+  }
+  const key = `${locale()} ${JSON.stringify(options)}`;
+  const formatter =
+    formatters.get(key) ?? new Intl.NumberFormat(locale(), { useGrouping: "always", ...options });
+  formatters.set(key, formatter);
+  return formatter.format(text);
+};
 
 export const formatAmount = (cents: number): string => {
   const digits = String(Math.abs(cents)).padStart(CENTS_DECIMALS + 1, "0");

@@ -10,7 +10,7 @@ import type { FieldTexts } from "../api/fieldErrors";
 
 type Versioned = { version: number };
 
-type Options<Values, Loaded> = {
+export type RecordFormOptions<Values, Loaded> = {
   record: Loaded;
   query: UseQueryResult<Loaded>;
   queryKey: (record: Loaded) => QueryKey;
@@ -34,7 +34,7 @@ export type RecordFormState<Values> = {
   reload: () => Promise<boolean>;
 };
 
-type RecordFormHandle<Values, Loaded> = RecordFormState<Values> & {
+export type RecordFormHandle<Values, Loaded> = RecordFormState<Values> & {
   adopt: (answer: Loaded) => Promise<void>;
 };
 
@@ -91,7 +91,7 @@ export const useRecordForm = <Values extends object, Loaded extends Versioned>({
   validate,
   onSaved,
   errorTexts,
-}: Options<Values, Loaded>): RecordFormHandle<Values, Loaded> => {
+}: RecordFormOptions<Values, Loaded>): RecordFormHandle<Values, Loaded> => {
   const queryClient = useQueryClient();
   const form = useForm<Values>({ initialValues: toValues(record), validate });
   const version = useRef(record.version);
@@ -176,7 +176,10 @@ export const useRecordForm = <Values extends object, Loaded extends Versioned>({
   const rejected = Object.keys(fieldErrors(save.error));
   const general =
     superseded === null &&
-    (rejected.length === 0 || rejected.some((path) => !hasField(form.getValues(), path)));
+    (rejected.length === 0 ||
+      rejected.some(
+        (path) => save.variables !== undefined && !hasField(save.variables.values, path),
+      ));
 
   return {
     form,
