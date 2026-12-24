@@ -21,9 +21,6 @@ import (
 )
 
 const (
-	beforeEveryReceipt = "1999-12-31"
-	afterEveryReceipt  = "9999-12-31"
-
 	dateLocation    = "body.date"
 	vatRateLocation = "body.vat_rate_id"
 	reasonLocation  = "body.reason"
@@ -175,21 +172,16 @@ func NewService(db *sqlx.DB, stocks *stock.Service) *Service {
 }
 
 func (s *Service) List(ctx context.Context, filter Filter) (Page, error) {
+	from, to := documentline.DateRange(filter.From, filter.To)
 	bound := listQuery{
 		Search:    filter.Search,
 		Status:    filter.Status,
-		From:      beforeEveryReceipt,
-		To:        afterEveryReceipt,
+		From:      from,
+		To:        to,
 		Sort:      filter.Sort,
 		Direction: filter.Direction,
 		Limit:     filter.Paging.Limit(),
 		Offset:    filter.Paging.Offset(),
-	}
-	if filter.From != "" {
-		bound.From = max(filter.From, beforeEveryReceipt)
-	}
-	if filter.To != "" {
-		bound.To = max(filter.To, beforeEveryReceipt)
 	}
 	query, args, err := s.db.BindNamed(sumReceipts, bound)
 	if err != nil {

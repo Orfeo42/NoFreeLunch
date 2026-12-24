@@ -13,11 +13,6 @@ import (
 )
 
 const (
-	beforeEveryOrder = "1999-12-31"
-	afterEveryOrder  = "9999-12-31"
-)
-
-const (
 	orderColumns = `o.id, o.number, o.year, o.customer_id, c.name AS customer_name,
 			to_char(o.order_date, 'YYYY-MM-DD') AS order_date,
 			to_char(o.expected_delivery_date, 'YYYY-MM-DD') AS expected_delivery_date,
@@ -157,22 +152,17 @@ type listQuery struct {
 }
 
 func (s *Service) List(ctx context.Context, filter Filter) (Page, error) {
+	from, to := documentline.DateRange(filter.From, filter.To)
 	bound := listQuery{
 		Search:     filter.Search,
 		CustomerID: filter.CustomerID,
 		Status:     filter.Status,
-		From:       beforeEveryOrder,
-		To:         afterEveryOrder,
+		From:       from,
+		To:         to,
 		Sort:       filter.Sort,
 		Direction:  filter.Direction,
 		Limit:      filter.Paging.Limit(),
 		Offset:     filter.Paging.Offset(),
-	}
-	if filter.From != "" {
-		bound.From = max(filter.From, beforeEveryOrder)
-	}
-	if filter.To != "" {
-		bound.To = max(filter.To, beforeEveryOrder)
 	}
 	query, args, err := s.db.BindNamed(countOrders, bound)
 	if err != nil {

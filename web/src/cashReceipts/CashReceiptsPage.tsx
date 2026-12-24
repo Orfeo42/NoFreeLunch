@@ -66,8 +66,10 @@ export const CashReceiptsPage = (): JSX.Element => {
   const origin = useRef<Element | null>(null);
 
   const restoreFocus = (): void => {
-    if (origin.current instanceof HTMLElement) {
+    if (origin.current instanceof HTMLElement && origin.current.isConnected) {
       origin.current.focus();
+    } else {
+      document.querySelector("main")?.focus();
     }
   };
 

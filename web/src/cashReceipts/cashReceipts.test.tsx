@@ -431,6 +431,27 @@ describe("the details of a cash receipt", () => {
 });
 
 describe("cancelling a cash receipt", () => {
+  it("moves the focus to the page when the row has left the filtered list", async () => {
+    server.receipts = [receipt(1)];
+    const user = userEvent.setup();
+    await openPage("/cash-receipts?status=active");
+    const row = await firstRow();
+    row.focus();
+    await user.keyboard("{Enter}");
+    const dialog = screen.getByRole("dialog", { name: /^Incasso del/ });
+    await user.click(within(dialog).getByRole("button", { name: "Annulla incasso" }));
+    await user.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Errore");
+    await user.click(within(dialog).getByRole("button", { name: "Annulla incasso" }));
+    await waitFor(() => {
+      expect(row).not.toBeInTheDocument();
+    });
+
+    await user.click(closeAction(dialog));
+
+    await noDialog();
+    expect(screen.getByRole("main")).toHaveFocus();
+  });
+
   it("requires a reason, sends once and shows the new state and sum", async () => {
     server.receipts = [receipt(1)];
     server.sum = 12200;

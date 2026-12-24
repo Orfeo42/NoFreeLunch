@@ -42,7 +42,7 @@ func TestRegister(t *testing.T) {
 		rate := spec.Components.Schemas.Map()["CashReceipt"].Properties["vat_rate"]
 		assert.Len(t, rate.AnyOf, 2)
 		method := spec.Components.Schemas.Map()["CashReceiptInput"].Properties["method"]
-		assert.Equal(t, []any{"bank_transfer", "card", "cash", "check", "other"}, method.Enum)
+		assert.Equal(t, []any{"bank_transfer", "bank_receipt", "card", "cash", "check", "other"}, method.Enum)
 	})
 
 	t.Run("records, lists and cancels", func(t *testing.T) {

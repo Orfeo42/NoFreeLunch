@@ -153,6 +153,13 @@ func TestRecord(t *testing.T) {
 		assert.Empty(t, found.CancelReason)
 	})
 
+	t.Run("paid by bank receipt", func(t *testing.T) {
+		draft := taking()
+		draft.Method = invoice.MethodBankReceipt
+
+		assert.Equal(t, invoice.MethodBankReceipt, record(t, reset(t, db), draft).Method)
+	})
+
 	t.Run("with a rate takes the vat out of the gross amount", func(t *testing.T) {
 		found := record(t, reset(t, db), taxed())
 
