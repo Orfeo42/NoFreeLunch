@@ -1,0 +1,77 @@
+import { AppShell, Burger, Group, NavLink, Title } from "@mantine/core";
+import { useState } from "react";
+import type { JSX } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, Outlet, useLocation } from "react-router";
+import { APP_NAME } from "../appName";
+import { ColorSchemeControl } from "./ColorSchemeControl";
+import { SECTIONS } from "./sections";
+import classes from "./Shell.module.css";
+import { VersionLine } from "./VersionLine";
+
+const HEADER_HEIGHT = 56;
+const NAVBAR_WIDTH = 260;
+const ICON_SIZE = 20;
+const MAIN_ID = "main-content";
+
+export const Shell = (): JSX.Element => {
+  const { t } = useTranslation();
+  const location = useLocation();
+  const [openedAt, setOpenedAt] = useState<string | null>(null);
+  const opened = openedAt === location.key;
+
+  return (
+    <>
+      <a className={classes.skipLink} href={`#${MAIN_ID}`}>
+        {t("shell.skipToContent")}
+      </a>
+      <AppShell
+        header={{ height: HEADER_HEIGHT }}
+        navbar={{ width: NAVBAR_WIDTH, breakpoint: "sm", collapsed: { mobile: !opened } }}
+        padding="lg"
+      >
+        <AppShell.Header>
+          <Group h="100%" px="md" gap="sm">
+            <Burger
+              opened={opened}
+              onClick={() => {
+                setOpenedAt(opened ? null : location.key);
+              }}
+              hiddenFrom="sm"
+              aria-label={t("shell.toggleNavigation")}
+              aria-expanded={opened}
+            />
+            <Title order={1} size="h3">
+              {APP_NAME}
+            </Title>
+          </Group>
+        </AppShell.Header>
+        <AppShell.Navbar p="sm" aria-label={t("shell.navigation")}>
+          <AppShell.Section grow>
+            {SECTIONS.map((section) => (
+              <NavLink
+                key={section.key}
+                component={Link}
+                to={section.path}
+                label={t(`sections.${section.key}`)}
+                leftSection={<section.icon size={ICON_SIZE} aria-hidden />}
+                active={location.pathname === section.path}
+                aria-current={location.pathname === section.path ? "page" : undefined}
+                onClick={() => {
+                  setOpenedAt(null);
+                }}
+              />
+            ))}
+          </AppShell.Section>
+          <AppShell.Section>
+            <ColorSchemeControl />
+            <VersionLine />
+          </AppShell.Section>
+        </AppShell.Navbar>
+        <AppShell.Main id={MAIN_ID} tabIndex={-1}>
+          <Outlet />
+        </AppShell.Main>
+      </AppShell>
+    </>
+  );
+};

@@ -1,0 +1,8 @@
+.table {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.table :global(.mantine-datatable-header-cell-sortable-unsorted-icon) {
+  color: var(--mantine-color-dimmed);
+}

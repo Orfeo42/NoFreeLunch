@@ -1,0 +1,140 @@
+import { ActionIcon, VisuallyHidden } from "@mantine/core";
+import { IconChevronRight } from "@tabler/icons-react";
+import { DataTable as MantineDataTable } from "mantine-datatable";
+import type { DataTableColumn } from "mantine-datatable";
+import type { JSX, KeyboardEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useNavigate } from "react-router";
+import classes from "./DataTable.module.css";
+
+const EMPTY_HEIGHT = 180;
+const ICON_SIZE = 20;
+
+export type Sort = {
+  field: string;
+  direction: "asc" | "desc";
+};
+
+type Props<T> = {
+  columns: DataTableColumn<T>[];
+  records: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+  sort: Sort | null;
+  onPageChange: (page: number) => void;
+  onSortChange: (sort: Sort) => void;
+  loading: boolean;
+  emptyText: string;
+  onRowClick?: (record: T) => void;
+  rowHref?: (record: T) => string;
+};
+
+export const DataTable = <T extends { id: string | number }>({
+  columns,
+  records,
+  total,
+  page,
+  pageSize,
+  sort,
+  onPageChange,
+  onSortChange,
+  loading,
+  emptyText,
+  onRowClick,
+  rowHref,
+}: Props<T>): JSX.Element => {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+
+  const activate =
+    onRowClick ??
+    (rowHref === undefined
+      ? undefined
+      : (record: T): void => {
+          void navigate(rowHref(record));
+        });
+
+  const linkColumn: DataTableColumn<T>[] =
+    rowHref === undefined
+      ? []
+      : [
+          {
+            accessor: "rowLink",
+            title: <VisuallyHidden>{t("table.actions")}</VisuallyHidden>,
+            textAlign: "right",
+            render: (record, index) => (
+              <ActionIcon
+                component={Link}
+                to={rowHref(record)}
+                variant="subtle"
+                aria-label={t("table.openRow", { row: index + 1 })}
+                onClick={(event) => {
+                  event.stopPropagation();
+                }}
+              >
+                <IconChevronRight size={ICON_SIZE} aria-hidden />
+              </ActionIcon>
+            ),
+          },
+        ];
+
+  return (
+    <MantineDataTable<T>
+      className={classes.table}
+      withTableBorder
+      borderRadius="md"
+      minHeight={records.length === 0 ? EMPTY_HEIGHT : undefined}
+      columns={[...columns, ...linkColumn]}
+      records={records}
+      totalRecords={total}
+      page={page}
+      recordsPerPage={pageSize}
+      onPageChange={onPageChange}
+      sortStatus={{
+        columnAccessor: sort?.field ?? "",
+        direction: sort?.direction ?? "asc",
+      }}
+      onSortStatusChange={(status) => {
+        onSortChange({ field: String(status.columnAccessor), direction: status.direction });
+      }}
+      sortLabels={{
+        unsorted: t("table.notSorted"),
+        ascending: t("table.ascending"),
+        descending: t("table.descending"),
+      }}
+      fetching={loading}
+      loadingText={t("common.loading")}
+      noRecordsText={emptyText}
+      paginationText={({ from, to, totalRecords }) =>
+        t("table.range", { from, to, total: totalRecords })
+      }
+      getPaginationControlProps={(control) => ({
+        "aria-label": control === "previous" ? t("table.previousPage") : t("table.nextPage"),
+      })}
+      getPaginationItemProps={(item) => ({
+        "aria-label": t("table.page", { page: item }),
+      })}
+      highlightOnHover={activate !== undefined}
+      onRowClick={
+        activate === undefined
+          ? undefined
+          : ({ record }) => {
+              activate(record);
+            }
+      }
+      customRowAttributes={
+        activate === undefined || rowHref !== undefined
+          ? undefined
+          : (record) => ({
+              tabIndex: 0,
+              onKeyDown: (event: KeyboardEvent) => {
+                if (event.key === "Enter" && event.target === event.currentTarget) {
+                  activate(record);
+                }
+              },
+            })
+      }
+    />
+  );
+};

@@ -1,0 +1,15 @@
+.skipLink {
+  position: fixed;
+  top: var(--mantine-spacing-xs);
+  left: var(--mantine-spacing-xs);
+  z-index: var(--mantine-z-index-max);
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-md);
+  border-radius: var(--mantine-radius-md);
+  background: var(--mantine-color-body);
+  color: var(--mantine-color-anchor);
+  transform: translateY(-200%);
+}
+
+.skipLink:focus {
+  transform: none;
+}

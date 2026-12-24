@@ -1,0 +1,19 @@
+.neutral {
+  color: var(--mantine-color-dimmed);
+}
+
+.info {
+  color: light-dark(var(--mantine-color-blue-9), var(--mantine-color-blue-4));
+}
+
+.success {
+  color: light-dark(var(--mantine-color-green-9), var(--mantine-color-green-4));
+}
+
+.warning {
+  color: light-dark(var(--mantine-color-orange-9), var(--mantine-color-orange-4));
+}
+
+.danger {
+  color: light-dark(var(--mantine-color-red-9), var(--mantine-color-red-5));
+}
