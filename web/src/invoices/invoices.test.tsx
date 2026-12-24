@@ -275,7 +275,7 @@ describe("invoice list", () => {
     expect(first).toHaveTextContent("Bozza");
     expect(first).toHaveTextContent("9,76");
     expect(second).not.toHaveTextContent("12/2026");
-    expect(within(table).getByText("12/2026").closest("a")).toHaveAttribute("href", "/orders/4");
+    expect(within(table).getByText("Ordine 12/2026").closest("a")).toHaveAttribute("href", "/orders/4");
     expect(server.queries[0]).toBe("?sort=date&direction=desc&page=1&page_size=20");
     expect(screen.queryByRole("combobox", { name: "Stato" })).not.toBeInTheDocument();
   });
