@@ -1,0 +1,110 @@
+.container {
+  container-type: inline-size;
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mantine-spacing-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.headings {
+  display: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--mantine-spacing-sm);
+  align-items: start;
+  padding: var(--mantine-spacing-sm);
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-md);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 28rem;
+}
+
+.number,
+.problem,
+.product,
+.description {
+  grid-column: 1 / -1;
+}
+
+.amount {
+  display: flex;
+  gap: 0.5rem;
+  align-self: center;
+}
+
+.amountLabel {
+  font-weight: 500;
+}
+
+.remove {
+  align-self: center;
+  justify-self: end;
+}
+
+@container (min-width: 56rem) {
+  .headings,
+  .row {
+    display: grid;
+    grid-template-columns: 9rem minmax(10rem, 1fr) 5.5rem 4.5rem 7rem 7.5rem 6.5rem 2.25rem;
+    gap: 0.5rem;
+  }
+
+  .headings {
+    font-size: var(--mantine-font-size-sm);
+    font-weight: 500;
+  }
+
+  .rows {
+    gap: 0.5rem;
+  }
+
+  .row {
+    margin: -0.25rem;
+    padding: 0.25rem;
+    border: 0;
+    contain-intrinsic-size: auto 2.75rem;
+  }
+
+  .number,
+  .amountLabel,
+  .row label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .problem {
+    grid-column: 1 / -1;
+  }
+
+  .product,
+  .description {
+    grid-column: auto;
+  }
+
+  .amount,
+  .remove {
+    align-self: start;
+    min-height: 2.25rem;
+  }
+
+  .amount {
+    justify-content: flex-end;
+    align-items: center;
+  }
+
+  .right {
+    text-align: right;
+  }
+}

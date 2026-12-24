@@ -172,6 +172,7 @@ export const MovementDialog = ({
             unit={unit === "" ? undefined : unit}
             signed={correction}
             data-autofocus
+            required
           />
           <DateInput
             {...form.getInputProps("date")}

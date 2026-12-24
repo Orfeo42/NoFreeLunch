@@ -77,12 +77,16 @@ export const ListPage = <T extends { id: string | number }>({
       <Stack gap="md">
         <Group align="flex-end" gap="md">
           <SearchField label={searchLabel} value={list.search} onSearch={list.setSearch} />
-          <SegmentedControl
-            aria-label={t("list.status")}
-            data={STATUSES.map((status) => ({ value: status, label: t(`list.${status}`) }))}
-            value={list.status}
-            onChange={list.setStatus}
-          />
+          {list.archive ? (
+            <SegmentedControl
+              aria-label={t("list.status")}
+              data={STATUSES.map((status) => ({ value: status, label: t(`list.${status}`) }))}
+              value={list.filters.status}
+              onChange={(value) => {
+                list.setFilter("status", value);
+              }}
+            />
+          ) : null}
           {filters}
         </Group>
         <QueryState query={query}>

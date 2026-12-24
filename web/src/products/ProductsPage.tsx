@@ -22,8 +22,9 @@ const ICON_SIZE = 28;
 export const ProductsPage = (): JSX.Element => {
   const { t } = useTranslation();
   useDocumentTitle(`${t("productsPage.title")} · ${APP_NAME}`);
-  const list = useListParams(["name", "code", "net_unit_price"]);
-  const { search, status, sort, direction, page } = list;
+  const list = useListParams({ sorts: ["name", "code", "net_unit_price"], archive: true });
+  const { search, sort, direction, page, filters } = list;
+  const { status } = filters;
   const products = useQuery({
     queryKey: [...PRODUCTS_KEY, "list", { search, status, sort, direction, page }],
     queryFn: async ({ signal }) => {

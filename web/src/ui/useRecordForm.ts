@@ -26,7 +26,7 @@ export type RecordFormState<Values> = {
   changed: boolean;
   saving: boolean;
   saved: boolean;
-  outdated: boolean;
+  superseded: Error | null;
   reloading: boolean;
   failure: Error | null;
   submit: (event: SubmitEvent<HTMLFormElement>) => void;
@@ -38,12 +38,26 @@ type RecordFormHandle<Values, Loaded> = RecordFormState<Values> & {
   adopt: (answer: Loaded) => Promise<void>;
 };
 
+const SUPERSEDING_CODES = ["outdated", "order_not_open"] as const;
+
+const hasField = (values: object, path: string): boolean =>
+  path
+    .split(".")
+    .reduce<unknown>(
+      (node, key): unknown =>
+        typeof node === "object" && node !== null ? Reflect.get(node, key) : undefined,
+      values,
+    ) !== undefined;
+
 const leaves = (values: object, prefix = ""): [string, unknown][] =>
   Object.entries(values).flatMap(([key, value]: [string, unknown]): [string, unknown][] =>
     typeof value === "object" && value !== null && !Array.isArray(value)
       ? leaves(value, `${prefix}${key}.`)
       : [[`${prefix}${key}`, value]],
   );
+
+const sameContent = (left: unknown, right: unknown): boolean =>
+  JSON.stringify(left) === JSON.stringify(right);
 
 const keepEdited = (
   target: object,
@@ -85,7 +99,7 @@ export const useRecordForm = <Values extends object, Loaded extends Versioned>({
 
   const take = (loaded: Loaded): void => {
     const baseline = new Map(leaves(form.getInitialValues()));
-    if (leaves(toValues(loaded)).every(([path, value]) => baseline.get(path) === value)) {
+    if (leaves(toValues(loaded)).every(([path, value]) => sameContent(baseline.get(path), value))) {
       return;
     }
     const current = form.getValues();
@@ -96,11 +110,13 @@ export const useRecordForm = <Values extends object, Loaded extends Versioned>({
     const values = new Map(before);
     const replaced = new Set(
       leaves(merged)
-        .filter(([path, value]) => values.get(path) !== value)
+        .filter(([path, value]) => !sameContent(values.get(path), value))
         .map(([path]) => path),
     );
     if (replaced.size > 0) {
-      const kept = Object.entries(form.errors).filter(([path]) => !replaced.has(path));
+      const kept = Object.entries(form.errors).filter(
+        ([path]) => ![...replaced].some((field) => path === field || path.startsWith(`${field}.`)),
+      );
       form.setValues(merged);
       form.setErrors(Object.fromEntries(kept));
     }
@@ -155,18 +171,19 @@ export const useRecordForm = <Values extends object, Loaded extends Versioned>({
     }
   }, [changed]);
 
-  const outdated = save.error instanceof ApiError && save.error.problem?.code === "outdated";
+  const code = save.error instanceof ApiError ? save.error.problem?.code : undefined;
+  const superseded = SUPERSEDING_CODES.some((item) => item === code) ? save.error : null;
   const rejected = Object.keys(fieldErrors(save.error));
-  const fields = new Set(leaves(form.getValues()).map(([path]) => path));
   const general =
-    !outdated && (rejected.length === 0 || rejected.some((path) => !fields.has(path)));
+    superseded === null &&
+    (rejected.length === 0 || rejected.some((path) => !hasField(form.getValues(), path)));
 
   return {
     form,
     changed,
     saving: save.isPending,
     saved: save.isSuccess && !changed,
-    outdated,
+    superseded,
     reloading: query.isFetching,
     failure: general ? save.error : null,
     submit: (event) => {

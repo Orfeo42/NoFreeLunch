@@ -128,6 +128,16 @@ export const StockCard = ({ productId, onUnsavedChange }: Props): JSX.Element =>
                 <StatusBadge tone="warning" label={t("stockPage.belowMinimum")} />
               ) : null}
             </Group>
+            {Number(data.promised) === 0 ? null : (
+              <Group gap="lg">
+                <Text>
+                  {t("stockPage.promised")}: {formatStockQuantity(data.promised, data.unit)}
+                </Text>
+                <Text>
+                  {t("stockPage.available")}: {formatStockQuantity(data.available, data.unit)}
+                </Text>
+              </Group>
+            )}
             {data.minimum_quantity === null ? null : (
               <Text size="sm" c="dimmed">
                 {t("stockPage.minimumQuantity")}:{" "}

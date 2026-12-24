@@ -1,0 +1,436 @@
+import { useForm } from "@mantine/form";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import type { JSX } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { components } from "../api/schema";
+import { NEW_CUSTOMER } from "../customers/customer";
+import type { Customer } from "../customers/customer";
+import { NEW_PRODUCT } from "../products/product";
+import type { Product } from "../products/product";
+import { testRender } from "../ui/testRender";
+import { CustomerPicker } from "./CustomerPicker";
+import { blankLine, MAX_LINES } from "./documentLine";
+import type { LineValues, VatRate } from "./documentLine";
+import { DocumentLines } from "./DocumentLines";
+import { DocumentTotals } from "./DocumentTotals";
+import type * as ProductPickerModule from "./ProductPicker";
+import { useDocumentTotals } from "./useDocumentTotals";
+
+const renders = vi.hoisted(() => new Map<string, number>());
+
+vi.mock("./ProductPicker", async (importOriginal) => {
+  const actual = await importOriginal<typeof ProductPickerModule>();
+  return {
+    ProductPicker: (props: Parameters<typeof actual.ProductPicker>[0]): JSX.Element => {
+      const name = props["aria-label"] ?? "";
+      renders.set(name, (renders.get(name) ?? 0) + 1);
+      return <actual.ProductPicker {...props} />;
+    },
+  };
+});
+
+type TotalsInput = components["schemas"]["TotalsInput"];
+
+const PAUSE_MS = 450;
+const PICKER_SIZE = 20;
+const MANY_CUSTOMERS = 25;
+
+const rate = (id: number, percentage: string, archived = false): VatRate => ({
+  id,
+  percentage,
+  description: `Aliquota ${percentage}`,
+  exemption_reason: "",
+  archived,
+  version: 1,
+});
+
+const RATES = [rate(1, "22"), rate(2, "10"), rate(3, "4", true)];
+
+const SCREW: Product = {
+  ...NEW_PRODUCT,
+  id: 7,
+  code: "V1",
+  name: "Vite",
+  unit: "pz",
+  net_unit_price: "1.2345",
+  vat_rate: rate(2, "10"),
+  version: 1,
+};
+
+const customer = (id: number, change: Partial<Customer> = {}): Customer => ({
+  ...NEW_CUSTOMER,
+  id,
+  name: `Cliente ${String(id)}`,
+  version: 1,
+  ...change,
+});
+
+const server = {
+  customers: [] as Customer[],
+  queries: [] as string[],
+  sent: [] as TotalsInput[],
+  held: [] as (() => void)[],
+  hold: false,
+};
+
+const totalsFor = (body: TotalsInput): Response => {
+  const amounts = body.lines.map((line) =>
+    Math.round(Number(line.quantity) * Number(line.net_unit_price) * 100),
+  );
+  const net = amounts.reduce((sum, amount) => sum + amount, 0);
+  return Response.json({
+    line_net_cents: amounts,
+    totals: {
+      net_cents: net,
+      vat_cents: 0,
+      gross_cents: net,
+      vat_summary: [
+        {
+          vat_rate_id: 1,
+          percentage: "22",
+          description: "Ordinaria",
+          taxable_cents: net,
+          vat_cents: 0,
+        },
+      ],
+    },
+  });
+};
+
+const respond = async (request: Request): Promise<Response> => {
+  const url = new URL(request.url);
+  if (url.pathname === "/api/v1/document-totals") {
+    const body = (await request.json()) as TotalsInput;
+    server.sent.push(body);
+    if (server.hold) {
+      await new Promise<void>((resolve) => {
+        server.held.push(resolve);
+      });
+    }
+    return totalsFor(body);
+  }
+  if (url.pathname === "/api/v1/products") {
+    server.queries.push(url.search);
+    return Response.json({ items: [SCREW], total: 1 });
+  }
+  if (url.pathname === "/api/v1/products/7") {
+    return Response.json(SCREW);
+  }
+  if (url.pathname === "/api/v1/customers") {
+    server.queries.push(url.search);
+    const search = (url.searchParams.get("search") ?? "").toLowerCase();
+    const found = server.customers.filter(
+      (item) => !item.archived && item.name.toLowerCase().includes(search),
+    );
+    return Response.json({ items: found.slice(0, PICKER_SIZE), total: found.length });
+  }
+  const id = url.pathname.split("/").at(-1);
+  return Response.json(server.customers.find((item) => String(item.id) === id));
+};
+
+beforeEach(() => {
+  server.customers = [
+    customer(1, { name: "Alfa" }),
+    customer(2, { name: "Beta" }),
+    customer(3, { name: "Vecchio", archived: true }),
+  ];
+  server.queries = [];
+  server.sent = [];
+  server.held = [];
+  server.hold = false;
+  renders.clear();
+  vi.mocked(fetch).mockImplementation((input) => {
+    if (!(input instanceof Request)) {
+      throw new TypeError("unexpected input");
+    }
+    return respond(input);
+  });
+});
+
+const line = (change: Partial<LineValues> = {}): LineValues => ({
+  ...blankLine(RATES),
+  description: "Lavoro",
+  net_unit_price: "2",
+  ...change,
+});
+
+const Editor = ({
+  initial,
+  errors = {},
+}: {
+  initial: LineValues[];
+  errors?: Record<string, string>;
+}): JSX.Element => {
+  const form = useForm({ initialValues: { lines: initial }, initialErrors: errors });
+  const totals = useDocumentTotals(form.values.lines);
+  const [handlers] = useState(() => ({
+    change: (index: number, patch: Partial<LineValues>): void => {
+      for (const [field, value] of Object.entries(patch)) {
+        form.setFieldValue(`lines.${String(index)}.${field}`, value);
+      }
+    },
+    add: (added: LineValues): void => {
+      form.insertListItem("lines", added);
+    },
+    remove: (index: number): void => {
+      form.removeListItem("lines", index);
+    },
+  }));
+
+  return (
+    <>
+      <DocumentLines
+        lines={form.values.lines}
+        rates={RATES}
+        amounts={totals.amounts}
+        errors={form.errors}
+        onChange={handlers.change}
+        onAdd={handlers.add}
+        onRemove={handlers.remove}
+      />
+      <DocumentTotals {...totals} />
+    </>
+  );
+};
+
+const field = (name: string): HTMLElement => screen.getByRole("textbox", { name });
+const rates = (number: number): HTMLElement =>
+  screen.getByRole("combobox", { name: `IVA, riga ${String(number)}` });
+const product = (number: number): HTMLElement =>
+  screen.getByRole("combobox", { name: `Prodotto, riga ${String(number)}` });
+const totalsCard = (): HTMLElement => screen.getByRole("region", { name: "Totali" });
+const addButton = (): HTMLElement => screen.getByRole("button", { name: "Aggiungi riga" });
+const pause = (): Promise<void> =>
+  act(() => new Promise<void>((resolve) => setTimeout(resolve, PAUSE_MS)));
+
+describe("DocumentLines", () => {
+  it("moves the focus to an added line, and to a neighbour or the button after removing", async () => {
+    const user = userEvent.setup();
+    testRender(<Editor initial={[line({ description: "Primo" })]} />);
+
+    await user.click(addButton());
+    expect(field("Descrizione, riga 2")).toHaveFocus();
+    expect(field("Quantità, riga 2")).toHaveValue("1");
+    expect(rates(2)).toHaveDisplayValue("22%");
+
+    await user.click(screen.getByRole("button", { name: "Rimuovi riga 1" }));
+    expect(field("Descrizione, riga 1")).toHaveFocus();
+    expect(field("Descrizione, riga 1")).toHaveValue("");
+
+    await user.click(screen.getByRole("button", { name: "Rimuovi riga 1" }));
+    expect(addButton()).toHaveFocus();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("fills the line from the chosen product and keeps the texts when it is cleared", async () => {
+    const user = userEvent.setup();
+    testRender(<Editor initial={[line({ description: "", quantity: "3" })]} />);
+
+    await user.click(product(1));
+    await user.click(await screen.findByRole("option", { name: "V1 - Vite" }));
+
+    expect(field("Descrizione, riga 1")).toHaveValue("Vite");
+    expect(field("Unità, riga 1")).toHaveValue("pz");
+    expect(field("Prezzo netto, riga 1")).toHaveValue("1,2345");
+    expect(rates(1)).toHaveDisplayValue("10%");
+    expect(field("Quantità, riga 1")).toHaveValue("3");
+    expect(product(1)).toHaveValue("V1 - Vite");
+    expect(server.queries).toContain("?status=active&page_size=20");
+
+    await user.clear(product(1));
+    await user.tab();
+
+    expect(product(1)).toHaveValue("");
+    expect(field("Descrizione, riga 1")).toHaveValue("Vite");
+    expect(field("Prezzo netto, riga 1")).toHaveValue("1,2345");
+  });
+
+  it("shows the code of a saved product and its name once the field has the focus", async () => {
+    const user = userEvent.setup();
+    testRender(<Editor initial={[line({ product_id: 7, product_code: "V1" })]} />);
+    expect(product(1)).toHaveValue("V1");
+
+    await user.click(product(1));
+
+    await waitFor(() => {
+      expect(product(1)).toHaveValue("V1 - Vite");
+    });
+  });
+
+  it("keeps the archived rate of a saved line, without offering it to other lines", () => {
+    testRender(<Editor initial={[line({ vat_rate_id: "3", kept_vat_rate_id: "3" }), line()]} />);
+
+    expect(rates(1)).toHaveDisplayValue("4% (archiviata)");
+    expect(within(rates(2)).queryByRole("option", { name: /archiviata/ })).not.toBeInTheDocument();
+  });
+
+  it("shows an error at the field of its line", () => {
+    testRender(
+      <Editor
+        initial={[line(), line()]}
+        errors={{ "lines.1.quantity": "Valore fuori dai limiti ammessi.", lines: "Troppe righe." }}
+      />,
+    );
+
+    expect(field("Quantità, riga 2")).toBeInvalid();
+    expect(field("Quantità, riga 2")).toHaveAccessibleDescription(
+      "Valore fuori dai limiti ammessi.",
+    );
+    expect(field("Quantità, riga 1")).toBeValid();
+    expect(screen.getByRole("alert")).toHaveTextContent("Troppe righe.");
+  });
+
+  it("stops at 200 lines", () => {
+    testRender(<Editor initial={Array.from({ length: MAX_LINES }, () => line())} />);
+
+    expect(addButton()).toBeDisabled();
+    expect(screen.getByText("Un documento può avere al massimo 200 righe.")).toBeInTheDocument();
+  });
+
+  it("does not render a line when another one changes", async () => {
+    const user = userEvent.setup();
+    testRender(<Editor initial={[line(), line()]} />);
+    await within(totalsCard()).findByText("Totale");
+    const before = renders.get("Prodotto, riga 2");
+
+    await user.type(field("Descrizione, riga 1"), "abc");
+
+    expect(renders.get("Prodotto, riga 2")).toBe(before);
+  });
+});
+
+describe("document totals", () => {
+  it("asks once after typing pauses, and not when no amount can change", async () => {
+    const user = userEvent.setup();
+    testRender(<Editor initial={[line()]} />);
+    await within(totalsCard()).findByText("Totale");
+    expect(screen.getByRole("group", { name: "Importo, riga 1" })).toHaveTextContent("2,00");
+
+    await user.type(field("Quantità, riga 1"), "50");
+
+    await waitFor(() => {
+      expect(screen.getByRole("group", { name: "Importo, riga 1" })).toHaveTextContent("300,00");
+    });
+    expect(server.sent.map((body) => body.lines)).toEqual([
+      [{ quantity: "1", net_unit_price: "2", vat_rate_id: 1 }],
+      [{ quantity: "150", net_unit_price: "2", vat_rate_id: 1 }],
+    ]);
+    await user.type(field("Descrizione, riga 1"), " finito");
+    await pause();
+    expect(server.sent).toHaveLength(2);
+  });
+
+  it("shows no totals and says why while a line is invalid", async () => {
+    const user = userEvent.setup();
+    testRender(<Editor initial={[line()]} />);
+    await within(totalsCard()).findByText("Totale");
+
+    await user.clear(field("Quantità, riga 1"));
+
+    expect(within(totalsCard()).queryByText("Totale")).not.toBeInTheDocument();
+    expect(within(totalsCard()).getByRole("status")).toHaveTextContent("Totali non disponibili");
+    expect(screen.getByRole("group", { name: "Importo, riga 1" })).toHaveTextContent("-");
+    await pause();
+    expect(server.sent).toHaveLength(1);
+  });
+
+  it("keeps the previous totals while updating and ignores a late answer", async () => {
+    const user = userEvent.setup();
+    testRender(<Editor initial={[line()]} />);
+    await within(totalsCard()).findByText("Totale");
+    server.hold = true;
+
+    await user.type(field("Quantità, riga 1"), "0");
+    await waitFor(() => {
+      expect(server.held).toHaveLength(1);
+    });
+    expect(within(totalsCard()).getByRole("status")).toHaveTextContent("Totali in aggiornamento");
+    expect(totalsCard()).toHaveTextContent("2,00");
+    await user.type(field("Quantità, riga 1"), "0");
+    await waitFor(() => {
+      expect(server.held).toHaveLength(2);
+    });
+    await act(async () => {
+      server.held[1]?.();
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(totalsCard()).toHaveTextContent("200,00");
+    });
+    await act(async () => {
+      server.held[0]?.();
+      await Promise.resolve();
+    });
+    await pause();
+
+    expect(totalsCard()).toHaveTextContent("200,00");
+    expect(totalsCard()).not.toHaveTextContent("Totali in aggiornamento");
+  });
+});
+
+const Chooser = ({ initial }: { initial: number | null }): JSX.Element => {
+  const [value, setValue] = useState(initial);
+
+  return (
+    <>
+      <CustomerPicker label="Cliente" clearable value={value} onChange={setValue} />
+      <output>{String(value)}</output>
+    </>
+  );
+};
+
+describe("CustomerPicker", () => {
+  const picker = (): HTMLElement => screen.getByRole("combobox", { name: "Cliente" });
+
+  it("searches on the server and works with the keyboard alone", async () => {
+    const user = userEvent.setup();
+    testRender(<Chooser initial={null} />);
+
+    await user.tab();
+    await user.keyboard("be");
+    await waitFor(() => {
+      expect(server.queries.at(-1)).toBe("?search=be&status=active&page_size=20");
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("option", { name: "Alfa" })).not.toBeInTheDocument();
+    });
+    await user.keyboard("{ArrowDown}{Enter}");
+
+    expect(screen.getByRole("status")).toHaveTextContent("2");
+    expect(picker()).toHaveValue("Beta");
+  });
+
+  it("says when there are more results", async () => {
+    const user = userEvent.setup();
+    server.customers = Array.from({ length: MANY_CUSTOMERS }, (_value, index) =>
+      customer(index + 1),
+    );
+    testRender(<Chooser initial={null} />);
+
+    await user.click(picker());
+
+    expect(
+      await screen.findByRole("option", {
+        name: "Ci sono altri risultati: scrivi per restringere.",
+      }),
+    ).toHaveAttribute("data-combobox-disabled");
+    expect(screen.getAllByRole("option")).toHaveLength(PICKER_SIZE + 1);
+  });
+
+  it("shows an archived choice by name and can empty it", async () => {
+    const user = userEvent.setup();
+    testRender(<Chooser initial={3} />);
+    await waitFor(() => {
+      expect(picker()).toHaveValue("Vecchio (archiviato)");
+    });
+
+    await user.click(picker());
+    await screen.findByRole("option", { name: "Alfa" });
+    await user.clear(picker());
+    await user.tab();
+
+    expect(screen.getByRole("status")).toHaveTextContent("null");
+  });
+});

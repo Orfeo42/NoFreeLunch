@@ -302,6 +302,7 @@ export const ProductForm = ({ product, query, activeRates }: Props): JSX.Element
                   form.setFieldValue("net_unit_price", value);
                 }}
                 unit={CURRENCY}
+                required
               />
               <Autocomplete
                 {...form.getInputProps("unit")}

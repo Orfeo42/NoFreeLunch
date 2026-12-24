@@ -11,14 +11,13 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/customer"
 	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
 	"github.com/Orfeo42/NoFreeLunch/internal/order"
-	"github.com/Orfeo42/NoFreeLunch/internal/settings"
 	"github.com/Orfeo42/NoFreeLunch/internal/stock"
 	"github.com/Orfeo42/NoFreeLunch/internal/testdb"
 )
 
 func promise(t *testing.T, db *sqlx.DB, productID int64, quantities ...string) int64 {
 	t.Helper()
-	buyer, err := customer.NewService(db, settings.NewService(db)).Create(t.Context(),
+	buyer, err := customer.NewService(db).Create(t.Context(),
 		customer.Details{
 			Kind: customer.KindBusiness, Name: "Acme Example", Address: check.Address{Country: "IT"},
 		}, 0)

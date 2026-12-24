@@ -43,6 +43,7 @@ export const SettingField = ({ setting, value, error, onChange }: Props): JSX.El
             unit={unit === undefined ? undefined : unitFor(unit, parseWholeNumber(text))}
             value={text}
             onChange={onChange}
+            required
           />
         );
       }

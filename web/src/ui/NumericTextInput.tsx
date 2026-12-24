@@ -8,7 +8,10 @@ export type NumericInputProps = {
   description?: string;
   error?: ReactNode;
   unit?: string;
+  required?: boolean;
   ref?: Ref<HTMLInputElement>;
+  size?: string;
+  "aria-label"?: string;
   "data-path"?: string;
   "data-autofocus"?: boolean;
 };
@@ -24,19 +27,26 @@ export const NumericTextInput = ({
   description,
   error,
   unit,
+  required = false,
   ref,
+  size,
+  "aria-label": accessibleLabel,
   inputMode,
   "data-path": dataPath,
   "data-autofocus": autofocus,
 }: Props): JSX.Element => (
   <TextInput
     ref={ref}
+    size={size}
+    aria-label={accessibleLabel}
     type="text"
     inputMode={inputMode}
     data-path={dataPath}
     data-autofocus={autofocus}
     autoComplete="off"
     label={label}
+    withAsterisk={required}
+    aria-required={required || undefined}
     description={description}
     error={error}
     value={value}

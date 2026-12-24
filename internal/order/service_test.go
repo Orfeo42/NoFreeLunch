@@ -15,7 +15,6 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/order"
 	"github.com/Orfeo42/NoFreeLunch/internal/pricing"
 	"github.com/Orfeo42/NoFreeLunch/internal/product"
-	"github.com/Orfeo42/NoFreeLunch/internal/settings"
 	"github.com/Orfeo42/NoFreeLunch/internal/testdb"
 	"github.com/Orfeo42/NoFreeLunch/internal/vatrate"
 )
@@ -49,7 +48,7 @@ func reset(t *testing.T, db *sqlx.DB) *order.Service {
 }
 
 func customers(db *sqlx.DB) *customer.Service {
-	return customer.NewService(db, settings.NewService(db))
+	return customer.NewService(db)
 }
 
 func addCustomer(t *testing.T, db *sqlx.DB, name string) int64 {
