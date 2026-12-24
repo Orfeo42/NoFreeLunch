@@ -37,14 +37,14 @@ const (
 	invoiceColumns = `i.id, i.kind, i.order_id, ` + orderNumber + ` AS order_number, ` + orderYear + ` AS order_year,
 			i.customer_id, ` + customerName + ` AS customer_name,
 			to_char(i.invoice_date, 'YYYY-MM-DD') AS invoice_date,
-			coalesce(to_char(i.due_date, 'YYYY-MM-DD'), '') AS due_date, i.number_mark, i.imported_at IS NOT NULL AS imported,
+			to_char(i.due_date, 'YYYY-MM-DD') AS due_date, i.number_mark, i.imported_at IS NOT NULL AS imported,
 			` + statusColumn + ` AS status, i.number, i.year, coalesce(b.owed_cents, 0) AS owed_cents,
 			` + paymentStatusColumn + ` AS payment_status`
 	invoiceTables = ` FROM invoices AS i
 		JOIN customers AS c ON c.id = i.customer_id
 		LEFT JOIN orders AS o ON o.id = i.order_id
 		LEFT JOIN invoice_balances AS b ON b.invoice_id = i.id`
-	selectInvoice = "SELECT " + invoiceColumns + `, i.notes, i.version, i.issued_at, i.cancelled_at,
+	selectInvoice = "SELECT " + invoiceColumns + `, i.gross_cents, i.notes, i.version, i.issued_at, i.cancelled_at,
 			i.cancel_reason, i.document, coalesce(b.paid_cents, 0) AS paid_cents,
 			coalesce(b.credited_cents, 0) AS credited_cents, i.credited_invoice_id, cr.number AS credited_number,
 			cr.year AS credited_year, cr.number_mark AS credited_number_mark,
@@ -144,28 +144,29 @@ const (
 )
 
 type Invoice struct {
-	ID           int64                  `json:"id" db:"id"`
-	OrderID      *int64                 `json:"order_id" db:"order_id"`
-	OrderNumber  *int64                 `json:"order_number" db:"order_number"`
-	OrderYear    *int64                 `json:"order_year" db:"order_year"`
-	CustomerID   int64                  `json:"customer_id" db:"customer_id"`
-	CustomerName string                 `json:"customer_name" db:"customer_name"`
-	Date         string                 `json:"date" db:"invoice_date" format:"date"`
-	DueDate      string                 `json:"due_date" db:"due_date" format:"date"`
-	Status       Status                 `json:"status" db:"status" enum:"cancelled,draft,issued"`
-	Notes        string                 `json:"notes" db:"notes"`
-	Lines        []InvoiceLine          `json:"lines" db:"-" nullable:"false"`
-	Totals       pricing.DocumentTotals `json:"totals" db:"-"`
-	Version      int64                  `json:"version" db:"version"`
-	Number       *int64                 `json:"number" db:"number"`
-	Year         *int64                 `json:"year" db:"year"`
-	IssuedAt     *time.Time             `json:"issued_at" db:"issued_at"`
-	CancelledAt  *time.Time             `json:"cancelled_at" db:"cancelled_at"`
-	CancelReason string                 `json:"cancel_reason" db:"cancel_reason"`
-	Company      *InvoiceCompany        `json:"company" db:"-"`
-	Customer     *InvoiceCustomer       `json:"customer" db:"-"`
-	PaidCents    amount.Money           `json:"paid_cents" db:"paid_cents"`
-	OwedCents    amount.Money           `json:"owed_cents" db:"owed_cents"`
+	ID           int64                   `json:"id" db:"id"`
+	OrderID      *int64                  `json:"order_id" db:"order_id"`
+	OrderNumber  *int64                  `json:"order_number" db:"order_number"`
+	OrderYear    *int64                  `json:"order_year" db:"order_year"`
+	CustomerID   int64                   `json:"customer_id" db:"customer_id"`
+	CustomerName string                  `json:"customer_name" db:"customer_name"`
+	Date         string                  `json:"date" db:"invoice_date" format:"date"`
+	DueDate      *string                 `json:"due_date" db:"due_date" format:"date"`
+	Status       Status                  `json:"status" db:"status" enum:"cancelled,draft,issued"`
+	Notes        string                  `json:"notes" db:"notes"`
+	Lines        []InvoiceLine           `json:"lines" db:"-" nullable:"false"`
+	Totals       *pricing.DocumentTotals `json:"totals" db:"-"`
+	GrossCents   amount.Money            `json:"gross_cents" db:"gross_cents"`
+	Version      int64                   `json:"version" db:"version"`
+	Number       *int64                  `json:"number" db:"number"`
+	Year         *int64                  `json:"year" db:"year"`
+	IssuedAt     *time.Time              `json:"issued_at" db:"issued_at"`
+	CancelledAt  *time.Time              `json:"cancelled_at" db:"cancelled_at"`
+	CancelReason string                  `json:"cancel_reason" db:"cancel_reason"`
+	Company      *InvoiceCompany         `json:"company" db:"-"`
+	Customer     *InvoiceCustomer        `json:"customer" db:"-"`
+	PaidCents    amount.Money            `json:"paid_cents" db:"paid_cents"`
+	OwedCents    amount.Money            `json:"owed_cents" db:"owed_cents"`
 
 	PaymentStatus *PaymentStatus `json:"payment_status" db:"payment_status"`
 	Payments      []Payment      `json:"payments" db:"-" nullable:"false"`
@@ -240,7 +241,7 @@ type Summary struct {
 	CustomerID   int64        `json:"customer_id" db:"customer_id"`
 	CustomerName string       `json:"customer_name" db:"customer_name"`
 	Date         string       `json:"date" db:"invoice_date" format:"date"`
-	DueDate      string       `json:"due_date" db:"due_date" format:"date"`
+	DueDate      *string      `json:"due_date" db:"due_date" format:"date"`
 	Status       Status       `json:"status" db:"status" enum:"cancelled,draft,issued"`
 	GrossCents   amount.Money `json:"gross_cents" db:"gross_cents"`
 	Number       *int64       `json:"number" db:"number"`
@@ -393,17 +394,20 @@ func (s *Service) canCredit(ctx context.Context, shown Invoice) (bool, error) {
 }
 
 func (s *Service) fromDraft(ctx context.Context, found record) (Invoice, error) {
-	var err error
-	found.Lines, found.Totals, err = readLines(ctx, s.db, found.ID)
-	if err != nil || found.CreditedInvoiceID == nil {
-		return found.Invoice, err
+	lines, totals, err := readLines(ctx, s.db, found.ID)
+	if err != nil {
+		return Invoice{}, err
+	}
+	found.Lines, found.Totals = lines, &totals
+	if found.CreditedInvoiceID == nil {
+		return found.Invoice, nil
 	}
 	credited, source, err := s.viewCredited(ctx, *found.CreditedInvoiceID)
 	if err != nil {
 		return Invoice{}, err
 	}
 	if credited.Status == StatusIssued {
-		found.Totals = source.limitVAT(found.Totals)
+		found.Totals = new(source.limitVAT(totals))
 	}
 	return found.Invoice, nil
 }
@@ -455,7 +459,10 @@ func fromDocument(found record) (Invoice, error) {
 	issued.Company, issued.Customer = shown.Company, &shown.Customer
 	issued.CustomerName = shown.Customer.Name
 	issued.OrderNumber, issued.OrderYear = shown.OrderNumber, shown.OrderYear
-	issued.Lines, issued.Totals = shown.Lines, shown.Totals
+	issued.Lines = shown.Lines
+	if !issued.Imported {
+		issued.Totals = &shown.Totals
+	}
 	issued.CreditedInvoice = shown.CreditedInvoice
 	return issued, nil
 }

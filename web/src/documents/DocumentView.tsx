@@ -12,19 +12,19 @@ import type { Totals } from "./useDocumentTotals";
 type Props = {
   details: { label: string; value: ReactNode }[];
   lines: DocumentLine[];
-  totals: Totals;
+  totals: Totals | null;
+  grossCents: number;
   notes: string;
   lineNotes?: ReadonlyMap<number, string>;
-  grossOnly?: boolean;
 };
 
 export const DocumentView = ({
   details,
   lines,
   totals,
+  grossCents,
   notes,
   lineNotes,
-  grossOnly = false,
 }: Props): JSX.Element => {
   const { t } = useTranslation();
 
@@ -40,11 +40,11 @@ export const DocumentView = ({
           ))}
         </dl>
       </TitledCard>
-      {grossOnly ? (
+      {totals === null ? (
         <TitledCard title={t("documents.total")}>
           <Stack gap={0} align="flex-start">
             <Text size="xl" fw={700}>
-              <Amount cents={totals.gross_cents} />
+              <Amount cents={grossCents} />
             </Text>
             <Text size="sm" c="dimmed">
               {t("documents.vatUnspecified")}

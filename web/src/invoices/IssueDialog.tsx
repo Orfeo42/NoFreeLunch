@@ -272,7 +272,7 @@ export const IssueDialog = ({ invoice, query, onClose, onIssued }: Props): JSX.E
             <div>
               <dt>{t("invoicesPage.total")}</dt>
               <dd>
-                <Amount cents={invoice.totals.gross_cents} />
+                <Amount cents={Math.abs(invoice.gross_cents)} />
               </dd>
             </div>
           </dl>

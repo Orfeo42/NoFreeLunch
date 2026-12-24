@@ -181,7 +181,10 @@ func TestMigrate(t *testing.T) {
 			INSERT INTO credit_uses (credit_note_id, invoice_id, used_on, amount_cents)
 				VALUES (3, 2, DATE '2024-03-10', 1);
 			INSERT INTO imports (file_sha256, customers, invoices, credit_notes, cash_receipts)
-				VALUES ('sum', 1, 2, 1, 0);`)
+				VALUES ('sum', 1, 2, 1, 1);
+			INSERT INTO cash_receipts (receipt_date, gross_cents, method, imported_at)
+				VALUES (DATE '2024-03-10', 1, 'cash', transaction_timestamp());
+			INSERT INTO cash_receipts (receipt_date, gross_cents, method) VALUES (DATE '2024-03-10', 2, 'cash');`)
 		require.NoError(t, err)
 		_, err = db.ExecContext(t.Context(),
 			"INSERT INTO imports (file_sha256, customers, invoices, credit_notes, cash_receipts) VALUES ('s', 0, 0, 0, 0)")
@@ -198,6 +201,9 @@ func TestMigrate(t *testing.T) {
 		assert.True(t, exists(t, db, "SELECT count(*) = 0 FROM invoices"))
 		assert.True(t, exists(t, db, "SELECT count(*) = 0 FROM payments"))
 		assert.True(t, exists(t, db, "SELECT to_regclass('imports') IS NULL"))
+		assert.True(t, exists(t, db, "SELECT count(*) = 1 AND sum(gross_cents) = 2 FROM cash_receipts"))
+		_, err = db.ExecContext(t.Context(), "DELETE FROM cash_receipts")
+		require.ErrorContains(t, err, "can only be cancelled")
 		require.NoError(t, Migrate(t.Context(), db))
 		assert.True(t, exists(t, db, "SELECT to_regclass('imports_once') IS NOT NULL"))
 	})

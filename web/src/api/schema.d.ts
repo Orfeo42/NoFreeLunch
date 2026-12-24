@@ -962,7 +962,9 @@ export interface components {
             /** Format: date */
             date: string;
             /** Format: date */
-            due_date: string;
+            due_date: string | null;
+            /** Format: int64 */
+            gross_cents: number;
             /** Format: int64 */
             id: number;
             imported: boolean;
@@ -990,7 +992,7 @@ export interface components {
             payments: components["schemas"]["Payment"][];
             /** @enum {string} */
             status: "cancelled" | "draft" | "issued";
-            totals: components["schemas"]["DocumentTotals"];
+            totals: components["schemas"]["DocumentTotals"] | null;
             /** Format: int64 */
             version: number;
             /** Format: int64 */
@@ -1089,7 +1091,7 @@ export interface components {
             /** Format: date */
             date: string;
             /** Format: date */
-            due_date: string;
+            due_date: string | null;
             /** Format: int64 */
             gross_cents: number;
             /** Format: int64 */

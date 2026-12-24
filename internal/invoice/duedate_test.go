@@ -104,7 +104,7 @@ func TestDueDateLeftEmpty(t *testing.T) {
 
 		created := create(t, service, undated(withTerms(t, db, 60)))
 
-		assert.Equal(t, "2026-05-09", created.DueDate)
+		assert.Equal(t, new("2026-05-09"), created.DueDate)
 	})
 
 	t.Run("a customer without terms", func(t *testing.T) {
@@ -112,7 +112,7 @@ func TestDueDateLeftEmpty(t *testing.T) {
 
 		created := create(t, service, undated(1))
 
-		assert.Equal(t, dueDay, created.DueDate)
+		assert.Equal(t, new(dueDay), created.DueDate)
 	})
 
 	t.Run("a customer with terms of zero days", func(t *testing.T) {
@@ -120,7 +120,7 @@ func TestDueDateLeftEmpty(t *testing.T) {
 
 		created := create(t, service, undated(withTerms(t, db, 0)))
 
-		assert.Equal(t, today, created.DueDate)
+		assert.Equal(t, new(today), created.DueDate)
 	})
 
 	t.Run("on saving again", func(t *testing.T) {
@@ -132,7 +132,7 @@ func TestDueDateLeftEmpty(t *testing.T) {
 		saved, err := service.Update(t.Context(), created.ID, made, 1)
 
 		require.NoError(t, err)
-		assert.Equal(t, "2026-03-31", saved.DueDate)
+		assert.Equal(t, new("2026-03-31"), saved.DueDate)
 	})
 
 	t.Run("an unknown customer", func(t *testing.T) {
@@ -157,6 +157,6 @@ func TestDueDateLeftEmpty(t *testing.T) {
 
 		created := create(t, service, made)
 
-		assert.Equal(t, "2100-12-31", created.DueDate)
+		assert.Equal(t, new("2100-12-31"), created.DueDate)
 	})
 }

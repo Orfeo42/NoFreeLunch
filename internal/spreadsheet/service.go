@@ -37,7 +37,7 @@ type importRecord struct {
 }
 
 type reading struct {
-	ignored []string
+	skipped leftOut
 	listed  []string
 	sha256  string
 	made    plan
@@ -95,7 +95,7 @@ func (s *Service) read(file io.Reader) (reading, error) {
 		return reading{}, err
 	}
 	digest := sha256.New()
-	book, err := readWorkbook(io.TeeReader(file, digest))
+	book, err := readWorkbook(io.TeeReader(file, digest), today.Year())
 	if err != nil {
 		return reading{}, err
 	}
@@ -104,7 +104,7 @@ func (s *Service) read(file io.Reader) (reading, error) {
 		return reading{}, err
 	}
 	return reading{
-		ignored: book.ignored, listed: book.customers, sha256: hex.EncodeToString(digest.Sum(nil)), made: made,
+		skipped: book.leftOut, listed: book.customers, sha256: hex.EncodeToString(digest.Sum(nil)), made: made,
 	}, nil
 }
 
@@ -113,7 +113,7 @@ func preview(ctx context.Context, tx *sqlx.Tx, read reading, report io.Writer) (
 	if err != nil {
 		return survey{}, err
 	}
-	if _, err := io.WriteString(report, toReport(read.made, read.ignored, found.customers, found.taken)); err != nil {
+	if _, err := io.WriteString(report, toReport(read.made, read.skipped, found.customers, found.taken)); err != nil {
 		return survey{}, apperr.Wrap(err, "write import report")
 	}
 	if found.done {

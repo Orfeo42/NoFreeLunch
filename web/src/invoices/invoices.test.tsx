@@ -170,6 +170,7 @@ const issued = (change: Partial<Invoice> = {}): Invoice =>
       logo_version: "",
     },
     totals: { net_cents: 800, vat_cents: 176, gross_cents: 976, vat_summary: [] },
+    gross_cents: 976,
     version: 2,
     ...change,
   });
@@ -1612,7 +1613,7 @@ describe("draft issued elsewhere", () => {
 const imported = (change: Partial<Invoice> = {}): Invoice =>
   issued({
     imported: true,
-    due_date: "",
+    due_date: null,
     lines: [],
     company: null,
     customer: {
@@ -1624,7 +1625,8 @@ const imported = (change: Partial<Invoice> = {}): Invoice =>
       email: "",
       phone: "",
     },
-    totals: { net_cents: 0, vat_cents: 0, gross_cents: 976, vat_summary: [] },
+    totals: null,
+    gross_cents: 976,
     owed_cents: 976,
     payment_status: "unpaid",
     ...change,
@@ -1709,7 +1711,7 @@ describe("imported invoice", () => {
         number_mark: "E",
         imported: true,
         year: 2026,
-        due_date: "",
+        due_date: null,
         order_id: null,
         order_number: null,
         order_year: null,

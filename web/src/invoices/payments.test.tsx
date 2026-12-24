@@ -44,6 +44,7 @@ const invoice = (payments: Payment[] = [], change: Partial<Invoice> = {}): Invoi
     year: 2026,
     issued_at: "2026-03-10T10:00:00Z",
     totals: { net_cents: 100000, vat_cents: 22000, gross_cents: 122000, vat_summary: [] },
+    gross_cents: 122000,
     version: 2,
     payments,
     paid_cents: paid,
@@ -523,7 +524,7 @@ describe("customer balance", () => {
   });
 
   it("leaves out the due date of an invoice that has none", async () => {
-    server.summaries = [summary(4, { number_mark: "E", imported: true, due_date: "" })];
+    server.summaries = [summary(4, { number_mark: "E", imported: true, due_date: null })];
 
     testRoutes(routes, "/customers/1");
 

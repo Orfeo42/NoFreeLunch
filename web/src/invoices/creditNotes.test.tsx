@@ -56,6 +56,7 @@ const issuedInvoice = (change: Partial<Invoice> = {}): Invoice => ({
   issued_at: "2026-03-10T10:00:00Z",
   lines: [line(1), line(2, { product_id: null, product_code: "", description: "Posa" })],
   totals: { net_cents: 1600, vat_cents: 352, gross_cents: 1952, vat_summary: [] },
+  gross_cents: 1952,
   owed_cents: 1952,
   payment_status: "unpaid",
   version: 2,
@@ -91,6 +92,7 @@ const creditNote = (change: Partial<Invoice> = {}): Invoice => ({
   credited_invoice: { id: 7, number: 12, number_mark: "", year: 2026, date: "2026-03-10" },
   lines: [line(11, { credited_line_id: 1, returned: true })],
   totals: { net_cents: 800, vat_cents: 176, gross_cents: 976, vat_summary: [] },
+  gross_cents: -976,
   owed_cents: -476,
   credited_cents: 500,
   payment_status: "credit_left",
@@ -952,14 +954,18 @@ describe("imported documents and marked numbers", () => {
       imported: true,
       credited_invoice: null,
       lines: [],
-      due_date: "",
-      totals: { net_cents: 0, vat_cents: 0, gross_cents: -976, vat_summary: [] },
+      due_date: null,
+      totals: null,
+      gross_cents: -976,
     });
 
     await openPage("/invoices/9", "Nota di credito 13/2026");
 
     expect(screen.getByText("Importata dal foglio Excel")).toBeInTheDocument();
-    expect(region("Totale")).toHaveTextContent("-9,76");
+    expect(region("Totale")).toHaveTextContent("9,76");
+    expect(region("Totale")).not.toHaveTextContent("-9,76");
+    expect(region("Credito")).toHaveTextContent("9,76");
+    expect(region("Credito")).not.toHaveTextContent("-9,76");
     expect(screen.queryByRole("region", { name: "Righe" })).not.toBeInTheDocument();
     expect(button("Usa il credito")).toBeInTheDocument();
   });
@@ -967,7 +973,7 @@ describe("imported documents and marked numbers", () => {
   it("offers an invoice without a due date for the credit", async () => {
     const user = userEvent.setup();
     server.summaries = [
-      { ...owedSummary(8, 300), number_mark: "E", imported: true, due_date: "" },
+      { ...owedSummary(8, 300), number_mark: "E", imported: true, due_date: null },
       owedSummary(10, 900),
     ];
     await openPage("/invoices/9", "Nota di credito 13/2026");

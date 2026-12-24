@@ -120,7 +120,7 @@ export const Payments = ({ invoice, query }: Props): JSX.Element => {
               <div>
                 <dt>{t("invoicesPage.total")}</dt>
                 <dd>
-                  <Amount cents={invoice.totals.gross_cents} />
+                  <Amount cents={Math.abs(invoice.gross_cents)} />
                 </dd>
               </div>
               {creditNote ? (

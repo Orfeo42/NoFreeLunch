@@ -55,8 +55,8 @@ func assertUnusable(t *testing.T, row sheetRow, reason string) {
 }
 
 func TestToPlan(t *testing.T) {
-	t.Run("rule 1: a row without customer, numbers and amount is empty", func(t *testing.T) {
-		made := planned(t, sheetRow{line: 2, date: "1", note: "stray", method: "bonifico"})
+	t.Run("rule 1: a row with a date only is empty", func(t *testing.T) {
+		made := planned(t, sheetRow{line: 2, date: "1"})
 
 		assert.Equal(t, 1, made.years[0].empty)
 		assert.Empty(t, made.issues)
@@ -69,12 +69,53 @@ func TestToPlan(t *testing.T) {
 		assert.Empty(t, made.issues)
 	})
 
-	t.Run("rule 1: a paid amount on an empty row is reported", func(t *testing.T) {
+	t.Run("rule 1: a computed paid amount on an empty row is reported", func(t *testing.T) {
 		made := planned(t, sheetRow{line: 2, paid: "5"})
 
 		assert.Equal(t, 1, made.years[0].empty)
 		assert.Equal(t, amount.Money(500), made.years[0].notTakenPaidCents)
 		assert.Equal(t, []string{"empty row with a paid amount, not imported"}, reasons(made))
+	})
+
+	t.Run("rule 1: a typed value without customer, number and amount is listed", func(t *testing.T) {
+		made := planned(t, sheetRow{line: 2, paid: "5", note: "stray", typed: true})
+
+		assert.Equal(t, 1, made.years[0].unusable)
+		assert.Zero(t, made.years[0].empty)
+		assert.Equal(t, amount.Money(500), made.years[0].notTakenPaidCents)
+		assert.Equal(t, []string{"no customer, number and amount"}, reasons(made))
+	})
+
+	t.Run("rule 1: digits as text in the amount cell are text", func(t *testing.T) {
+		row := invoiceRow(t)
+		row.asText.amount = true
+		assertUnusable(t, row, "text in the amount cell")
+	})
+
+	t.Run("rule 2: digits as text in the date cell are not a date", func(t *testing.T) {
+		row := invoiceRow(t)
+		row.asText.date = true
+		assertUnusable(t, row, "invoice date is not a date")
+	})
+
+	t.Run("rule 2: a date after today on an invoice", func(t *testing.T) {
+		row := sheetRow{line: 2, customer: customerName, date: serial(t, "2026-03-11"), number: "1", amount: "1"}
+
+		made, err := toPlan(workbook{years: []yearSheet{{year: 2026, rows: []sheetRow{row}}}}, today)
+
+		require.NoError(t, err)
+		assert.Empty(t, made.documents)
+		assert.Equal(t, []string{"invoice date after today"}, reasons(made))
+	})
+
+	t.Run("rule 2: a date after today on a cash receipt", func(t *testing.T) {
+		row := sheetRow{line: 2, date: serial(t, "2026-03-11"), amount: "1"}
+
+		made, err := toPlan(workbook{years: []yearSheet{{year: 2026, rows: []sheetRow{row}}}}, today)
+
+		require.NoError(t, err)
+		assert.Empty(t, made.receipts)
+		assert.Equal(t, []string{"invoice date after today"}, reasons(made))
 	})
 
 	t.Run("rule 1: no amount", func(t *testing.T) {
@@ -301,6 +342,60 @@ func TestToPlan(t *testing.T) {
 		assert.Empty(t, settlement.Note)
 	})
 
+	t.Run("rule 9: digits as text in the paid cell are no payment", func(t *testing.T) {
+		row := invoiceRow(t)
+		row.paid, row.asText.paid = "10", true
+
+		made := planned(t, row)
+
+		assert.Nil(t, onlyDocument(t, made).Settlement)
+		assert.Equal(t, []string{"paid amount is not a usable number, payment not imported"}, reasons(made))
+	})
+
+	t.Run("rule 10: an unreadable payment date is noted and counted apart", func(t *testing.T) {
+		row := invoiceRow(t)
+		row.paid, row.paidOn, row.asText.paidOn = "10", "primavera", true
+
+		made := planned(t, row)
+
+		settlement := onlyDocument(t, made).Settlement
+		assert.Equal(t, testDate, settlement.Date)
+		assert.Equal(t, "Data di pagamento non leggibile nel file: primavera", settlement.Note)
+		assert.Equal(t, 1, made.years[0].unreadablePaidOn)
+		assert.Zero(t, made.years[0].missingPaidOn)
+		assert.Equal(t, []string{"payment date unusable"}, reasons(made))
+	})
+
+	t.Run("rule 10: a payment date without a paid amount is listed", func(t *testing.T) {
+		row := invoiceRow(t)
+		row.paidOn = serial(t, testDate)
+
+		assert.Equal(t, []string{"payment date without a paid amount"}, reasons(planned(t, row)))
+	})
+
+	t.Run("every cell of a cash receipt is checked", func(t *testing.T) {
+		row := invoiceRow(t)
+		row.number, row.paid, row.paidOn, row.expected = "", "saldato", "ieri", "domani"
+
+		made := planned(t, row)
+
+		require.Len(t, made.receipts, 1)
+		assert.Equal(t, []string{
+			"paid amount is not a usable number, payment not imported", "payment date unusable",
+			"expected payment date unusable, no due date",
+		}, reasons(made))
+	})
+
+	t.Run("the cells of a refused row are listed before the refusal", func(t *testing.T) {
+		row := invoiceRow(t)
+		row.date, row.paid, row.expected = "", "saldato", "domani"
+
+		assert.Equal(t, []string{
+			"paid amount is not a usable number, payment not imported",
+			"expected payment date unusable, no due date", "no invoice date",
+		}, reasons(planned(t, row)))
+	})
+
 	t.Run("rule 10: no payment date takes the invoice date without listing", func(t *testing.T) {
 		row := invoiceRow(t)
 		row.paid = "10"
@@ -320,8 +415,10 @@ func TestToPlan(t *testing.T) {
 
 		made := planned(t, row)
 
-		assert.Equal(t, testDate, onlyDocument(t, made).Settlement.Date)
-		assert.Equal(t, []string{"payment date unusable, invoice date used"}, reasons(made))
+		settlement := onlyDocument(t, made).Settlement
+		assert.Equal(t, testDate, settlement.Date)
+		assert.Equal(t, "Data di pagamento non leggibile nel file: 2026-03-11", settlement.Note)
+		assert.Equal(t, []string{"payment date unusable"}, reasons(made))
 	})
 
 	t.Run("rule 10: a payment date before 2021 is listed", func(t *testing.T) {

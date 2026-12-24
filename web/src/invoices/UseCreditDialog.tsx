@@ -264,7 +264,7 @@ export const UseCreditDialog = ({ invoice, query, onClose, onUsed }: Props): JSX
                       data={data.items.map((item) => ({
                         value: String(item.id),
                         label:
-                          item.due_date === ""
+                          item.due_date === null
                             ? t("creditNotes.undatedInvoiceOption", {
                                 number: invoiceNumber(item),
                                 amount: formatAmount(item.owed_cents),

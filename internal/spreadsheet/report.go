@@ -7,11 +7,9 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/invoice"
 )
 
-func toReport(made plan, ignored []string, customers matching, taken []invoice.Number) string {
+func toReport(made plan, skipped leftOut, customers matching, taken []invoice.Number) string {
 	var text strings.Builder
-	if len(ignored) > 0 {
-		fmt.Fprintf(&text, "Ignored sheets: %s\n", strings.Join(ignored, ", "))
-	}
+	writeLeftOut(&text, skipped)
 	for _, year := range made.years {
 		writeYear(&text, year)
 	}
@@ -37,6 +35,19 @@ func toReport(made plan, ignored []string, customers matching, taken []invoice.N
 	return text.String()
 }
 
+func writeLeftOut(text *strings.Builder, skipped leftOut) {
+	if len(skipped.ignored) > 0 {
+		listed := make([]string, 0, len(skipped.ignored))
+		for _, sheet := range skipped.ignored {
+			listed = append(listed, fmt.Sprintf("%s (%d rows)", sheet.name, sheet.rows))
+		}
+		fmt.Fprintf(text, "Ignored sheets: %s\n", strings.Join(listed, ", "))
+	}
+	if len(skipped.hidden) > 0 {
+		fmt.Fprintf(text, "Hidden sheets: %s\n", strings.Join(skipped.hidden, ", "))
+	}
+}
+
 func writeYear(text *strings.Builder, year yearTotals) {
 	fmt.Fprintf(text, "\nYear %d\n", year.year)
 	fmt.Fprintf(text, "  rows read: %d\n", year.read)
@@ -46,6 +57,7 @@ func writeYear(text *strings.Builder, year yearTotals) {
 	fmt.Fprintf(text, "  cash receipts: %d\n", year.receipts)
 	fmt.Fprintf(text, "  unusable rows: %d\n", year.unusable)
 	fmt.Fprintf(text, "  payments without a date in the file: %d\n", year.missingPaidOn)
+	fmt.Fprintf(text, "  payments with an unreadable date in the file: %d\n", year.unreadablePaidOn)
 	fmt.Fprintf(text, "  amounts in the file: %s\n", year.fileCents)
 	fmt.Fprintf(text, "  invoiced total: %s\n", year.invoicedCents)
 	fmt.Fprintf(text, "  cash receipt total: %s\n", year.receiptCents)

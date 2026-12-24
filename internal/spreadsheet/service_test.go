@@ -213,6 +213,24 @@ func TestImport(t *testing.T) {
 		assert.Zero(t, made.count(t))
 	})
 
+	t.Run("stamps the imported cash receipts and lists the sheets left out", func(t *testing.T) {
+		made := newSystem(t)
+		file := newWorkbook(t, nil,
+			fixtureSheet{name: "2024", rows: []sheetRow{{date: "2024-03-04", amount: "8"}}},
+			fixtureSheet{name: "Appunti"}, fixtureSheet{name: "2023"})
+		require.NoError(t, file.SetSheetVisible("2023", false))
+
+		report, err := made.load(t, content(t, file), true)
+
+		require.NoError(t, err)
+		assert.Contains(t, report, "Ignored sheets: Appunti (1 rows)\nHidden sheets: 2023\n")
+		assert.Contains(t, report, "  payments with an unreadable date in the file: 0\n")
+		var stamped int
+		require.NoError(t, made.db.GetContext(t.Context(), &stamped,
+			`SELECT count(*) FROM cash_receipts WHERE imported_at IS NOT NULL`))
+		assert.Equal(t, 1, stamped)
+	})
+
 	t.Run("fails on an unreadable file", func(t *testing.T) {
 		made := newSystem(t)
 
@@ -240,7 +258,7 @@ func TestImportedDocuments(t *testing.T) {
 		assert.Contains(t, body, `"lines":[]`)
 		assert.Contains(t, body, `"company":null`)
 		assert.Contains(t, body, `"customer":{"kind":"business","name":"Alfa Prova","vat_number":"",`)
-		assert.Contains(t, body, `"totals":{"net_cents":0,"vat_cents":0,"gross_cents":12200,"vat_summary":[]}`)
+		assert.Contains(t, body, `"totals":null,"gross_cents":12200,`)
 		assert.Contains(t, body, `"due_date":"2024-04-30"`)
 		assert.Contains(t, body, `"status":"issued"`)
 		assert.Contains(t, body, `"number_mark":""`)
@@ -254,7 +272,7 @@ func TestImportedDocuments(t *testing.T) {
 		response := made.send(t, http.MethodGet, path(marked.ID), "")
 
 		body := response.Body.String()
-		assert.Contains(t, body, `"due_date":""`)
+		assert.Contains(t, body, `"due_date":null`)
 		assert.Contains(t, body, `"number_mark":"E"`)
 		assert.Contains(t, body, `"payment_status":"unpaid"`)
 	})
@@ -264,7 +282,7 @@ func TestImportedDocuments(t *testing.T) {
 
 		body := response.Body.String()
 		assert.Contains(t, body, `"kind":"credit_note"`)
-		assert.Contains(t, body, `"gross_cents":4000`)
+		assert.Contains(t, body, `"gross_cents":-4000`)
 		assert.Contains(t, body, `"credited_cents":1500`)
 		assert.Contains(t, body, `"owed_cents":-2500`)
 		assert.Contains(t, body, `"credit_note_number_mark":"bis"`)
@@ -279,7 +297,7 @@ func TestImportedDocuments(t *testing.T) {
 		assert.Contains(t, body, `"number_mark":"E","imported":true`)
 		assert.Contains(t, body, `"total":4`)
 		assert.Contains(t, body, `"gross_cents":12200`)
-		assert.Less(t, strings.Index(body, `"2024-04-30"`), strings.Index(body, `"due_date":""`))
+		assert.Less(t, strings.Index(body, `"2024-04-30"`), strings.Index(body, `"due_date":null`))
 	})
 
 	t.Run("counts them in the balance", func(t *testing.T) {

@@ -174,7 +174,7 @@ export const IssuedInvoice = ({ invoice, query, focusActions }: Props): JSX.Elem
             { label: t("invoicesPage.customer"), value: invoice.customer_name },
             ...buyerDetails,
             { label: t("invoicesPage.date"), value: <DateText value={invoice.date} /> },
-            ...(creditNote || invoice.due_date === ""
+            ...(creditNote || invoice.due_date === null
               ? []
               : [
                   {
@@ -219,7 +219,7 @@ export const IssuedInvoice = ({ invoice, query, focusActions }: Props): JSX.Elem
             )
           }
           totals={invoice.totals}
-          grossOnly={invoice.imported}
+          grossCents={Math.abs(invoice.gross_cents)}
           notes={invoice.notes}
         />
         {sellerDetails.length === 0 ? null : (

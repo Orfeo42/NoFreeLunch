@@ -121,7 +121,7 @@ The binary takes one optional argument:
 
 ## Import
 
-A one-time import of customers, invoices, credit notes, payments and cash receipts from the bookkeeping spreadsheet: the visible sheets named by a year from 2022 to 2026, and the sheet `Totale per Cliente`. Without `--confirm` it only prints the report and writes nothing. With `--confirm` it writes everything in one transaction, and a second import is refused. The database must be migrated.
+A one-time import of customers, invoices, credit notes, payments and cash receipts from the bookkeeping spreadsheet: the visible sheets named by a year from 2000 to the current one, and the sheet `Totale per Cliente`. The report names the other sheets. Without `--confirm` it only prints the report and writes nothing. With `--confirm` it writes everything in one transaction, and a second import is refused. The database must be migrated.
 
 ```sh
 just import path/to/file.xlsx

@@ -90,7 +90,7 @@ func TestCreditNoteDraft(t *testing.T) {
 		assert.Equal(t, invoice.KindCreditNote, created.Kind)
 		assert.Equal(t, &invoice.CreditedInvoice{ID: source.ID, Number: 1, Year: issuedYear, Date: today},
 			created.CreditedInvoice)
-		assert.Equal(t, today, created.DueDate)
+		assert.Equal(t, new(today), created.DueDate)
 		assert.Equal(t, gross, created.Totals.GrossCents)
 		assert.Equal(t, &source.Lines[0].ID, created.Lines[0].CreditedLineID)
 		assert.Nil(t, created.PaymentStatus)

@@ -15,6 +15,7 @@ import (
 const (
 	firstPaymentDate = "2021-01-01"
 	missingPaidOn    = "Data di pagamento mancante nel file"
+	unreadablePaidOn = "Data di pagamento non leggibile nel file: "
 	markE            = "E"
 )
 
@@ -34,7 +35,7 @@ type issue struct {
 type yearTotals struct {
 	year int
 
-	read, empty, invoices, creditNotes, receipts, unusable, missingPaidOn int
+	read, empty, invoices, creditNotes, receipts, unusable, missingPaidOn, unreadablePaidOn int
 
 	fileCents, invoicedCents, receiptCents, notTakenCents         amount.Money
 	filePaidCents, paidCents, notTakenPaidCents, receiptPaidCents amount.Money
@@ -63,11 +64,12 @@ type pending struct {
 	amount money
 	paid   money
 	date   string
+	paidOn string
+	due    string
 }
 
 func (p pending) isEmpty() bool {
-	withoutAmount := p.amount.state == cellEmpty || (p.amount.state == cellNumber && p.amount.cents == 0)
-	return withoutAmount && p.row.customer == "" && p.row.number == "" && p.row.numberE == ""
+	return p.amount.isNothing() && p.row.customer == "" && p.row.number == "" && p.row.numberE == ""
 }
 
 func toPlan(book workbook, today string) (plan, error) {
@@ -97,19 +99,15 @@ func (t yearTotals) check() error {
 }
 
 func (p *planner) add(row sheetRow, totals *yearTotals) {
-	found := pending{row: row, amount: toMoney(row.amount), paid: toMoney(row.paid)}
+	found := p.toPending(row)
 	totals.fileCents += found.amount.cents
 	totals.filePaidCents += found.paid.cents
+	p.checkCells(totals, found)
 	if found.isEmpty() {
-		totals.empty++
-		totals.notTakenPaidCents += found.paid.cents
-		if found.paid.cents != 0 {
-			p.report(totals, row, "empty row with a paid amount, not imported")
-		}
+		p.skip(totals, found)
 		return
 	}
-	found.date, _ = toDate(row.date, p.date1904)
-	switch reason := refuseRow(found, totals.year); {
+	switch reason := refuseRow(found, totals.year, p.today); {
 	case reason != "":
 		p.reject(totals, found, reason)
 	case row.number == "" && row.numberE == "":
@@ -119,7 +117,51 @@ func (p *planner) add(row sheetRow, totals *yearTotals) {
 	}
 }
 
-func refuseRow(found pending, year int) string {
+func (p *planner) toPending(row sheetRow) pending {
+	found := pending{
+		row: row, amount: toMoney(row.amount, row.asText.amount), paid: toMoney(row.paid, row.asText.paid),
+	}
+	found.date, _ = toDate(row.date, row.asText.date, p.date1904)
+	paidOn, ok := toDate(row.paidOn, row.asText.paidOn, p.date1904)
+	if ok && paidOn >= firstPaymentDate && paidOn <= p.today {
+		found.paidOn = paidOn
+	}
+	if found.date == "" {
+		found.due, _ = toDate(row.expected, row.asText.expected, p.date1904)
+		return found
+	}
+	found.due, _ = toDueDate(row.expected, found.date, row.asText.expected, p.date1904)
+	return found
+}
+
+func (p *planner) checkCells(totals *yearTotals, found pending) {
+	if found.paid.state == cellText || found.paid.state == cellTooLarge {
+		p.report(totals, found.row, "paid amount is not a usable number, payment not imported")
+	}
+	if found.row.paidOn != "" && found.paidOn == "" {
+		p.report(totals, found.row, "payment date unusable")
+	}
+	if found.row.paidOn != "" && found.paid.isNothing() {
+		p.report(totals, found.row, "payment date without a paid amount")
+	}
+	if found.row.expected != "" && found.due == "" {
+		p.report(totals, found.row, "expected payment date unusable, no due date")
+	}
+}
+
+func (p *planner) skip(totals *yearTotals, found pending) {
+	if found.row.typed {
+		p.reject(totals, found, "no customer, number and amount")
+		return
+	}
+	totals.empty++
+	totals.notTakenPaidCents += found.paid.cents
+	if found.paid.cents != 0 {
+		p.report(totals, found.row, "empty row with a paid amount, not imported")
+	}
+}
+
+func refuseRow(found pending, year int, today string) string {
 	switch {
 	case found.amount.state == cellEmpty:
 		return "no amount"
@@ -135,6 +177,8 @@ func refuseRow(found pending, year int) string {
 		return "invoice date is not a date"
 	case !strings.HasPrefix(found.date, strconv.Itoa(year)+"-"):
 		return "invoice date not in the year of the sheet"
+	case found.date > today:
+		return "invoice date after today"
 	}
 	return ""
 }
@@ -197,11 +241,7 @@ func (p *planner) addDocument(totals *yearTotals, found pending) {
 	method, known := toMethod(found.row.method)
 	document.Notes = toNotes(found.row, known)
 	document.Settlement = p.settle(totals, found, method)
-	due, ok := toDueDate(found.row.expected, found.date, p.date1904)
-	if !ok && found.row.expected != "" {
-		p.report(totals, found.row, "expected payment date unusable, no due date")
-	}
-	document.DueDate = due
+	document.DueDate = found.due
 	p.made.documents = append(p.made.documents, document)
 }
 
@@ -240,7 +280,6 @@ func (p *planner) settle(totals *yearTotals, found pending, method invoice.Payme
 	paid, gross := found.paid.cents, found.amount.cents
 	switch {
 	case found.paid.state == cellText || found.paid.state == cellTooLarge:
-		p.report(totals, found.row, "paid amount is not a usable number, payment not imported")
 		return nil
 	case paid == 0:
 		return nil
@@ -257,17 +296,24 @@ func (p *planner) settle(totals *yearTotals, found pending, method invoice.Payme
 	}
 	totals.paidCents += taken
 	settlement := invoice.Settlement{AmountCents: max(taken, -taken), Method: method}
-	date, ok := toDate(found.row.paidOn, p.date1904)
-	if ok && date >= firstPaymentDate && date <= p.today {
-		settlement.Date = date
-		return &settlement
+	switch {
+	case found.paidOn != "":
+		settlement.Date = found.paidOn
+	case found.row.paidOn != "":
+		totals.unreadablePaidOn++
+		settlement.Date, settlement.Note = found.date, unreadablePaidOn+p.written(found.row)
+	default:
+		totals.missingPaidOn++
+		settlement.Date, settlement.Note = found.date, missingPaidOn
 	}
-	totals.missingPaidOn++
-	if found.row.paidOn != "" {
-		p.report(totals, found.row, "payment date unusable, invoice date used")
-	}
-	settlement.Date, settlement.Note = found.date, missingPaidOn
 	return &settlement
+}
+
+func (p *planner) written(row sheetRow) string {
+	if date, ok := toDate(row.paidOn, row.asText.paidOn, p.date1904); ok {
+		return date
+	}
+	return row.paidOn
 }
 
 func toNotes(row sheetRow, knownMethod bool) string {

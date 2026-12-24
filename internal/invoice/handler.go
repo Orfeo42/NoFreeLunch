@@ -188,7 +188,7 @@ type nextNumberOutput struct {
 }
 
 func (Invoice) TransformSchema(_ huma.Registry, schema *huma.Schema) *huma.Schema {
-	for _, name := range []string{"company", "customer", "credited_invoice"} {
+	for _, name := range []string{"company", "customer", "credited_invoice", "totals"} {
 		schema.Properties[name] = &huma.Schema{
 			AnyOf: []*huma.Schema{{Ref: schema.Properties[name].Ref}, {Type: "null"}},
 		}

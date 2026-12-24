@@ -30,7 +30,7 @@ const (
 		"vat_rate":{"id":1,"percentage":"22","description":"Aliquota ordinaria","exemption_reason":"",
 		"archived":false,"version":1}}],"totals":{"net_cents":300,"vat_cents":66,"gross_cents":366,
 		"vat_summary":[{"vat_rate_id":1,"percentage":"22","description":"Aliquota ordinaria",
-		"taxable_cents":300,"vat_cents":66}]},"number":null,"year":null,"issued_at":null,"cancelled_at":null,
+		"taxable_cents":300,"vat_cents":66}]},"gross_cents":366,"number":null,"year":null,"issued_at":null,"cancelled_at":null,
 		"cancel_reason":"","company":null,"customer":null,"paid_cents":0,"owed_cents":0,"payment_status":null,
 		"payments":[],"kind":"invoice","credited_invoice":null,"credit_notes":[],"cancel_block":null,"can_credit":false,"credited_cents":0,
 		"credit_uses":[],"number_mark":"","imported":false}`

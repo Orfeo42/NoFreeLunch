@@ -8,7 +8,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, ApiError } from "../api/client";
 import type { components } from "../api/schema";
-import { invoiceNumber } from "../invoices/invoice";
+import { orderNumber } from "../orders/order";
 import classes from "../ui/cells.module.css";
 import { DataTable } from "../ui/DataTable";
 import { DateText } from "../ui/DateText";
@@ -98,9 +98,8 @@ export const StockCard = ({ productId, onUnsavedChange }: Props): JSX.Element =>
           movement.invoice_year === null ? null : (
             <Anchor component={Link} to={`/invoices/${String(movement.invoice_id)}`} size="sm">
               {t(RETURN_KINDS.has(movement.kind) ? "creditNotes.name" : "invoicesPage.name", {
-                number: invoiceNumber({
+                number: orderNumber({
                   number: movement.invoice_number,
-                  number_mark: "",
                   year: movement.invoice_year,
                 }),
               })}

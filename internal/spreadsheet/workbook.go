@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,8 +15,7 @@ import (
 )
 
 const (
-	firstYear     = 2022
-	lastYear      = 2026
+	firstYear     = 2000
 	customerSheet = "totale per cliente"
 	unzipLimit    = 512 << 20
 )
@@ -30,16 +30,25 @@ const (
 	headingPaidOn   = "data pagamento"
 	headingMethod   = "modalità pagamento"
 	headingExpected = "data pagamento prevista"
-	headingOwed     = "importo da pagare"
 	headingNote     = "note"
-	headingState    = "stato"
 )
 
 type workbook struct {
+	leftOut
+
 	years     []yearSheet
 	customers []string
-	ignored   []string
 	date1904  bool
+}
+
+type leftOut struct {
+	ignored []ignoredSheet
+	hidden  []string
+}
+
+type ignoredSheet struct {
+	name string
+	rows int
 }
 
 type yearSheet struct {
@@ -59,34 +68,40 @@ type sheetRow struct {
 	method   string
 	expected string
 	note     string
+	asText   textCells
+	typed    bool
+}
+
+type textCells struct {
+	date, amount, paid, paidOn, expected bool
 }
 
 type columns struct {
 	customer, date, number, numberE, amount, paid, paidOn, method, expected, note int
 }
 
-func readWorkbook(file io.Reader) (workbook, error) {
+func readWorkbook(file io.Reader, currentYear int) (workbook, error) {
 	opened, err := excelize.OpenReader(file, excelize.Options{
 		RawCellValue: true, UnzipSizeLimit: unzipLimit, UnzipXMLSizeLimit: unzipLimit,
 	})
 	if err != nil {
 		return workbook{}, apperr.Wrap(err, "open workbook")
 	}
-	found, err := readSheets(opened)
+	found, err := readSheets(opened, currentYear)
 	if err := errors.Join(err, apperr.Wrap(opened.Close(), "close workbook")); err != nil {
 		return workbook{}, err
 	}
 	return found, nil
 }
 
-func readSheets(opened *excelize.File) (workbook, error) {
+func readSheets(opened *excelize.File, currentYear int) (workbook, error) {
 	props, err := opened.GetWorkbookProps()
 	if err != nil {
 		return workbook{}, apperr.Wrap(err, "read workbook properties")
 	}
 	found := workbook{date1904: props.Date1904 != nil && *props.Date1904}
 	for _, name := range opened.GetSheetList() {
-		if err := found.addSheet(opened, name); err != nil {
+		if err := found.addSheet(opened, name, currentYear); err != nil {
 			return workbook{}, err
 		}
 	}
@@ -98,29 +113,69 @@ func readSheets(opened *excelize.File) (workbook, error) {
 	return found, nil
 }
 
-func (w *workbook) addSheet(opened *excelize.File, name string) error {
+func (w *workbook) addSheet(opened *excelize.File, name string, currentYear int) error {
 	visible, err := opened.GetSheetVisible(name)
 	if err != nil {
 		return apperr.Wrap(err, "read sheet visibility")
 	}
-	year, yearErr := strconv.Atoi(strings.TrimSpace(name))
+	if !visible {
+		w.hidden = append(w.hidden, name)
+		return nil
+	}
+	year, isYear := toYear(name)
 	switch {
-	case visible && yearErr == nil && year >= firstYear && year <= lastYear:
+	case isYear && year >= firstYear && year <= currentYear:
 		sheet, err := readYear(opened, name, year)
 		if err != nil {
 			return err
 		}
 		w.years = append(w.years, sheet)
-	case visible && normalized(name) == customerSheet:
+	case normalized(name) == customerSheet:
 		w.customers, err = readCustomers(opened, name)
 		return err
 	default:
-		w.ignored = append(w.ignored, name)
+		rows, err := countRows(opened, name)
+		if err != nil {
+			return err
+		}
+		w.ignored = append(w.ignored, ignoredSheet{name: name, rows: rows})
 	}
 	return nil
 }
 
+func toYear(name string) (int, bool) {
+	trimmed := strings.TrimSpace(name)
+	if !regexp.MustCompile(`^\d{4}$`).MatchString(trimmed) {
+		return 0, false
+	}
+	year, err := strconv.Atoi(trimmed)
+	return year, err == nil
+}
+
+func countRows(opened *excelize.File, name string) (int, error) {
+	rows, err := opened.Rows(name)
+	if err != nil {
+		return 0, apperr.Wrap(err, "open ignored sheet")
+	}
+	count := 0
+	for rows.Next() {
+		cells, err := rows.Columns()
+		if err != nil {
+			return 0, errors.Join(apperr.Wrap(err, "read ignored sheet"),
+				apperr.Wrap(rows.Close(), "close ignored sheet"))
+		}
+		if strings.TrimSpace(strings.Join(cells, "")) != "" {
+			count++
+		}
+	}
+	return count, apperr.Wrap(rows.Close(), "close ignored sheet")
+}
+
 func readYear(opened *excelize.File, name string, year int) (yearSheet, error) {
+	kinds, err := openKinds(opened, name)
+	if err != nil {
+		return yearSheet{}, err
+	}
 	rows, err := opened.Rows(name)
 	if err != nil {
 		return yearSheet{}, apperr.Wrap(err, "open year sheet", slog.String("sheet", name))
@@ -129,16 +184,16 @@ func readYear(opened *excelize.File, name string, year int) (yearSheet, error) {
 	var at columns
 	headed := false
 	for line := 1; rows.Next(); line++ {
-		cells, err := rows.Columns()
+		found, err := kinds.scan(rows, line)
 		if err != nil {
 			return yearSheet{}, errors.Join(apperr.Wrap(err, "read year sheet", slog.String("sheet", name)),
 				apperr.Wrap(rows.Close(), "close year sheet"))
 		}
 		switch {
 		case headed:
-			sheet.rows = append(sheet.rows, at.toRow(line, cells))
-		case strings.TrimSpace(strings.Join(cells, "")) != "":
-			at, err = findColumns(cells)
+			sheet.rows = append(sheet.rows, at.toRow(line, found))
+		case strings.TrimSpace(strings.Join(found.cells, "")) != "":
+			at, err = findColumns(found.cells)
 			if err != nil {
 				return yearSheet{}, errors.Join(apperr.Wrap(err, "read year sheet", slog.String("sheet", name)),
 					apperr.Wrap(rows.Close(), "close year sheet"))
@@ -173,7 +228,7 @@ func findColumns(cells []string) (columns, error) {
 	}
 	for _, heading := range []string{
 		headingCustomer, headingDate, headingNumber, headingNumberE, headingAmount, headingPaid, headingPaidOn,
-		headingMethod, headingExpected, headingOwed, headingNote, headingState,
+		headingMethod, headingExpected, headingNote,
 	} {
 		if _, found := positions[heading]; !found {
 			return columns{}, apperr.New(apperr.ErrValidation, "year sheet is missing a heading",
@@ -188,11 +243,13 @@ func findColumns(cells []string) (columns, error) {
 	}, nil
 }
 
-func (c columns) toRow(line int, cells []string) sheetRow {
+func (c columns) toRow(line int, found scannedRow) sheetRow {
+	kinds := found.kinds
+	cells := found.cells
 	cells = append(cells, make([]string, max(0, slices.Max([]int{
 		c.customer, c.date, c.number, c.numberE, c.amount, c.paid, c.paidOn, c.method, c.expected, c.note,
-	})+1-len(cells)))...)
-	return sheetRow{
+	})+1-len(found.cells)))...)
+	row := sheetRow{
 		line:     line,
 		customer: strings.TrimSpace(cells[c.customer]),
 		date:     strings.TrimSpace(cells[c.date]),
@@ -204,7 +261,17 @@ func (c columns) toRow(line int, cells []string) sheetRow {
 		method:   strings.TrimSpace(cells[c.method]),
 		expected: strings.TrimSpace(cells[c.expected]),
 		note:     strings.TrimSpace(cells[c.note]),
+		asText: textCells{
+			date: kinds[c.date].notNumber, amount: kinds[c.amount].notNumber, paid: kinds[c.paid].notNumber,
+			paidOn: kinds[c.paidOn].notNumber, expected: kinds[c.expected].notNumber,
+		},
 	}
+	for _, column := range []int{c.paid, c.paidOn, c.method, c.expected, c.note} {
+		if strings.TrimSpace(cells[column]) != "" && !kinds[column].computed {
+			row.typed = true
+		}
+	}
+	return row
 }
 
 func readCustomers(opened *excelize.File, name string) ([]string, error) {

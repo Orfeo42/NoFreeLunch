@@ -7,9 +7,8 @@ type Props = {
   withTime?: boolean;
 };
 
-export const DateText = ({ value, withTime = false }: Props): JSX.Element | null =>
-  value === "" ? null : (
-    <time className={classes.date} dateTime={value}>
-      {withTime ? formatDateTime(value) : formatDate(value)}
-    </time>
-  );
+export const DateText = ({ value, withTime = false }: Props): JSX.Element => (
+  <time className={classes.date} dateTime={value}>
+    {withTime ? formatDateTime(value) : formatDate(value)}
+  </time>
+);

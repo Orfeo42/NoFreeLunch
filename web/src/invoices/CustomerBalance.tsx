@@ -114,7 +114,7 @@ export const CustomerBalance = ({ customerId }: { customerId: number }): JSX.Ele
                     <Anchor component={Link} to={`/invoices/${String(invoice.id)}`}>
                       {invoiceNumber(invoice)}
                     </Anchor>
-                    {invoice.due_date === "" ? null : (
+                    {invoice.due_date === null ? null : (
                       <span>
                         {t("invoicesPage.dueDate")}: <DateText value={invoice.due_date} />
                       </span>

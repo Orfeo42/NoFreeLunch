@@ -40,12 +40,16 @@ type money struct {
 	rounded bool
 }
 
-func toMoney(text string) money {
+func (m money) isNothing() bool {
+	return m.state == cellEmpty || (m.state == cellNumber && m.cents == 0)
+}
+
+func toMoney(text string, asText bool) money {
 	if text == "" {
 		return money{state: cellEmpty}
 	}
 	value, ok := toDecimal(text)
-	if !ok {
+	if asText || !ok {
 		return money{state: cellText}
 	}
 	if math.Abs(value) > maxCents/centsPerUnit {
@@ -67,9 +71,9 @@ func toDecimal(text string) (float64, bool) {
 	return value, err == nil
 }
 
-func toDate(text string, date1904 bool) (string, bool) {
+func toDate(text string, asText, date1904 bool) (string, bool) {
 	serial, ok := toDecimal(text)
-	if !ok || serial < 1 || serial > maxDateSerial {
+	if asText || !ok || serial < 1 || serial > maxDateSerial {
 		return "", false
 	}
 	found, err := excelize.ExcelDateToTime(serial, date1904)
@@ -79,8 +83,8 @@ func toDate(text string, date1904 bool) (string, bool) {
 	return found.Format(time.DateOnly), true
 }
 
-func toDueDate(text, date string, date1904 bool) (string, bool) {
-	due, ok := toDate(text, date1904)
+func toDueDate(text, date string, asText, date1904 bool) (string, bool) {
+	due, ok := toDate(text, asText, date1904)
 	from, err := time.Parse(time.DateOnly, date)
 	if !ok || err != nil || due < date || due > from.AddDate(0, 0, longestDueDays).Format(time.DateOnly) {
 		return "", false

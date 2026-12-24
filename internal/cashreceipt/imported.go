@@ -11,8 +11,8 @@ import (
 )
 
 const (
-	insertImportedReceipts = `INSERT INTO cash_receipts (receipt_date, gross_cents, method, note)
-		SELECT CAST(r.receipt_date AS date), r.gross_cents, r.method, r.note
+	insertImportedReceipts = `INSERT INTO cash_receipts (receipt_date, gross_cents, method, note, imported_at)
+		SELECT CAST(r.receipt_date AS date), r.gross_cents, r.method, r.note, transaction_timestamp()
 		FROM unnest(CAST(:dates AS text[]), CAST(:gross_cents AS bigint[]), CAST(:methods AS text[]),
 			CAST(:notes AS text[])) AS r(receipt_date, gross_cents, method, note)
 		RETURNING id`
