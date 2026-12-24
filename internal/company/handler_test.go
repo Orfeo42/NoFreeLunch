@@ -112,6 +112,17 @@ func TestRegister(t *testing.T) {
 		assert.Contains(t, response.Body.String(), `{"location":"body.name","code":"required"}`)
 	})
 
+	t.Run("text the database cannot store", func(t *testing.T) {
+		reset(t, db)
+		logs := testutil.CaptureLogs(t)
+
+		response := putCompany(t, handler, strings.Replace(validInput, `"Example"`, `"Private\u0000Name"`, 1))
+
+		assertProblem(t, response, http.StatusUnprocessableEntity, "validation_failed")
+		assert.Contains(t, logs.String(), `"level":"INFO"`)
+		assert.NotContains(t, logs.String(), "Private")
+	})
+
 	t.Run("too long text", func(t *testing.T) {
 		testutil.CaptureLogs(t)
 
