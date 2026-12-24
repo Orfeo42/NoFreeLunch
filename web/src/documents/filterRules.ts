@@ -7,4 +7,6 @@ const isDate = (text: string): boolean => {
   return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(`${text}T`);
 };
 
-export const DOCUMENT_FILTERS = { customer_id: isId, from: isDate, to: isDate };
+export const PERIOD_FILTERS = { from: isDate, to: isDate };
+
+export const DOCUMENT_FILTERS = { customer_id: isId, ...PERIOD_FILTERS };

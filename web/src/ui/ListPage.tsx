@@ -21,6 +21,9 @@ type Props<T> = {
   title: string;
   newLabel?: string;
   newPath?: string;
+  onNew?: () => void;
+  tabs?: ReactNode;
+  summary?: ReactNode;
   filters?: ReactNode;
   emptyAction?: ReactNode;
   searchLabel: string;
@@ -30,13 +33,17 @@ type Props<T> = {
   list: ListState;
   query: UseQueryResult<{ items: T[]; total: number }>;
   columns: DataTableColumn<T>[];
-  rowHref: (record: T) => string;
+  rowHref?: (record: T) => string;
+  onRowClick?: (record: T) => void;
 };
 
 export const ListPage = <T extends { id: string | number }>({
   title,
   newLabel,
   newPath,
+  onNew,
+  tabs,
+  summary,
   filters,
   emptyAction,
   searchLabel,
@@ -47,6 +54,7 @@ export const ListPage = <T extends { id: string | number }>({
   query,
   columns,
   rowHref,
+  onRowClick,
 }: Props<T>): JSX.Element => {
   const { t } = useTranslation();
   const lastPage = Math.max(1, Math.ceil((query.data?.total ?? 0) / LIST_PAGE_SIZE));
@@ -64,16 +72,26 @@ export const ListPage = <T extends { id: string | number }>({
     }
   }, [beyond]);
 
-  const create =
-    newPath === undefined ? undefined : (
-      <Button component={Link} to={newPath} leftSection={<IconPlus size={ICON_SIZE} aria-hidden />}>
+  const newIcon = <IconPlus size={ICON_SIZE} aria-hidden />;
+  let create: JSX.Element | undefined;
+  if (newPath !== undefined) {
+    create = (
+      <Button component={Link} to={newPath} leftSection={newIcon}>
         {newLabel}
       </Button>
     );
+  } else if (onNew !== undefined) {
+    create = (
+      <Button onClick={onNew} leftSection={newIcon}>
+        {newLabel}
+      </Button>
+    );
+  }
 
   return (
     <>
       <PageHeader title={title} actions={create} />
+      {tabs}
       <Stack gap="md">
         <Group align="flex-end" gap="md">
           <SearchField label={searchLabel} value={list.search} onSearch={list.setSearch} />
@@ -93,19 +111,23 @@ export const ListPage = <T extends { id: string | number }>({
           {(data) => {
             if (data.total > 0 || query.isPlaceholderData) {
               return (
-                <DataTable
-                  columns={columns}
-                  records={data.items}
-                  total={data.total}
-                  page={list.page}
-                  pageSize={LIST_PAGE_SIZE}
-                  sort={{ field: list.sort, direction: list.direction }}
-                  onPageChange={list.setPage}
-                  onSortChange={list.setSort}
-                  loading={query.isFetching}
-                  emptyText={t("list.noMatchTitle")}
-                  rowHref={rowHref}
-                />
+                <>
+                  {summary}
+                  <DataTable
+                    columns={columns}
+                    records={data.items}
+                    total={data.total}
+                    page={list.page}
+                    pageSize={LIST_PAGE_SIZE}
+                    sort={{ field: list.sort, direction: list.direction }}
+                    onPageChange={list.setPage}
+                    onSortChange={list.setSort}
+                    loading={query.isFetching}
+                    emptyText={t("list.noMatchTitle")}
+                    rowHref={rowHref}
+                    onRowClick={onRowClick}
+                  />
+                </>
               );
             }
             return list.filtered ? (

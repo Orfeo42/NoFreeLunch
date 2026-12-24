@@ -1,4 +1,4 @@
-import { Alert, Button, Group, NativeSelect, Stack, Text, TextInput } from "@mantine/core";
+import { Alert, Button, Group, Stack, Text, TextInput } from "@mantine/core";
 import { useForm } from "@mantine/form";
 import { useMutation } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
@@ -10,22 +10,12 @@ import { api, ApiError } from "../api/client";
 import type { components } from "../api/schema";
 import { errorMessage } from "../api/errorMessage";
 import { fieldErrors } from "../api/fieldErrors";
-import { i18n } from "../i18n/i18n";
-import { DateInput } from "../ui/DateInput";
-import { decimalText, parseDecimal } from "../ui/decimal";
-import { decimalError } from "../ui/decimalError";
-import { DecimalInput } from "../ui/DecimalInput";
 import { formatAmount } from "../ui/format";
 import { GuardedDialog } from "../ui/GuardedDialog";
 import { today } from "../ui/today";
 import type { Invoice } from "./invoice";
-
-const AMOUNT_DECIMALS = 2;
-const CENTS = 100;
-const CURRENCY = "€";
-const NOTE_LENGTH = 500;
-const FIRST_DATE = "2000-01-01";
-const METHODS = ["bank_transfer", "bank_receipt", "cash", "card", "check", "other"] as const;
+import { amountCents, amountError, amountText, NOTE_LENGTH } from "./paymentAmount";
+import { AmountInput, MethodSelect, PastDateInput } from "./paymentFields";
 
 type PaymentInput = components["schemas"]["PaymentInput"];
 
@@ -43,11 +33,6 @@ type Props = {
   onRecorded: (changed: Invoice) => Promise<void>;
 };
 
-const language = (): string => i18n.resolvedLanguage ?? "it";
-
-const amountText = (cents: number): string =>
-  decimalText((cents / CENTS).toFixed(AMOUNT_DECIMALS), language());
-
 export const PaymentDialog = ({ invoice, query, onClose, onRecorded }: Props): JSX.Element => {
   const { t } = useTranslation();
   const sending = useRef(false);
@@ -60,17 +45,7 @@ export const PaymentDialog = ({ invoice, query, onClose, onRecorded }: Props): J
       note: "",
     },
     validate: {
-      amount_cents: (value) => {
-        if (value.trim() === "") {
-          return t("fieldErrors.required");
-        }
-        return (
-          decimalError(value, AMOUNT_DECIMALS, language()) ??
-          (Number(parseDecimal(value, AMOUNT_DECIMALS, language())) === 0
-            ? t("fieldErrors.invalid")
-            : null)
-        );
-      },
+      amount_cents: amountError,
       date: (value) => (value === "" ? t("fieldErrors.required") : null),
       note: (value) => (value.length > NOTE_LENGTH ? t("fieldErrors.too_long") : null),
     },
@@ -124,14 +99,14 @@ export const PaymentDialog = ({ invoice, query, onClose, onRecorded }: Props): J
         onSubmit={(event) => {
           form.onSubmit(
             (values) => {
-              const amount = parseDecimal(values.amount_cents, AMOUNT_DECIMALS, language());
-              if (amount === null || sending.current) {
+              const cents = amountCents(values.amount_cents);
+              if (cents === null || sending.current) {
                 return;
               }
               sending.current = true;
               setOwedChanged(false);
               save.mutate({
-                body: { ...values, amount_cents: Math.round(Number(amount) * CENTS) },
+                body: { ...values, amount_cents: cents },
                 owed: invoice.owed_cents,
               });
             },
@@ -150,14 +125,13 @@ export const PaymentDialog = ({ invoice, query, onClose, onRecorded }: Props): J
               {t("payments.owedChanged")}
             </Alert>
           ) : null}
-          <DecimalInput
+          <AmountInput
             {...form.getInputProps("amount_cents")}
             label={t("payments.amount")}
             value={form.values.amount_cents}
             onChange={(value) => {
               form.setFieldValue("amount_cents", value);
             }}
-            unit={CURRENCY}
             data-autofocus
             required
           />
@@ -175,21 +149,19 @@ export const PaymentDialog = ({ invoice, query, onClose, onRecorded }: Props): J
               </Button>
             </Group>
           ) : null}
-          <DateInput
+          <PastDateInput
             {...form.getInputProps("date")}
             label={t("payments.date")}
             value={form.values.date}
             onChange={(value) => {
               form.setFieldValue("date", value);
             }}
-            min={FIRST_DATE}
-            max={today()}
             required
           />
-          <NativeSelect
+          <MethodSelect
             {...form.getInputProps("method")}
             label={t("payments.method")}
-            data={METHODS.map((method) => ({ value: method, label: t(`payments.${method}`) }))}
+            first="bank_transfer"
           />
           <TextInput {...form.getInputProps("note")} label={t("payments.note")} />
           {general ? (
