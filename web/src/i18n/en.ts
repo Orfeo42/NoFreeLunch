@@ -116,6 +116,7 @@ export const english: typeof italian = {
     logo: "Logo",
     logoAlt: "Company logo",
     noLogo: "No logo",
+    logoDamaged: "The logo cannot be shown: the file may be damaged.",
     logoHelp: "PNG or JPEG, at most 1 MB, at most 2000 x 2000 pixels.",
     uploadLogo: "Upload logo",
     replaceLogo: "Replace logo",

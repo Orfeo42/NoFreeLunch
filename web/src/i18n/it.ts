@@ -138,6 +138,7 @@ export const italian = {
     logo: "Logo",
     logoAlt: "Logo aziendale",
     noLogo: "Nessun logo",
+    logoDamaged: "Il logo non si può mostrare: il file potrebbe essere danneggiato.",
     logoHelp: "PNG o JPEG, al massimo 1 MB, al massimo 2000 x 2000 pixel.",
     uploadLogo: "Carica logo",
     replaceLogo: "Sostituisci logo",

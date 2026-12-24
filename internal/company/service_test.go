@@ -24,6 +24,7 @@ import (
 
 const (
 	side              = 8
+	signatureLength   = 8
 	tooManyPixels     = 2001
 	hugeSide          = 100000
 	concurrentUpdates = 2
@@ -280,16 +281,24 @@ func TestSaveLogo(t *testing.T) {
 		assertLogoRefused(t, reset(t, db), "image/png", []byte("text"), apperr.ErrUnsupportedMediaType)
 	})
 
+	t.Run("reads nothing after the header", func(t *testing.T) {
+		service := reset(t, db)
+		content := pngImage(t, side, side)
+		damaged := content[:len(content)/2]
+
+		require.NoError(t, service.SaveLogo(t.Context(), "image/png", damaged))
+	})
+
 	t.Run("png without its header", func(t *testing.T) {
 		content := pngImage(t, side, side)
 
-		assertLogoRefused(t, reset(t, db), "image/png", content[:side], apperr.ErrUnsupportedMediaType)
+		assertLogoRefused(t, reset(t, db), "image/png", content[:signatureLength], apperr.ErrUnsupportedMediaType)
 	})
 
 	t.Run("jpeg without its header", func(t *testing.T) {
 		content := jpegImage(t)
 
-		assertLogoRefused(t, reset(t, db), "image/jpeg", content[:side], apperr.ErrUnsupportedMediaType)
+		assertLogoRefused(t, reset(t, db), "image/jpeg", content[:signatureLength], apperr.ErrUnsupportedMediaType)
 	})
 }
 

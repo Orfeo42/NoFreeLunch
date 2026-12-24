@@ -26,6 +26,7 @@ export const LogoCard = ({ logoVersion }: Props): JSX.Element => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [refused, setRefused] = useState<"wrongType" | "tooLarge" | null>(null);
+  const [unreadable, setUnreadable] = useState<string | null>(null);
   const resetPicker = useRef<() => void>(null);
   const picker = useRef<HTMLButtonElement>(null);
 
@@ -86,12 +87,13 @@ export const LogoCard = ({ logoVersion }: Props): JSX.Element => {
     upload.mutate(file);
   };
 
+  const present = logoVersion !== "";
+  const damaged = present && unreadable === logoVersion ? t("companyPage.logoDamaged") : null;
   const failure = upload.error ?? remove.error;
   const rejected = Object.values(fieldErrors(failure));
   const serverMessage = rejected.length === 0 ? errorMessage(failure) : rejected.join(" ");
   const message =
-    refused === null ? (failure === null ? null : serverMessage) : t(`companyPage.${refused}`);
-  const present = logoVersion !== "";
+    refused === null ? (failure === null ? damaged : serverMessage) : t(`companyPage.${refused}`);
 
   return (
     <TitledCard title={t("companyPage.logo")}>
@@ -102,6 +104,9 @@ export const LogoCard = ({ logoVersion }: Props): JSX.Element => {
             alt={t("companyPage.logoAlt")}
             h={PREVIEW_HEIGHT}
             fit="contain"
+            onError={() => {
+              setUnreadable(logoVersion);
+            }}
           />
         </Box>
       ) : (

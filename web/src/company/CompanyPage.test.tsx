@@ -1,5 +1,5 @@
 import { focusManager } from "@tanstack/react-query";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { UserEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -398,6 +398,17 @@ describe("CompanyPage", () => {
     await replace(user, "Telefono", "111{Enter}");
     await saved();
     expect(server.sent[0]).toMatchObject({ version: 4, address: { city: "Nuova" } });
+  });
+
+  it("says when the stored logo cannot be shown", async () => {
+    server.company = { ...stored, logo_version: "logo-1" };
+    await open();
+
+    const image = preview();
+    expect(image).not.toBeNull();
+    fireEvent.error(image ?? document.body);
+
+    expect(within(logoCard()).getByRole("alert")).toHaveTextContent("potrebbe essere danneggiato");
   });
 
   it("uploads and replaces the logo without touching the unsaved input", async () => {
