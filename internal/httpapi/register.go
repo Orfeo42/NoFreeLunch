@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -10,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
+	"github.com/Orfeo42/NoFreeLunch/internal/server"
 )
 
 const (
@@ -18,6 +20,7 @@ const (
 )
 
 func Register[I, O any](api huma.API, op huma.Operation, handler func(context.Context, *I) (*O, error)) {
+	op.BodyReadTimeout = cmp.Or(op.BodyReadTimeout, server.ReadTimeout)
 	huma.Register(api, op, func(ctx context.Context, input *I) (*O, error) {
 		output, err := handler(ctx, input)
 		if err == nil {
@@ -28,9 +31,11 @@ func Register[I, O any](api huma.API, op huma.Operation, handler func(context.Co
 }
 
 func failure(ctx context.Context, operationID string, err error) error {
+	attrs := apperr.Attrs(err)
 	if refused, ok := errors.AsType[*pgconn.PgError](err); ok &&
 		(refused.Code == characterNotInRepertoire || refused.Code == untranslatableCharacter) {
-		err = apperr.New(apperr.ErrValidation, "text the database cannot store", slog.String("sqlstate", refused.Code))
+		attrs = append(attrs, slog.String("sqlstate", refused.Code))
+		err = apperr.Wrap(apperr.ErrValidation, "text the database cannot store")
 	}
 
 	code, _ := errors.AsType[apperr.CodeError](err)
@@ -73,7 +78,7 @@ func failure(ctx context.Context, operationID string, err error) error {
 		}
 	}
 
-	attrs := append(apperr.Attrs(err),
+	attrs = append(attrs,
 		slog.Any("error", err),
 		slog.String("operation_id", operationID),
 		slog.Int("status", response.GetStatus()))

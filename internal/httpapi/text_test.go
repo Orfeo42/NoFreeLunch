@@ -78,6 +78,7 @@ func assertUnstorable(t *testing.T, handler http.Handler, method, path, body, sq
 	require.Equal(t, 1, strings.Count(logs.String(), "\n"))
 	assert.Contains(t, logs.String(), `"level":"INFO"`)
 	assert.Contains(t, logs.String(), `"sqlstate":"`+sqlState+`"`)
+	assert.Regexp(t, `"origin":\["text_test\.go:\d+"\]`, logs.String())
 	assert.NotContains(t, logs.String(), privateValue)
 	assert.NotContains(t, logs.String(), "0x")
 }

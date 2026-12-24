@@ -2,7 +2,9 @@ package company_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
+	"errors"
 	"hash/crc32"
 	"image"
 	"image/jpeg"
@@ -22,7 +24,7 @@ import (
 
 const (
 	side              = 8
-	tooManyPixels     = 4001
+	tooManyPixels     = 2001
 	hugeSide          = 100000
 	concurrentUpdates = 2
 )
@@ -60,6 +62,19 @@ func hugeHeader() []byte {
 	content := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\x0d")
 	content = append(content, chunk...)
 	return binary.BigEndian.AppendUint32(content, crc32.ChecksumIEEE(chunk))
+}
+
+func progressiveJPEG(side int) []byte {
+	const blockSide, components = 8, 3
+	high, low := byte(side>>8), byte(side&0xff)
+	content := []byte{0xff, 0xd8, 0xff, 0xdb, 0, 67, 0}
+	content = append(content, bytes.Repeat([]byte{1}, blockSide*blockSide)...)
+	content = append(content, 0xff, 0xc2, 0, 17, 8, high, low, high, low, components, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0)
+	content = append(content, 0xff, 0xc4, 0, 20, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+	content = append(content, 0xff, 0xda, 0, 12, components, 1, 0, 2, 0, 3, 0, 0, 0, 0)
+	blocks := (side + blockSide - 1) / blockSide
+	content = append(content, make([]byte, (blocks*blocks*components+blockSide-1)/blockSide)...)
+	return append(content, 0xff, 0xd9)
 }
 
 func assertLogoRefused(t *testing.T, service *company.Service, mediaType string, content []byte, code apperr.CodeError) {
@@ -198,11 +213,16 @@ func TestUpdate(t *testing.T) {
 		require.ErrorIs(t, reset(t, db).Update(t.Context(), typed, 0), apperr.ErrValidation)
 	})
 
-	t.Run("website without a scheme", func(t *testing.T) {
+	t.Run("website without a scheme gets https", func(t *testing.T) {
+		service := reset(t, db)
 		typed := profile()
-		typed.Website = "example.com"
+		typed.Website = "www.example.com"
 
-		require.ErrorIs(t, reset(t, db).Update(t.Context(), typed, 0), apperr.ErrValidation)
+		require.NoError(t, service.Update(t.Context(), typed, 0))
+
+		got, err := service.Get(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, "https://www.example.com", got.Website)
 	})
 
 	t.Run("foreign company", func(t *testing.T) {
@@ -247,6 +267,35 @@ func TestSaveLogo(t *testing.T) {
 
 	t.Run("largest side", func(t *testing.T) {
 		require.NoError(t, reset(t, db).SaveLogo(t.Context(), "image/png", pngImage(t, tooManyPixels-1, 1)))
+	})
+
+	t.Run("progressive jpeg of the largest size", func(t *testing.T) {
+		service := reset(t, db)
+
+		require.NoError(t, service.SaveLogo(t.Context(), "image/jpeg", progressiveJPEG(tooManyPixels-1)))
+	})
+
+	t.Run("uploads at once all succeed", func(t *testing.T) {
+		service := reset(t, db)
+		content := progressiveJPEG(tooManyPixels - 1)
+		var wg sync.WaitGroup
+		results := make([]error, concurrentUpdates)
+		for index := range concurrentUpdates {
+			wg.Go(func() { results[index] = service.SaveLogo(t.Context(), "image/jpeg", content) })
+		}
+		wg.Wait()
+
+		require.NoError(t, errors.Join(results...))
+	})
+
+	t.Run("request that has ended", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		err := reset(t, db).SaveLogo(ctx, "image/png", pngImage(t, side, side))
+
+		require.ErrorIs(t, err, apperr.ErrRequestTimeout)
+		require.ErrorIs(t, err, context.Canceled)
 	})
 
 	t.Run("too wide", func(t *testing.T) {
@@ -301,40 +350,5 @@ func TestDeleteLogo(t *testing.T) {
 
 	t.Run("without a logo", func(t *testing.T) {
 		require.NoError(t, reset(t, db).DeleteLogo(t.Context()))
-	})
-}
-
-func TestIssuer(t *testing.T) {
-	db := testdb.New(t)
-
-	t.Run("without a logo", func(t *testing.T) {
-		issuer, err := reset(t, db).Issuer(t.Context())
-
-		require.NoError(t, err)
-		assert.Empty(t, issuer.Logo.Content)
-		assert.Equal(t, "IT", issuer.Company.Address.Country)
-	})
-
-	t.Run("with profile and logo", func(t *testing.T) {
-		service := reset(t, db)
-		content := pngImage(t, side, side)
-		require.NoError(t, service.Update(t.Context(), profile(), 0))
-		require.NoError(t, service.SaveLogo(t.Context(), "image/png", content))
-
-		issuer, err := service.Issuer(t.Context())
-
-		require.NoError(t, err)
-		assert.Equal(t, "Example", issuer.Company.Name)
-		assert.Equal(t, content, issuer.Logo.Content)
-		assert.Equal(t, "image/png", issuer.Logo.MediaType)
-	})
-
-	t.Run("fails without a database", func(t *testing.T) {
-		closed := testdb.New(t)
-		require.NoError(t, closed.Close())
-
-		_, err := company.NewService(closed).Issuer(t.Context())
-
-		require.Error(t, err)
 	})
 }

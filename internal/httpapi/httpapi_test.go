@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/stretchr/testify/assert"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
 	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
+	"github.com/Orfeo42/NoFreeLunch/internal/server"
 	"github.com/Orfeo42/NoFreeLunch/internal/testutil"
 )
 
@@ -550,6 +552,26 @@ func assertFields(t *testing.T, body string, fields ...apperr.FieldError) string
 	assert.NotContains(t, response.Body.String(), privateValue)
 	assert.NotContains(t, logs.String(), privateValue)
 	return logs.String()
+}
+
+func TestRegister(t *testing.T) {
+	t.Run("reads a body as long as the server does", func(t *testing.T) {
+		_, spec := httpapi.New(version, listing)
+
+		assert.Equal(t, server.ReadTimeout, spec.Paths[probe].Post.BodyReadTimeout)
+	})
+
+	t.Run("keeps the timeout of an operation", func(t *testing.T) {
+		_, spec := httpapi.New(version, func(api huma.API) {
+			httpapi.Register(api, huma.Operation{
+				OperationID: "probe", Method: http.MethodPost, Path: "/probe", BodyReadTimeout: time.Second,
+			}, func(context.Context, *struct{ Body probeBody }) (*probeOutput, error) {
+				return &probeOutput{}, nil
+			})
+		})
+
+		assert.Equal(t, time.Second, spec.Paths[probe].Post.BodyReadTimeout)
+	})
 }
 
 func TestFieldErrors(t *testing.T) {

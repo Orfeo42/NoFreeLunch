@@ -10,11 +10,11 @@ import (
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
-	"net/url"
 	"slices"
 	"strings"
 
 	"github.com/jmoiron/sqlx"
+	"golang.org/x/sync/semaphore"
 
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
 	"github.com/Orfeo42/NoFreeLunch/internal/check"
@@ -23,7 +23,7 @@ import (
 const (
 	mediaTypePNG  = "image/png"
 	mediaTypeJPEG = "image/jpeg"
-	maxLogoSide   = 4000
+	maxLogoSide   = 2000
 )
 
 const (
@@ -91,17 +91,13 @@ type Logo struct {
 	SHA256    string `db:"sha256"`
 }
 
-type Issuer struct {
-	Company Company
-	Logo    Logo
-}
-
 type Service struct {
-	db *sqlx.DB
+	db       *sqlx.DB
+	decoding *semaphore.Weighted
 }
 
 func NewService(db *sqlx.DB) *Service {
-	return &Service{db: db}
+	return &Service{db: db, decoding: semaphore.NewWeighted(1)}
 }
 
 func (s *Service) Get(ctx context.Context) (Company, error) {
@@ -147,20 +143,8 @@ func (s *Service) Logo(ctx context.Context) (Logo, error) {
 	return logo, nil
 }
 
-func (s *Service) Issuer(ctx context.Context) (Issuer, error) {
-	company, err := s.Get(ctx)
-	if err != nil {
-		return Issuer{}, err
-	}
-	logo, err := s.Logo(ctx)
-	if err != nil && !errors.Is(err, apperr.ErrNotFound) {
-		return Issuer{}, err
-	}
-	return Issuer{Company: company, Logo: logo}, nil
-}
-
 func (s *Service) SaveLogo(ctx context.Context, mediaType string, content []byte) error {
-	if err := checkLogo(mediaType, content); err != nil {
+	if err := s.checkLogo(ctx, mediaType, content); err != nil {
 		return err
 	}
 	sum := sha256.Sum256(content)
@@ -178,7 +162,7 @@ func (s *Service) DeleteLogo(ctx context.Context) error {
 	return nil
 }
 
-func checkLogo(mediaType string, content []byte) error {
+func (s *Service) checkLogo(ctx context.Context, mediaType string, content []byte) error {
 	if mediaType != mediaTypePNG && mediaType != mediaTypeJPEG {
 		return apperr.New(apperr.ErrUnsupportedMediaType, "logo type not accepted")
 	}
@@ -192,6 +176,14 @@ func checkLogo(mediaType string, content []byte) error {
 	if config.Width > maxLogoSide || config.Height > maxLogoSide {
 		return apperr.New(apperr.ErrPayloadTooLarge, "logo has too many pixels")
 	}
+	return s.decodeLogo(ctx, content)
+}
+
+func (s *Service) decodeLogo(ctx context.Context, content []byte) error {
+	if err := s.decoding.Acquire(ctx, 1); err != nil {
+		return apperr.Wrap(errors.Join(apperr.ErrRequestTimeout, err), "wait for the logo decoder")
+	}
+	defer s.decoding.Release(1)
 	if _, _, err := image.Decode(bytes.NewReader(content)); err != nil {
 		return apperr.Wrap(errors.Join(apperr.ErrUnsupportedMediaType, err), "decode logo")
 	}
@@ -204,7 +196,6 @@ func normalize(profile Profile) (Profile, []apperr.FieldError) {
 		Name:     strings.TrimSpace(profile.Name),
 		Address:  address,
 		Phone:    strings.TrimSpace(profile.Phone),
-		Website:  strings.TrimSpace(profile.Website),
 		BankName: strings.TrimSpace(profile.BankName),
 	}
 	var name, vat, taxCode, email, certified, website, iban apperr.FieldCode
@@ -216,12 +207,7 @@ func normalize(profile Profile) (Profile, []apperr.FieldError) {
 	normalized.Email, email = check.Email(profile.Email)
 	normalized.CertifiedEmail, certified = check.Email(profile.CertifiedEmail)
 	normalized.IBAN, iban = check.IBAN(profile.IBAN)
-	if normalized.Website != "" {
-		parsed, err := url.Parse(normalized.Website)
-		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" {
-			website = apperr.FieldInvalid
-		}
-	}
+	normalized.Website, website = check.Website(profile.Website)
 	fields = append(fields,
 		apperr.FieldError{Location: "body.name", Code: name},
 		apperr.FieldError{Location: "body.vat_number", Code: vat},
