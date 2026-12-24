@@ -11,8 +11,10 @@ import (
 )
 
 const (
-	listPath = "/invoices"
-	itemPath = "/invoices/{id}"
+	listPath        = "/invoices"
+	itemPath        = "/invoices/{id}"
+	invoiceablePath = "/orders/{id}/invoiceable-lines"
+	proposedDuePath = "/proposed-due-date"
 )
 
 type invoiceLineInput struct {
@@ -30,7 +32,7 @@ type invoiceInput struct {
 	OrderID    *int64             `json:"order_id"`
 	CustomerID int64              `json:"customer_id" minimum:"1"`
 	Date       string             `json:"date" format:"date"`
-	DueDate    string             `json:"due_date" format:"date"`
+	DueDate    *string            `json:"due_date" format:"date"`
 	Notes      string             `json:"notes" maxLength:"2000"`
 	Lines      []invoiceLineInput `json:"lines" minItems:"1" maxItems:"200" nullable:"false"`
 	Version    int64              `json:"version" minimum:"0"`
@@ -67,6 +69,28 @@ type createInput struct {
 type updateInput struct {
 	ID   int64 `path:"id" minimum:"1"`
 	Body invoiceInput
+}
+
+type invoiceableInput struct {
+	ID        int64 `path:"id" minimum:"1"`
+	InvoiceID int64 `query:"invoice_id" minimum:"1"`
+}
+
+type invoiceableLineList struct {
+	Items []InvoiceableLine `json:"items" nullable:"false"`
+}
+
+type invoiceableOutput struct {
+	Body invoiceableLineList
+}
+
+type proposedDueInput struct {
+	CustomerID int64  `query:"customer_id" required:"true" minimum:"1"`
+	Date       string `query:"date" required:"true" format:"date"`
+}
+
+type proposedDueOutput struct {
+	Body ProposedDueDate
 }
 
 type invoiceOutput struct {
@@ -110,6 +134,28 @@ func (s *Service) Register(api huma.API) {
 		return &invoiceOutput{Body: created}, nil
 	})
 	s.registerRecord(api)
+	s.registerProposals(api)
+}
+
+func (s *Service) registerProposals(api huma.API) {
+	httpapi.Register(api, huma.Operation{
+		OperationID: "list-invoiceable-lines", Method: http.MethodGet, Path: invoiceablePath,
+	}, func(ctx context.Context, input *invoiceableInput) (*invoiceableOutput, error) {
+		lines, err := s.InvoiceableLines(ctx, input.ID, input.InvoiceID)
+		if err != nil {
+			return nil, err
+		}
+		return &invoiceableOutput{Body: invoiceableLineList{Items: lines}}, nil
+	})
+	httpapi.Register(api, huma.Operation{
+		OperationID: "get-proposed-due-date", Method: http.MethodGet, Path: proposedDuePath,
+	}, func(ctx context.Context, input *proposedDueInput) (*proposedDueOutput, error) {
+		proposed, err := s.ProposedDueDate(ctx, input.CustomerID, input.Date)
+		if err != nil {
+			return nil, err
+		}
+		return &proposedDueOutput{Body: proposed}, nil
+	})
 }
 
 func (s *Service) registerRecord(api huma.API) {

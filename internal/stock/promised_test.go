@@ -13,6 +13,7 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
 	"github.com/Orfeo42/NoFreeLunch/internal/invoice"
 	"github.com/Orfeo42/NoFreeLunch/internal/order"
+	"github.com/Orfeo42/NoFreeLunch/internal/settings"
 	"github.com/Orfeo42/NoFreeLunch/internal/stock"
 	"github.com/Orfeo42/NoFreeLunch/internal/testdb"
 )
@@ -72,7 +73,7 @@ func TestPromisedInvoiced(t *testing.T) {
 		orderID := promise(t, db, id, "10")
 		source, err := order.NewService(db).Get(t.Context(), orderID)
 		require.NoError(t, err)
-		drafts := invoice.NewService(db)
+		drafts := invoice.NewService(db, customer.NewService(db), settings.NewService(db))
 		_, err = drafts.Create(t.Context(), billed(source.CustomerID, &source.ID, &source.Lines[0].ID, id), 0)
 		require.NoError(t, err)
 		_, err = drafts.Create(t.Context(), billed(source.CustomerID, nil, nil, id), 0)
@@ -92,7 +93,7 @@ func TestPromisedInvoiced(t *testing.T) {
 
 func billed(customerID int64, orderID, orderLineID *int64, productID int64) invoice.Draft {
 	return invoice.Draft{
-		OrderID: orderID, CustomerID: customerID, Date: today, DueDate: today,
+		OrderID: orderID, CustomerID: customerID, Date: today, DueDate: new(today),
 		Lines: []invoice.LineDraft{{OrderLineID: orderLineID, Draft: documentline.Draft{
 			ProductID: &productID, Description: "Widget", Quantity: "4", NetUnitPrice: "1", VatRateID: 1,
 		}}},

@@ -12,8 +12,13 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/invoice"
 	"github.com/Orfeo42/NoFreeLunch/internal/order"
 	"github.com/Orfeo42/NoFreeLunch/internal/product"
+	"github.com/Orfeo42/NoFreeLunch/internal/settings"
 	"github.com/Orfeo42/NoFreeLunch/internal/testdb"
 )
+
+func newInvoices(db *sqlx.DB) *invoice.Service {
+	return invoice.NewService(db, customers(db), settings.NewService(db))
+}
 
 func bill(t *testing.T, db *sqlx.DB, source order.Order, position int, quantity string) {
 	t.Helper()
@@ -22,8 +27,8 @@ func bill(t *testing.T, db *sqlx.DB, source order.Order, position int, quantity 
 		NetUnitPrice: "1", VatRateID: 1,
 	}}
 	made.OrderLineID = &source.Lines[position].ID
-	_, err := invoice.NewService(db).Create(t.Context(), invoice.Draft{
-		OrderID: &source.ID, CustomerID: source.CustomerID, Date: today, DueDate: today,
+	_, err := newInvoices(db).Create(t.Context(), invoice.Draft{
+		OrderID: &source.ID, CustomerID: source.CustomerID, Date: today, DueDate: new(today),
 		Lines: []invoice.LineDraft{made},
 	}, 0)
 	require.NoError(t, err)
@@ -31,8 +36,8 @@ func bill(t *testing.T, db *sqlx.DB, source order.Order, position int, quantity 
 
 func billFreely(t *testing.T, db *sqlx.DB, source order.Order) {
 	t.Helper()
-	_, err := invoice.NewService(db).Create(t.Context(), invoice.Draft{
-		OrderID: &source.ID, CustomerID: source.CustomerID, Date: today, DueDate: today,
+	_, err := newInvoices(db).Create(t.Context(), invoice.Draft{
+		OrderID: &source.ID, CustomerID: source.CustomerID, Date: today, DueDate: new(today),
 		Lines: []invoice.LineDraft{{Draft: documentline.Draft{
 			Description: "Transport", Quantity: "1", NetUnitPrice: "1", VatRateID: 1,
 		}}},

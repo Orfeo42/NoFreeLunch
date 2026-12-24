@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,10 +28,11 @@ const (
 	selectState = `SELECT s.status,
 			EXISTS (SELECT 1 FROM counted_invoices AS i WHERE i.order_id = s.order_id) AS has_invoices
 		FROM order_statuses AS s WHERE s.order_id = :id`
-	selectLineKeys = `SELECT l.id, l.product_id, l.vat_rate_id, coalesce(q.quantity, 0) AS invoiced
+	selectLineKeys = `SELECT l.id, l.product_id, l.vat_rate_id, l.quantity, coalesce(q.quantity, 0) AS invoiced
 		FROM order_lines AS l
 		LEFT JOIN invoiced_quantities AS q ON q.order_line_id = l.id
-		WHERE l.order_id = :id`
+		WHERE l.order_id = :id
+		ORDER BY l.position`
 
 	takeNumber = `INSERT INTO document_numbers (kind, year, last_number) VALUES ('order', :year, 1)
 		ON CONFLICT (kind, year) DO UPDATE SET last_number = document_numbers.last_number + 1
@@ -65,12 +67,14 @@ const (
 			:net_unit_price, :vat_rate_id)`
 )
 
-type action string
+type Action string
 
 const (
-	actionCancel action = "cancel"
-	actionClose  action = "close"
-	actionReopen action = "reopen"
+	ActionCancel  Action = "cancel"
+	ActionClose   Action = "close"
+	ActionEdit    Action = "edit"
+	ActionInvoice Action = "invoice"
+	ActionReopen  Action = "reopen"
 )
 
 type Draft struct {
@@ -97,15 +101,23 @@ type header struct {
 	HasInvoices          bool         `db:"has_invoices"`
 }
 
-type storedLine struct {
+type LineProgress struct {
 	documentline.Key
 
+	Quantity amount.Quantity `db:"quantity"`
 	Invoiced amount.Quantity `db:"invoiced"`
+}
+
+type InvoicingState struct {
+	Found      bool
+	CustomerID int64
+	Open       bool
+	Lines      []LineProgress
 }
 
 type stored struct {
 	header header
-	lines  map[int64]storedLine
+	lines  map[int64]LineProgress
 }
 
 type prepared struct {
@@ -151,18 +163,18 @@ func (s *Service) Update(ctx context.Context, id int64, draft Draft, version int
 }
 
 func (s *Service) Cancel(ctx context.Context, id int64) (Order, error) {
-	return s.change(ctx, id, actionCancel)
+	return s.change(ctx, id, ActionCancel)
 }
 
 func (s *Service) Close(ctx context.Context, id int64) (Order, error) {
-	return s.change(ctx, id, actionClose)
+	return s.change(ctx, id, ActionClose)
 }
 
 func (s *Service) Reopen(ctx context.Context, id int64) (Order, error) {
-	return s.change(ctx, id, actionReopen)
+	return s.change(ctx, id, ActionReopen)
 }
 
-func (s *Service) change(ctx context.Context, id int64, asked action) (Order, error) {
+func (s *Service) change(ctx context.Context, id int64, asked Action) (Order, error) {
 	tx, err := s.db.BeginTxx(ctx, nil)
 	if err != nil {
 		return Order{}, apperr.Wrap(err, "begin order transaction")
@@ -176,7 +188,7 @@ func (s *Service) change(ctx context.Context, id int64, asked action) (Order, er
 	return s.Get(ctx, id)
 }
 
-func apply(ctx context.Context, tx *sqlx.Tx, id int64, asked action) error {
+func apply(ctx context.Context, tx *sqlx.Tx, id int64, asked Action) error {
 	current, err := lockHeader(ctx, tx, id)
 	if err != nil {
 		return err
@@ -191,33 +203,41 @@ func apply(ctx context.Context, tx *sqlx.Tx, id int64, asked action) error {
 	return nil
 }
 
-func transition(current header, asked action) (string, error) {
-	if asked == actionCancel {
-		return cancellation(current)
-	}
-	closed := current.Status == StatusClosed
-	switch {
-	case current.Status == StatusCancelled:
-		return "", apperr.New(apperr.ErrOrderNotOpen, "order is cancelled")
-	case asked == actionReopen && closed:
-		return reopenOrder, nil
-	case asked == actionReopen || closed:
-		return "", nil
-	case current.Status == StatusPartlyInvoiced:
-		return closeOrder, nil
+func actions(status Status, hasInvoices bool) []Action {
+	switch status {
+	case StatusCancelled:
+		return []Action{}
+	case StatusClosed:
+		return []Action{ActionReopen}
+	case StatusInvoiced:
+		return []Action{ActionEdit}
 	default:
-		return "", apperr.New(apperr.ErrConflict, "nothing to close on the order")
+		if hasInvoices {
+			return []Action{ActionClose, ActionEdit, ActionInvoice}
+		}
+		return []Action{ActionCancel, ActionEdit, ActionInvoice}
 	}
 }
 
-func cancellation(current header) (string, error) {
-	switch {
-	case current.Status == StatusCancelled:
+func transition(current header, asked Action) (string, error) {
+	if slices.Contains(actions(current.Status, current.HasInvoices), asked) {
+		statements := map[Action]string{ActionCancel: cancelOrder, ActionClose: closeOrder, ActionReopen: reopenOrder}
+		return statements[asked], nil
+	}
+	cancelled := current.Status == StatusCancelled
+	done := map[Action]bool{
+		ActionCancel: cancelled, ActionClose: current.Status == StatusClosed, ActionReopen: !cancelled,
+	}
+	if done[asked] {
 		return "", nil
-	case current.HasInvoices:
+	}
+	switch {
+	case asked == ActionCancel && current.HasInvoices:
 		return "", apperr.New(apperr.ErrOrderInvoiced, "order has invoices")
+	case asked == ActionCancel || cancelled:
+		return "", apperr.New(apperr.ErrOrderNotOpen, "order is cancelled or closed")
 	default:
-		return cancelOrder, nil
+		return "", apperr.New(apperr.ErrConflict, "nothing to close on the order")
 	}
 }
 
@@ -292,25 +312,53 @@ func lockStored(ctx context.Context, tx *sqlx.Tx, id, version int64) (stored, er
 	if err != nil {
 		return stored{}, err
 	}
-	if locked.Status == StatusCancelled || locked.Status == StatusClosed {
+	if !slices.Contains(actions(locked.Status, locked.HasInvoices), ActionEdit) {
 		return stored{}, apperr.New(apperr.ErrOrderNotOpen, "order is cancelled or closed")
 	}
 	if locked.Version != version {
 		return stored{}, apperr.New(apperr.ErrOutdated, "order changed since it was loaded")
 	}
-	query, args, err := tx.BindNamed(selectLineKeys, locked)
+	lines, err := readProgress(ctx, tx, locked)
 	if err != nil {
-		return stored{}, apperr.Wrap(err, "bind order line keys")
+		return stored{}, err
 	}
-	var lines []storedLine
-	if err := tx.SelectContext(ctx, &lines, query, args...); err != nil {
-		return stored{}, apperr.Wrap(err, "read order line keys")
-	}
-	current := stored{header: locked, lines: make(map[int64]storedLine, len(lines))}
+	current := stored{header: locked, lines: make(map[int64]LineProgress, len(lines))}
 	for _, line := range lines {
 		current.lines[line.ID] = line
 	}
 	return current, nil
+}
+
+func readProgress(ctx context.Context, tx *sqlx.Tx, current header) ([]LineProgress, error) {
+	query, args, err := tx.BindNamed(selectLineKeys, current)
+	if err != nil {
+		return nil, apperr.Wrap(err, "bind order line keys")
+	}
+	var lines []LineProgress
+	if err := tx.SelectContext(ctx, &lines, query, args...); err != nil {
+		return nil, apperr.Wrap(err, "read order line keys")
+	}
+	return lines, nil
+}
+
+func LockForInvoicing(ctx context.Context, tx *sqlx.Tx, id int64) (InvoicingState, error) {
+	locked, err := lockHeader(ctx, tx, id)
+	if errors.Is(err, apperr.ErrNotFound) {
+		return InvoicingState{}, nil
+	}
+	if err != nil {
+		return InvoicingState{}, err
+	}
+	lines, err := readProgress(ctx, tx, locked)
+	if err != nil {
+		return InvoicingState{}, err
+	}
+	return InvoicingState{
+		Found:      true,
+		CustomerID: locked.CustomerID,
+		Open:       slices.Contains(actions(locked.Status, locked.HasInvoices), ActionEdit),
+		Lines:      lines,
+	}, nil
 }
 
 func prepare(ctx context.Context, tx *sqlx.Tx, draft Draft, current stored,
@@ -352,7 +400,7 @@ func prepare(ctx context.Context, tx *sqlx.Tx, draft Draft, current stored,
 }
 
 func checkInvoiced(drafts []LineDraft, records []documentline.Record,
-	current map[int64]storedLine,
+	current map[int64]LineProgress,
 ) []apperr.FieldError {
 	var fields []apperr.FieldError
 	kept := make(map[int64]bool, len(drafts))

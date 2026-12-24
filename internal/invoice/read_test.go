@@ -28,11 +28,11 @@ func seed(t *testing.T, db *sqlx.DB) *invoice.Service {
 	source := place(t, db, ordered("10"))
 
 	first := from(source, free("15"))
-	first.Date, first.DueDate, first.Notes = "2026-02-01", "2026-05-01", "urgent delivery"
+	first.Date, first.DueDate, first.Notes = "2026-02-01", new("2026-05-01"), "urgent delivery"
 	second := draft(free("5"))
-	second.CustomerID, second.Date, second.DueDate = other, "2026-03-01", "2026-03-02"
+	second.CustomerID, second.Date, second.DueDate = other, "2026-03-01", new("2026-03-02")
 	third := draft(free("10"))
-	third.Date, third.DueDate = "2025-05-01", "2025-06-01"
+	third.Date, third.DueDate = "2025-05-01", new("2025-06-01")
 	for _, made := range []invoice.Draft{first, second, third} {
 		create(t, service, made)
 	}
@@ -91,7 +91,7 @@ func TestList(t *testing.T) {
 		asked := filter()
 		asked.Sort = invoice.SortCustomer
 
-		assertListed(t, service, asked, 3, 2, 1, 3)
+		assertListed(t, service, asked, 3, 2, 3, 1)
 	})
 
 	t.Run("by gross", func(t *testing.T) {
@@ -168,8 +168,72 @@ func TestList(t *testing.T) {
 		closed := testdb.New(t)
 		require.NoError(t, closed.Close())
 
-		_, err := invoice.NewService(closed).List(t.Context(), filter())
+		_, err := newService(closed).List(t.Context(), filter())
 
 		require.Error(t, err)
+	})
+}
+
+func TestListTieBreak(t *testing.T) {
+	db := testdb.New(t)
+	service := reset(t, db)
+	for range 3 {
+		create(t, service, draft(free("1")))
+	}
+
+	t.Run("same date by date ascending", func(t *testing.T) {
+		asked := filter()
+		asked.Sort, asked.Direction = invoice.SortDate, httpapi.Ascending
+
+		assertListed(t, service, asked, 3, 1, 2, 3)
+	})
+
+	t.Run("same date by date descending", func(t *testing.T) {
+		asked := filter()
+		asked.Sort, asked.Direction = invoice.SortDate, httpapi.Descending
+
+		assertListed(t, service, asked, 3, 3, 2, 1)
+	})
+
+	t.Run("same date by due date ascending", func(t *testing.T) {
+		asked := filter()
+		asked.Sort, asked.Direction = invoice.SortDueDate, httpapi.Ascending
+
+		assertListed(t, service, asked, 3, 1, 2, 3)
+	})
+
+	t.Run("same date by due date descending", func(t *testing.T) {
+		asked := filter()
+		asked.Sort, asked.Direction = invoice.SortDueDate, httpapi.Descending
+
+		assertListed(t, service, asked, 3, 3, 2, 1)
+	})
+
+	t.Run("same date by customer ascending", func(t *testing.T) {
+		asked := filter()
+		asked.Sort, asked.Direction = invoice.SortCustomer, httpapi.Ascending
+
+		assertListed(t, service, asked, 3, 1, 2, 3)
+	})
+
+	t.Run("same date by customer descending", func(t *testing.T) {
+		asked := filter()
+		asked.Sort, asked.Direction = invoice.SortCustomer, httpapi.Descending
+
+		assertListed(t, service, asked, 3, 3, 2, 1)
+	})
+
+	t.Run("same date by gross ascending", func(t *testing.T) {
+		asked := filter()
+		asked.Sort, asked.Direction = invoice.SortGross, httpapi.Ascending
+
+		assertListed(t, service, asked, 3, 1, 2, 3)
+	})
+
+	t.Run("same date by gross descending", func(t *testing.T) {
+		asked := filter()
+		asked.Sort, asked.Direction = invoice.SortGross, httpapi.Descending
+
+		assertListed(t, service, asked, 3, 3, 2, 1)
 	})
 }

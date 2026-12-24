@@ -55,7 +55,8 @@ const (
 			CASE WHEN :sort = 'customer' AND :direction = 'desc' THEN c.name END COLLATE italian DESC,
 			CASE WHEN :sort = 'gross' AND :direction = 'asc' THEN i.gross_cents END ASC,
 			CASE WHEN :sort = 'gross' AND :direction = 'desc' THEN i.gross_cents END DESC,
-			i.id
+			CASE WHEN :direction = 'asc' THEN i.id END ASC,
+			CASE WHEN :direction = 'desc' THEN i.id END DESC
 		LIMIT :limit OFFSET :offset`
 )
 

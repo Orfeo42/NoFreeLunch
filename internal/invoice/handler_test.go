@@ -52,6 +52,9 @@ func TestRegister(t *testing.T) {
 		assert.Equal(t, "get-invoice", spec.Paths["/api/v1/invoices/{id}"].Get.OperationID)
 		assert.Equal(t, "update-invoice", spec.Paths["/api/v1/invoices/{id}"].Put.OperationID)
 		assert.Equal(t, "delete-invoice", spec.Paths["/api/v1/invoices/{id}"].Delete.OperationID)
+		assert.Equal(t, "list-invoiceable-lines",
+			spec.Paths["/api/v1/orders/{id}/invoiceable-lines"].Get.OperationID)
+		assert.Equal(t, "get-proposed-due-date", spec.Paths["/api/v1/proposed-due-date"].Get.OperationID)
 	})
 
 	t.Run("creates, reads, lists, saves and deletes", func(t *testing.T) {
@@ -74,6 +77,46 @@ func TestRegister(t *testing.T) {
 		assert.Equal(t, http.StatusNoContent, deleted.Code)
 		assert.Empty(t, deleted.Body.String())
 		assert.Equal(t, http.StatusNotFound, again.Code)
+	})
+
+	t.Run("fills in a due date left empty", func(t *testing.T) {
+		reset(t, db)
+
+		created := send(t, handler, http.MethodPost, invoicesPath,
+			strings.Replace(newInvoice, `"due_date":"2026-04-09"`, `"due_date":null`, 1))
+
+		assert.Equal(t, http.StatusCreated, created.Code)
+		assert.JSONEq(t, savedInvoice, created.Body.String())
+	})
+
+	t.Run("proposes a due date", func(t *testing.T) {
+		reset(t, db)
+		testutil.CaptureLogs(t)
+
+		proposed := send(t, handler, http.MethodGet, "/api/v1/proposed-due-date?customer_id=1&date=2026-03-10", "")
+		unknown := send(t, handler, http.MethodGet, "/api/v1/proposed-due-date?customer_id=999&date=2026-03-10", "")
+		missing := send(t, handler, http.MethodGet, "/api/v1/proposed-due-date", "")
+
+		assert.JSONEq(t, `{"due_date":"2026-04-09","days":30,"source":"default"}`, proposed.Body.String())
+		assert.Equal(t, http.StatusNotFound, unknown.Code)
+		assert.Equal(t, http.StatusUnprocessableEntity, missing.Code)
+		assert.Contains(t, missing.Body.String(), `{"location":"query.customer_id","code":"required"}`)
+		assert.Contains(t, missing.Body.String(), `{"location":"query.date","code":"required"}`)
+	})
+
+	t.Run("lists the invoiceable lines of an order", func(t *testing.T) {
+		reset(t, db)
+		testutil.CaptureLogs(t)
+		source := place(t, db, ordered("10"))
+		create(t, newService(db), from(source, linked(source.Lines[0], "4")))
+
+		fresh := send(t, handler, http.MethodGet, "/api/v1/orders/1/invoiceable-lines", "")
+		editing := send(t, handler, http.MethodGet, "/api/v1/orders/1/invoiceable-lines?invoice_id=1", "")
+		unknown := send(t, handler, http.MethodGet, "/api/v1/orders/999/invoiceable-lines", "")
+
+		assert.JSONEq(t, `{"items":[{"order_line_id":1,"available_quantity":"6"}]}`, fresh.Body.String())
+		assert.JSONEq(t, `{"items":[{"order_line_id":1,"available_quantity":"10"}]}`, editing.Body.String())
+		assert.Equal(t, http.StatusNotFound, unknown.Code)
 	})
 
 	t.Run("field problems", func(t *testing.T) {

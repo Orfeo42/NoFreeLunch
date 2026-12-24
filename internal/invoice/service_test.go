@@ -17,6 +17,7 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/order"
 	"github.com/Orfeo42/NoFreeLunch/internal/pricing"
 	"github.com/Orfeo42/NoFreeLunch/internal/product"
+	"github.com/Orfeo42/NoFreeLunch/internal/settings"
 	"github.com/Orfeo42/NoFreeLunch/internal/testdb"
 	"github.com/Orfeo42/NoFreeLunch/internal/vatrate"
 )
@@ -43,7 +44,11 @@ func reset(t *testing.T, db *sqlx.DB) *invoice.Service {
 	execute(t, db, truncate)
 	execute(t, db, restoreRates)
 	addCustomer(t, db, "Acme Example")
-	return invoice.NewService(db)
+	return newService(db)
+}
+
+func newService(db *sqlx.DB) *invoice.Service {
+	return invoice.NewService(db, customers(db), settings.NewService(db))
 }
 
 func customers(db *sqlx.DB) *customer.Service {
@@ -108,7 +113,7 @@ func keeping(id int64, line invoice.LineDraft) invoice.LineDraft {
 }
 
 func draft(lines ...invoice.LineDraft) invoice.Draft {
-	return invoice.Draft{CustomerID: 1, Date: today, DueDate: dueDay, Lines: lines}
+	return invoice.Draft{CustomerID: 1, Date: today, DueDate: new(dueDay), Lines: lines}
 }
 
 func from(source order.Order, lines ...invoice.LineDraft) invoice.Draft {
@@ -181,7 +186,7 @@ func TestCreate(t *testing.T) {
 		first := free("3")
 		first.ProductID = &widget
 		made := draft(first, free("1.5"))
-		made.Notes, made.DueDate = "  thanks  ", today
+		made.Notes, made.DueDate = "  thanks  ", new(today)
 
 		created := create(t, service, made)
 		calculated, err := pricing.NewService(vatrate.NewService(db)).Calculate(t.Context(), []pricing.LineDraft{
@@ -240,7 +245,7 @@ func TestCreate(t *testing.T) {
 		missing := unknownID
 		broken.ProductID, broken.OrderLineID = &missing, &missing
 		made := draft(broken, keeping(unknownID, free("1")))
-		made.CustomerID, made.DueDate = unknownID, "2026-03-09"
+		made.CustomerID, made.DueDate = unknownID, new("2026-03-09")
 
 		_, err := service.Create(t.Context(), made, 1)
 
@@ -361,7 +366,7 @@ func TestCreate(t *testing.T) {
 
 	t.Run("dates that are none", func(t *testing.T) {
 		made := draft(free("1"))
-		made.Date, made.DueDate = "today", "later"
+		made.Date, made.DueDate = "today", new("later")
 
 		_, err := reset(t, db).Create(t.Context(), made, 0)
 
@@ -371,7 +376,7 @@ func TestCreate(t *testing.T) {
 
 	t.Run("dates beyond the limits", func(t *testing.T) {
 		made := draft(free("1"))
-		made.Date, made.DueDate = "1999-12-31", "2101-01-01"
+		made.Date, made.DueDate = "1999-12-31", new("2101-01-01")
 
 		_, err := reset(t, db).Create(t.Context(), made, 0)
 
@@ -404,7 +409,7 @@ func TestCreate(t *testing.T) {
 		closed := testdb.New(t)
 		require.NoError(t, closed.Close())
 
-		_, err := invoice.NewService(closed).Create(t.Context(), draft(), 0)
+		_, err := newService(closed).Create(t.Context(), draft(), 0)
 
 		require.Error(t, err)
 	})
@@ -537,7 +542,7 @@ func TestUpdate(t *testing.T) {
 		closed := testdb.New(t)
 		require.NoError(t, closed.Close())
 
-		_, err := invoice.NewService(closed).Update(t.Context(), 1, draft(), 1)
+		_, err := newService(closed).Update(t.Context(), 1, draft(), 1)
 
 		require.Error(t, err)
 	})
@@ -574,7 +579,7 @@ func TestDelete(t *testing.T) {
 		closed := testdb.New(t)
 		require.NoError(t, closed.Close())
 
-		require.Error(t, invoice.NewService(closed).Delete(t.Context(), 1))
+		require.Error(t, newService(closed).Delete(t.Context(), 1))
 	})
 }
 
@@ -601,7 +606,7 @@ func TestGet(t *testing.T) {
 		closed := testdb.New(t)
 		require.NoError(t, closed.Close())
 
-		_, err := invoice.NewService(closed).Get(t.Context(), 1)
+		_, err := newService(closed).Get(t.Context(), 1)
 
 		require.Error(t, err)
 	})

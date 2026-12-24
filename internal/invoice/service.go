@@ -14,7 +14,9 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
 	"github.com/Orfeo42/NoFreeLunch/internal/customer"
 	"github.com/Orfeo42/NoFreeLunch/internal/documentline"
+	"github.com/Orfeo42/NoFreeLunch/internal/order"
 	"github.com/Orfeo42/NoFreeLunch/internal/pricing"
+	"github.com/Orfeo42/NoFreeLunch/internal/settings"
 )
 
 const (
@@ -25,12 +27,6 @@ const (
 )
 
 const (
-	lockOrder = `SELECT id, customer_id, cancelled_at IS NULL AND closed_at IS NULL AS open
-		FROM orders WHERE id = :id FOR UPDATE`
-	selectOrderLines = `SELECT l.id, l.product_id, l.vat_rate_id, l.quantity, coalesce(q.quantity, 0) AS invoiced
-		FROM order_lines AS l
-		LEFT JOIN invoiced_quantities AS q ON q.order_line_id = l.id
-		WHERE l.order_id = :id`
 	selectInvoiceOrder = `SELECT order_id FROM invoices WHERE id = :id`
 	lockInvoice        = `SELECT id, order_id, customer_id, version FROM invoices WHERE id = :id FOR UPDATE`
 	selectLineKeys     = `SELECT id, product_id, vat_rate_id, order_line_id, quantity
@@ -65,7 +61,7 @@ type Draft struct {
 	OrderID    *int64
 	CustomerID int64
 	Date       string
-	DueDate    string
+	DueDate    *string
 	Notes      string
 	Lines      []LineDraft
 }
@@ -87,19 +83,10 @@ type header struct {
 	Version    int64        `db:"version"`
 }
 
-type orderLine struct {
-	documentline.Key
-
-	Quantity amount.Quantity `db:"quantity"`
-	Invoiced amount.Quantity `db:"invoiced"`
-}
-
 type sourceOrder struct {
-	ID         int64 `db:"id"`
-	CustomerID int64 `db:"customer_id"`
-	Open       bool  `db:"open"`
-	found      bool
-	lines      map[int64]orderLine
+	order.InvoicingState
+
+	byID map[int64]order.LineProgress
 }
 
 type storedLine struct {
@@ -121,14 +108,20 @@ type prepared struct {
 }
 
 type Service struct {
-	db *sqlx.DB
+	db        *sqlx.DB
+	customers *customer.Service
+	settings  *settings.Service
 }
 
-func NewService(db *sqlx.DB) *Service {
-	return &Service{db: db}
+func NewService(db *sqlx.DB, customers *customer.Service, settingsService *settings.Service) *Service {
+	return &Service{db: db, customers: customers, settings: settingsService}
 }
 
 func (s *Service) Create(ctx context.Context, draft Draft, version int64) (Invoice, error) {
+	draft, err := s.fillDueDate(ctx, draft)
+	if err != nil {
+		return Invoice{}, err
+	}
 	tx, err := s.db.BeginTxx(ctx, nil)
 	if err != nil {
 		return Invoice{}, apperr.Wrap(err, "begin invoice transaction")
@@ -144,6 +137,10 @@ func (s *Service) Create(ctx context.Context, draft Draft, version int64) (Invoi
 }
 
 func (s *Service) Update(ctx context.Context, id int64, draft Draft, version int64) (Invoice, error) {
+	draft, err := s.fillDueDate(ctx, draft)
+	if err != nil {
+		return Invoice{}, err
+	}
 	tx, err := s.db.BeginTxx(ctx, nil)
 	if err != nil {
 		return Invoice{}, apperr.Wrap(err, "begin invoice transaction")
@@ -177,10 +174,10 @@ func create(ctx context.Context, tx *sqlx.Tx, draft Draft, version int64) (int64
 	if err != nil {
 		return 0, err
 	}
-	if source.found && !source.Open {
+	if source.Found && !source.Open {
 		return 0, apperr.New(apperr.ErrOrderNotOpen, "order is cancelled or closed")
 	}
-	if draft.OrderID != nil && !source.found {
+	if draft.OrderID != nil && !source.Found {
 		fields = append(fields, apperr.FieldError{Location: orderLocation, Code: apperr.FieldInvalid})
 	}
 	next, err := prepare(ctx, tx, draft, stored{}, source, fields)
@@ -244,49 +241,40 @@ func remove(ctx context.Context, tx *sqlx.Tx, id int64) error {
 }
 
 func lockSourceOf(ctx context.Context, tx *sqlx.Tx, id int64) (sourceOrder, error) {
+	orderID, err := readInvoiceOrder(ctx, tx, id)
+	if err != nil {
+		return sourceOrder{}, err
+	}
+	return lockSource(ctx, tx, orderID)
+}
+
+func readInvoiceOrder(ctx context.Context, tx *sqlx.Tx, id int64) (*int64, error) {
 	query, args, err := tx.BindNamed(selectInvoiceOrder, header{ID: id})
 	if err != nil {
-		return sourceOrder{}, apperr.Wrap(err, "bind invoice order")
+		return nil, apperr.Wrap(err, "bind invoice order")
 	}
 	var orderID *int64
 	err = tx.GetContext(ctx, &orderID, query, args...)
 	if errors.Is(err, sql.ErrNoRows) {
-		return sourceOrder{}, apperr.New(apperr.ErrNotFound, "no such invoice")
+		return nil, apperr.New(apperr.ErrNotFound, "no such invoice")
 	}
 	if err != nil {
-		return sourceOrder{}, apperr.Wrap(err, "read invoice order")
+		return nil, apperr.Wrap(err, "read invoice order")
 	}
-	return lockSource(ctx, tx, orderID)
+	return orderID, nil
 }
 
 func lockSource(ctx context.Context, tx *sqlx.Tx, orderID *int64) (sourceOrder, error) {
 	if orderID == nil {
 		return sourceOrder{}, nil
 	}
-	source := sourceOrder{ID: *orderID}
-	query, args, err := tx.BindNamed(lockOrder, source)
+	state, err := order.LockForInvoicing(ctx, tx, *orderID)
 	if err != nil {
-		return sourceOrder{}, apperr.Wrap(err, "bind source order lock")
+		return sourceOrder{}, err
 	}
-	err = tx.GetContext(ctx, &source, query, args...)
-	if errors.Is(err, sql.ErrNoRows) {
-		return sourceOrder{}, nil
-	}
-	if err != nil {
-		return sourceOrder{}, apperr.Wrap(err, "lock source order")
-	}
-	query, args, err = tx.BindNamed(selectOrderLines, source)
-	if err != nil {
-		return sourceOrder{}, apperr.Wrap(err, "bind source order lines")
-	}
-	var lines []orderLine
-	if err := tx.SelectContext(ctx, &lines, query, args...); err != nil {
-		return sourceOrder{}, apperr.Wrap(err, "read source order lines")
-	}
-	source.found = true
-	source.lines = make(map[int64]orderLine, len(lines))
-	for _, line := range lines {
-		source.lines[line.ID] = line
+	source := sourceOrder{InvoicingState: state, byID: make(map[int64]order.LineProgress, len(state.Lines))}
+	for _, line := range state.Lines {
+		source.byID[line.ID] = line
 	}
 	return source, nil
 }
@@ -307,7 +295,11 @@ func lockStored(ctx context.Context, tx *sqlx.Tx, id, version int64) (stored, er
 	if current.header.Version != version {
 		return stored{}, apperr.New(apperr.ErrOutdated, "invoice changed since it was loaded")
 	}
-	query, args, err = tx.BindNamed(selectLineKeys, current.header)
+	return readStoredLines(ctx, tx, current)
+}
+
+func readStoredLines(ctx context.Context, tx *sqlx.Tx, current stored) (stored, error) {
+	query, args, err := tx.BindNamed(selectLineKeys, current.header)
 	if err != nil {
 		return stored{}, apperr.Wrap(err, "bind invoice line keys")
 	}
@@ -363,7 +355,7 @@ func checkLines(ctx context.Context, tx *sqlx.Tx, draft Draft, current stored,
 	for index, line := range draft.Lines {
 		drafts = append(drafts, line.Draft)
 		if line.OrderLineID != nil {
-			sources[index] = source.lines[*line.OrderLineID].Key
+			sources[index] = source.byID[*line.OrderLineID].Key
 		}
 	}
 	checked, err := documentline.Check(ctx, tx, drafts, current.keys, sources)
@@ -373,10 +365,10 @@ func checkLines(ctx context.Context, tx *sqlx.Tx, draft Draft, current stored,
 	for index, line := range draft.Lines {
 		checked.Records[index].OrderLineID = line.OrderLineID
 	}
-	if source.found && !source.Open && grows(checked.Records, source, current.held) {
+	if source.Found && !source.Open && grows(checked.Records, source, current.held) {
 		return documentline.Checked{}, apperr.New(apperr.ErrOrderNotOpen, "order is cancelled or closed")
 	}
-	if draft.OrderID == nil || source.found {
+	if draft.OrderID == nil || source.Found {
 		checked.Fields = append(checked.Fields, checkLinks(checked.Records, source, current.held, checked.Fields)...)
 	}
 	return checked, nil
@@ -386,7 +378,7 @@ func checkCustomer(ctx context.Context, tx *sqlx.Tx, next, current header,
 	source sourceOrder,
 ) ([]apperr.FieldError, error) {
 	refused := []apperr.FieldError{{Location: customerLocation, Code: apperr.FieldInvalid}}
-	if source.found {
+	if source.Found {
 		if next.CustomerID != source.CustomerID {
 			return refused, nil
 		}
@@ -403,7 +395,6 @@ func toHeader(draft Draft) (header, []apperr.FieldError) {
 	next := header{
 		CustomerID: draft.CustomerID,
 		Date:       draft.Date,
-		DueDate:    draft.DueDate,
 		Notes:      strings.TrimSpace(draft.Notes),
 	}
 	var fields []apperr.FieldError
@@ -414,11 +405,15 @@ func toHeader(draft Draft) (header, []apperr.FieldError) {
 	case draft.Date < documentline.FirstDate || draft.Date > documentline.LastDate:
 		fields = append(fields, apperr.FieldError{Location: dateLocation, Code: apperr.FieldOutOfRange})
 	}
-	due, dueErr := time.Parse(time.DateOnly, draft.DueDate)
+	if draft.DueDate == nil {
+		return next, fields
+	}
+	next.DueDate = *draft.DueDate
+	due, dueErr := time.Parse(time.DateOnly, next.DueDate)
 	switch {
 	case dueErr != nil || (err == nil && due.Before(date)):
 		fields = append(fields, apperr.FieldError{Location: dueLocation, Code: apperr.FieldInvalid})
-	case draft.DueDate > documentline.LastDate:
+	case next.DueDate > documentline.LastDate:
 		fields = append(fields, apperr.FieldError{Location: dueLocation, Code: apperr.FieldOutOfRange})
 	}
 	return next, fields
@@ -429,7 +424,8 @@ func grows(records []documentline.Record, source sourceOrder, held map[int64]amo
 		if record.OrderLineID == nil {
 			continue
 		}
-		if _, ordered := source.lines[*record.OrderLineID]; ordered && record.Quantity > held[*record.OrderLineID] {
+		line, ordered := source.byID[*record.OrderLineID]
+		if ordered && record.Quantity > available(line, source.Open, held[line.ID]) {
 			return true
 		}
 	}
@@ -446,7 +442,7 @@ func checkLinks(records []documentline.Record, source sourceOrder, held map[int6
 			continue
 		}
 		location := pricing.LineLocation(index)
-		line, ordered := source.lines[*record.OrderLineID]
+		line, ordered := source.byID[*record.OrderLineID]
 		if !ordered || linked[line.ID] {
 			fields = append(fields,
 				apperr.FieldError{Location: location + ".order_line_id", Code: apperr.FieldInvalid})
@@ -457,7 +453,7 @@ func checkLinks(records []documentline.Record, source sourceOrder, held map[int6
 		if !line.HasProduct(record.ProductID) && !slices.Contains(known, product) {
 			fields = append(fields, product)
 		}
-		if record.Quantity > line.Quantity-line.Invoiced+held[line.ID] {
+		if record.Quantity > available(line, source.Open, held[line.ID]) {
 			fields = append(fields,
 				apperr.FieldError{Location: location + ".quantity", Code: apperr.FieldMoreThanRemaining})
 		}

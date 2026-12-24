@@ -22,7 +22,8 @@ const (
 			to_char(o.order_date, 'YYYY-MM-DD') AS order_date,
 			to_char(o.expected_delivery_date, 'YYYY-MM-DD') AS expected_delivery_date,
 			s.status`
-	selectOrder = "SELECT " + orderColumns + `, o.notes, o.version
+	selectOrder = "SELECT " + orderColumns + `, o.notes, o.version,
+			EXISTS (SELECT 1 FROM counted_invoices AS i WHERE i.order_id = o.id) AS has_invoices
 		FROM orders AS o
 		JOIN customers AS c ON c.id = o.customer_id
 		JOIN order_statuses AS s ON s.order_id = o.id
@@ -99,6 +100,13 @@ type Order struct {
 	Lines                []OrderLine            `json:"lines" db:"-" nullable:"false"`
 	Totals               pricing.DocumentTotals `json:"totals" db:"-"`
 	Version              int64                  `json:"version" db:"version"`
+	Actions              []Action               `json:"actions" db:"-" nullable:"false" enum:"cancel,close,edit,invoice,reopen"`
+}
+
+type record struct {
+	Order
+
+	HasInvoices bool `db:"has_invoices"`
 }
 
 type OrderLine struct {
@@ -189,7 +197,7 @@ func (s *Service) Get(ctx context.Context, id int64) (Order, error) {
 	if err != nil {
 		return Order{}, apperr.Wrap(err, "bind order")
 	}
-	var found Order
+	var found record
 	err = s.db.GetContext(ctx, &found, query, args...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Order{}, apperr.New(apperr.ErrNotFound, "no such order")
@@ -214,5 +222,6 @@ func (s *Service) Get(ctx context.Context, id int64) (Order, error) {
 	if err != nil {
 		return Order{}, err
 	}
-	return found, nil
+	found.Actions = actions(found.Status, found.HasInvoices)
+	return found.Order, nil
 }
