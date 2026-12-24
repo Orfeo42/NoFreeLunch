@@ -36,9 +36,10 @@ const (
 type workbook struct {
 	leftOut
 
-	years     []yearSheet
-	customers []string
-	date1904  bool
+	years         []yearSheet
+	customers     []string
+	customersFrom string
+	date1904      bool
 }
 
 type leftOut struct {
@@ -53,6 +54,7 @@ type ignoredSheet struct {
 
 type yearSheet struct {
 	year int
+	name string
 	rows []sheetRow
 }
 
@@ -125,12 +127,13 @@ func (w *workbook) addSheet(opened *excelize.File, name string, currentYear int)
 	year, isYear := toYear(name)
 	switch {
 	case isYear && year >= firstYear && year <= currentYear:
-		sheet, err := readYear(opened, name, year)
-		if err != nil {
-			return err
-		}
-		w.years = append(w.years, sheet)
+		return w.addYear(opened, name, year)
 	case normalized(name) == customerSheet:
+		if w.customers != nil {
+			return apperr.New(apperr.ErrValidation, "two customer sheets: "+
+				strconv.Quote(w.customersFrom)+" and "+strconv.Quote(name))
+		}
+		w.customersFrom = name
 		w.customers, err = readCustomers(opened, name)
 		return err
 	default:
@@ -140,6 +143,20 @@ func (w *workbook) addSheet(opened *excelize.File, name string, currentYear int)
 		}
 		w.ignored = append(w.ignored, ignoredSheet{name: name, rows: rows})
 	}
+	return nil
+}
+
+func (w *workbook) addYear(opened *excelize.File, name string, year int) error {
+	same := slices.IndexFunc(w.years, func(sheet yearSheet) bool { return sheet.year == year })
+	if same >= 0 {
+		return apperr.New(apperr.ErrValidation,
+			"two sheets for the same year: "+strconv.Quote(w.years[same].name)+" and "+strconv.Quote(name))
+	}
+	sheet, err := readYear(opened, name, year)
+	if err != nil {
+		return err
+	}
+	w.years = append(w.years, sheet)
 	return nil
 }
 
@@ -153,22 +170,27 @@ func toYear(name string) (int, bool) {
 }
 
 func countRows(opened *excelize.File, name string) (int, error) {
+	kinds, err := openKinds(opened, name)
+	if err != nil {
+		return 0, err
+	}
 	rows, err := opened.Rows(name)
 	if err != nil {
 		return 0, apperr.Wrap(err, "open ignored sheet")
 	}
 	count := 0
-	for rows.Next() {
-		cells, err := rows.Columns()
+	for line := 1; rows.Next(); line++ {
+		found, err := kinds.scan(rows, line)
 		if err != nil {
 			return 0, errors.Join(apperr.Wrap(err, "read ignored sheet"),
 				apperr.Wrap(rows.Close(), "close ignored sheet"))
 		}
-		if strings.TrimSpace(strings.Join(cells, "")) != "" {
+		if strings.TrimSpace(strings.Join(found.cells, "")) != "" {
 			count++
 		}
 	}
-	return count, apperr.Wrap(rows.Close(), "close ignored sheet")
+	return count, errors.Join(apperr.Wrap(kinds.finish(), "read ignored sheet"),
+		apperr.Wrap(rows.Close(), "close ignored sheet"))
 }
 
 func readYear(opened *excelize.File, name string, year int) (yearSheet, error) {
@@ -180,7 +202,7 @@ func readYear(opened *excelize.File, name string, year int) (yearSheet, error) {
 	if err != nil {
 		return yearSheet{}, apperr.Wrap(err, "open year sheet", slog.String("sheet", name))
 	}
-	sheet := yearSheet{year: year}
+	sheet := yearSheet{year: year, name: name}
 	var at columns
 	headed := false
 	for line := 1; rows.Next(); line++ {
@@ -201,7 +223,8 @@ func readYear(opened *excelize.File, name string, year int) (yearSheet, error) {
 			headed = true
 		}
 	}
-	if err := apperr.Wrap(rows.Close(), "close year sheet", slog.String("sheet", name)); err != nil {
+	if err := errors.Join(apperr.Wrap(kinds.finish(), "read year sheet", slog.String("sheet", name)),
+		apperr.Wrap(rows.Close(), "close year sheet", slog.String("sheet", name))); err != nil {
 		return yearSheet{}, err
 	}
 	if !headed {
@@ -277,29 +300,32 @@ func (c columns) toRow(line int, found scannedRow) sheetRow {
 }
 
 func readCustomers(opened *excelize.File, name string) ([]string, error) {
+	kinds, err := openKinds(opened, name)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := opened.Rows(name)
 	if err != nil {
 		return nil, apperr.Wrap(err, "open customer sheet")
 	}
 	names := []string{}
 	headed := false
-	for rows.Next() {
-		cells, err := rows.Columns()
+	for line := 1; rows.Next(); line++ {
+		found, err := kinds.scan(rows, line)
 		if err != nil {
 			return nil, errors.Join(apperr.Wrap(err, "read customer sheet"),
 				apperr.Wrap(rows.Close(), "close customer sheet"))
 		}
-		if len(cells) == 0 {
-			continue
-		}
+		first := append(found.cells, "")[0]
 		switch {
-		case normalized(cells[0]) == headingCustomer:
+		case normalized(first) == headingCustomer:
 			headed = true
-		case headed && isCustomerName(cells[0]):
-			names = append(names, strings.TrimSpace(cells[0]))
+		case headed && isCustomerName(first):
+			names = append(names, strings.TrimSpace(first))
 		}
 	}
-	if err := apperr.Wrap(rows.Close(), "close customer sheet"); err != nil {
+	if err := errors.Join(apperr.Wrap(kinds.finish(), "read customer sheet"),
+		apperr.Wrap(rows.Close(), "close customer sheet")); err != nil {
 		return nil, err
 	}
 	if !headed {

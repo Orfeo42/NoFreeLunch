@@ -9,15 +9,16 @@ import (
 )
 
 const (
-	selectNames = `SELECT id, name FROM customers ORDER BY archived_at IS NOT NULL, id`
+	selectNames = `SELECT id, name, kind FROM customers ORDER BY archived_at IS NOT NULL, id`
 	insertNamed = `INSERT INTO customers (kind, name)
 		SELECT :kind, n.name FROM unnest(CAST(:names AS text[])) AS n(name)
-		RETURNING id, name`
+		RETURNING id, name, kind`
 )
 
 type Named struct {
 	ID   int64  `db:"id"`
 	Name string `db:"name"`
+	Kind Kind   `db:"kind"`
 }
 
 type namedColumns struct {

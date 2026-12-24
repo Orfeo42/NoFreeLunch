@@ -114,13 +114,14 @@ func (s *Service) issue(ctx context.Context, tx *sqlx.Tx, id, number, version in
 	if err != nil {
 		return err
 	}
-	shown.Lines, shown.Totals, err = readLines(ctx, tx, id)
+	lines, totals, err := readLines(ctx, tx, id)
 	if err != nil {
 		return err
 	}
 	if from.credit.Found {
-		shown.Totals = from.credit.limitVAT(shown.Totals)
+		totals = from.credit.limitVAT(totals)
 	}
+	shown.Lines, shown.Totals = lines, &totals
 	if fields := checkLimits(shown, from.credit); len(fields) > 0 {
 		return apperr.NewValidation("credit above the invoice", fields)
 	}

@@ -1,7 +1,10 @@
 package spreadsheet
 
 import (
+	"archive/zip"
 	"bytes"
+	"io"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -152,9 +155,99 @@ func TestReadWorkbook(t *testing.T) {
 		refused(t, file)
 	})
 
+	t.Run("refuses two sheets for the same year", func(t *testing.T) {
+		file := newWorkbook(t, nil, fixtureSheet{name: "2024"}, fixtureSheet{name: "2024 "})
+
+		_, err := readWorkbook(bytes.NewReader(content(t, file)), currentYear)
+
+		require.ErrorIs(t, err, apperr.ErrValidation)
+		require.ErrorContains(t, err, `two sheets for the same year: "2024" and "2024 "`)
+	})
+
+	t.Run("refuses two customer sheets", func(t *testing.T) {
+		file := newWorkbook(t, nil, fixtureSheet{name: "2024"},
+			fixtureSheet{name: "Totale  per Cliente", headings: []string{"Cliente"}})
+
+		_, err := readWorkbook(bytes.NewReader(content(t, file)), currentYear)
+
+		require.ErrorIs(t, err, apperr.ErrValidation)
+		require.ErrorContains(t, err, `two customer sheets: "Totale  per Cliente" and "Totale per Cliente"`)
+	})
+
 	t.Run("refuses a file that is not a workbook", func(t *testing.T) {
 		_, err := readWorkbook(bytes.NewReader([]byte("not a workbook")), currentYear)
 
 		require.ErrorContains(t, err, "open workbook")
+	})
+}
+
+func patched(t *testing.T, workbookContent []byte, part, old, replacement string) []byte {
+	t.Helper()
+	archive, err := zip.NewReader(bytes.NewReader(workbookContent), int64(len(workbookContent)))
+	require.NoError(t, err)
+	var written bytes.Buffer
+	target := zip.NewWriter(&written)
+	for _, entry := range archive.File {
+		source, err := entry.Open()
+		require.NoError(t, err)
+		data, err := io.ReadAll(source)
+		require.NoError(t, err)
+		require.NoError(t, source.Close())
+		if entry.Name == part {
+			require.Contains(t, string(data), old)
+			data = []byte(strings.Replace(string(data), old, replacement, 1))
+		}
+		copied, err := target.Create(entry.Name)
+		require.NoError(t, err)
+		_, err = copied.Write(data)
+		require.NoError(t, err)
+	}
+	require.NoError(t, target.Close())
+	return written.Bytes()
+}
+
+func TestDamagedSheet(t *testing.T) {
+	const (
+		yearPart     = "xl/worksheets/sheet2.xml"
+		ignoredPart  = "xl/worksheets/sheet3.xml"
+		customerPart = "xl/worksheets/sheet4.xml"
+		thirdRow     = `<row r="3"`
+		rowsStart    = `<sheetData>`
+		earlyEnd     = `<sheetData></sheetData><sheetData>`
+	)
+	whole := func(t *testing.T) []byte {
+		t.Helper()
+		rows := []sheetRow{{amount: "1"}, {amount: "2"}}
+		file := newWorkbook(t, []string{"Alfa", "Beta"},
+			fixtureSheet{name: "2024", rows: rows}, fixtureSheet{name: "Appunti", rows: rows})
+		return content(t, file)
+	}
+	read := func(workbookContent []byte) error {
+		_, err := readWorkbook(bytes.NewReader(workbookContent), currentYear)
+		return err
+	}
+
+	t.Run("reads the untouched workbook", func(t *testing.T) {
+		require.NoError(t, read(whole(t)))
+	})
+
+	t.Run("fails on broken XML in a year sheet", func(t *testing.T) {
+		require.ErrorContains(t, read(patched(t, whole(t), yearPart, thirdRow, `<row r="3"<`)), "read year sheet")
+	})
+
+	t.Run("fails on rows after the end of the sheet data", func(t *testing.T) {
+		require.ErrorContains(t, read(patched(t, whole(t), yearPart, rowsStart, earlyEnd)), "rows after its end")
+	})
+
+	t.Run("fails on an unclosed year sheet", func(t *testing.T) {
+		require.ErrorContains(t, read(patched(t, whole(t), yearPart, `</worksheet>`, "")), "read year sheet")
+	})
+
+	t.Run("fails on a damaged customer sheet", func(t *testing.T) {
+		require.ErrorContains(t, read(patched(t, whole(t), customerPart, rowsStart, earlyEnd)), "rows after its end")
+	})
+
+	t.Run("fails on a damaged ignored sheet", func(t *testing.T) {
+		require.ErrorContains(t, read(patched(t, whole(t), ignoredPart, thirdRow, `<row r="3"<`)), "read ignored sheet")
 	})
 }

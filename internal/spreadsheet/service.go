@@ -163,7 +163,7 @@ func store(ctx context.Context, tx *sqlx.Tx, read reading, customers matching) e
 	for index := range read.made.documents {
 		document := &read.made.documents[index]
 		named := customers.byKey[normalized(document.CustomerName)]
-		document.CustomerID, document.CustomerName = named.ID, named.Name
+		document.CustomerID, document.CustomerName, document.CustomerKind = named.ID, named.Name, named.Kind
 	}
 	documentIDs, err := invoice.InsertImported(ctx, tx, read.made.documents)
 	if err != nil {

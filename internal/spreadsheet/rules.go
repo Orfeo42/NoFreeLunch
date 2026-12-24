@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Orfeo42/NoFreeLunch/internal/amount"
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
@@ -13,7 +14,7 @@ import (
 )
 
 const (
-	firstPaymentDate = "2021-01-01"
+	longestEarlyDays = 365
 	missingPaidOn    = "Data di pagamento mancante nel file"
 	unreadablePaidOn = "Data di pagamento non leggibile nel file: "
 	markE            = "E"
@@ -122,8 +123,12 @@ func (p *planner) toPending(row sheetRow) pending {
 		row: row, amount: toMoney(row.amount, row.asText.amount), paid: toMoney(row.paid, row.asText.paid),
 	}
 	found.date, _ = toDate(row.date, row.asText.date, p.date1904)
+	earliest := ""
+	if from, err := time.Parse(time.DateOnly, found.date); err == nil {
+		earliest = from.AddDate(0, 0, -longestEarlyDays).Format(time.DateOnly)
+	}
 	paidOn, ok := toDate(row.paidOn, row.asText.paidOn, p.date1904)
-	if ok && paidOn >= firstPaymentDate && paidOn <= p.today {
+	if ok && paidOn >= earliest && paidOn <= p.today {
 		found.paidOn = paidOn
 	}
 	if found.date == "" {
@@ -201,6 +206,9 @@ func (p *planner) addReceipt(totals *yearTotals, found pending) {
 	}
 	if found.amount.rounded {
 		p.report(totals, found.row, "rounded to cents")
+	}
+	if found.paid.state == cellNumber && found.paid.cents != found.amount.cents {
+		p.report(totals, found.row, "paid amount differs from the cash receipt, not taken over")
 	}
 	method, known := toMethod(found.row.method)
 	totals.receipts++

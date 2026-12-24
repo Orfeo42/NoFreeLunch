@@ -205,6 +205,7 @@ func TestCreate(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, &calculated.Totals, created.Totals)
+		assert.Equal(t, calculated.Totals.GrossCents, created.GrossCents)
 		assert.Nil(t, created.OrderID)
 		assert.Nil(t, created.OrderNumber)
 		assert.Equal(t, "Acme Example", created.CustomerName)

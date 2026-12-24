@@ -201,13 +201,13 @@ type InvoiceCustomer struct {
 }
 
 type document struct {
-	Company       *InvoiceCompany        `json:"company"`
-	LogoMediaType string                 `json:"logo_media_type"`
-	Customer      InvoiceCustomer        `json:"customer"`
-	OrderNumber   *int64                 `json:"order_number"`
-	OrderYear     *int64                 `json:"order_year"`
-	Lines         []InvoiceLine          `json:"lines"`
-	Totals        pricing.DocumentTotals `json:"totals"`
+	Company       *InvoiceCompany         `json:"company"`
+	LogoMediaType string                  `json:"logo_media_type"`
+	Customer      InvoiceCustomer         `json:"customer"`
+	OrderNumber   *int64                  `json:"order_number"`
+	OrderYear     *int64                  `json:"order_year"`
+	Lines         []InvoiceLine           `json:"lines"`
+	Totals        *pricing.DocumentTotals `json:"totals"`
 
 	CreditedInvoice *CreditedInvoice `json:"credited_invoice"`
 }
@@ -398,16 +398,18 @@ func (s *Service) fromDraft(ctx context.Context, found record) (Invoice, error) 
 	if err != nil {
 		return Invoice{}, err
 	}
-	found.Lines, found.Totals = lines, &totals
-	if found.CreditedInvoiceID == nil {
-		return found.Invoice, nil
+	if found.CreditedInvoiceID != nil {
+		credited, source, err := s.viewCredited(ctx, *found.CreditedInvoiceID)
+		if err != nil {
+			return Invoice{}, err
+		}
+		if credited.Status == StatusIssued {
+			totals = source.limitVAT(totals)
+		}
 	}
-	credited, source, err := s.viewCredited(ctx, *found.CreditedInvoiceID)
-	if err != nil {
-		return Invoice{}, err
-	}
-	if credited.Status == StatusIssued {
-		found.Totals = new(source.limitVAT(totals))
+	found.Lines, found.Totals, found.GrossCents = lines, &totals, totals.GrossCents
+	if found.Kind == KindCreditNote {
+		found.GrossCents = -totals.GrossCents
 	}
 	return found.Invoice, nil
 }
@@ -459,10 +461,7 @@ func fromDocument(found record) (Invoice, error) {
 	issued.Company, issued.Customer = shown.Company, &shown.Customer
 	issued.CustomerName = shown.Customer.Name
 	issued.OrderNumber, issued.OrderYear = shown.OrderNumber, shown.OrderYear
-	issued.Lines = shown.Lines
-	if !issued.Imported {
-		issued.Totals = &shown.Totals
-	}
+	issued.Lines, issued.Totals = shown.Lines, shown.Totals
 	issued.CreditedInvoice = shown.CreditedInvoice
 	return issued, nil
 }

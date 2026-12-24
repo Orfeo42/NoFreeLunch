@@ -147,7 +147,16 @@ func TestImport(t *testing.T) {
 		require.NoError(t, made.db.SelectContext(t.Context(), &sums, `SELECT year || ' ' || count(*) || ' ' ||
 			sum(gross_cents) FROM invoices GROUP BY year ORDER BY year`))
 		assert.Equal(t, []string{"2024 3 11200", "2025 1 1000"}, sums)
-		assert.Equal(t, existing.ID, made.find(t, "5/E/2024").CustomerID)
+		matched := made.find(t, "5/E/2024")
+		assert.Equal(t, existing.ID, matched.CustomerID)
+		shown, err := made.invoices.Get(t.Context(), matched.ID)
+		require.NoError(t, err)
+		assert.Equal(t, customer.KindPerson, shown.Customer.Kind)
+		assert.Nil(t, shown.Totals)
+		var withoutTotals int
+		require.NoError(t, made.db.GetContext(t.Context(), &withoutTotals,
+			`SELECT count(*) FROM invoices WHERE jsonb_typeof(document -> 'totals') = 'null'`))
+		assert.Equal(t, 4, withoutTotals)
 	})
 
 	t.Run("refuses a second import", func(t *testing.T) {
@@ -229,6 +238,16 @@ func TestImport(t *testing.T) {
 		require.NoError(t, made.db.GetContext(t.Context(), &stamped,
 			`SELECT count(*) FROM cash_receipts WHERE imported_at IS NOT NULL`))
 		assert.Equal(t, 1, stamped)
+	})
+
+	t.Run("refuses two sheets of one year in the dry run", func(t *testing.T) {
+		made := newSystem(t)
+		file := newWorkbook(t, nil, fixtureSheet{name: "2024"}, fixtureSheet{name: "2024 "})
+
+		_, err := made.load(t, content(t, file), false)
+
+		require.ErrorIs(t, err, apperr.ErrValidation)
+		assert.Zero(t, made.count(t))
 	})
 
 	t.Run("fails on an unreadable file", func(t *testing.T) {

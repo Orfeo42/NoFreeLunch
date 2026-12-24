@@ -11,7 +11,6 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/amount"
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
 	"github.com/Orfeo42/NoFreeLunch/internal/customer"
-	"github.com/Orfeo42/NoFreeLunch/internal/pricing"
 )
 
 const importBatch = 5000
@@ -73,6 +72,7 @@ type Imported struct {
 	Kind         Kind
 	CustomerID   int64
 	CustomerName string
+	CustomerKind customer.Kind
 	Date         string
 	DueDate      string
 	Notes        string
@@ -223,12 +223,8 @@ func toDocumentColumns(documents []Imported) (documentColumns, error) {
 	var columns documentColumns
 	for _, imported := range documents {
 		encoded, err := json.Marshal(document{
-			Customer: InvoiceCustomer{Kind: customer.KindBusiness, Name: imported.CustomerName},
+			Customer: InvoiceCustomer{Kind: imported.CustomerKind, Name: imported.CustomerName},
 			Lines:    []InvoiceLine{},
-			Totals: pricing.DocumentTotals{
-				GrossCents: max(imported.GrossCents, -imported.GrossCents),
-				VatSummary: []pricing.VatSummary{},
-			},
 		})
 		if err != nil {
 			return documentColumns{}, apperr.Wrap(err, "encode imported invoice document")

@@ -421,11 +421,66 @@ func TestToPlan(t *testing.T) {
 		assert.Equal(t, []string{"payment date unusable"}, reasons(made))
 	})
 
-	t.Run("rule 10: a payment date before 2021 is listed", func(t *testing.T) {
+	t.Run("rule 10: a payment date 365 days before the invoice is usable", func(t *testing.T) {
 		row := invoiceRow(t)
-		row.paid, row.paidOn = "10", serial(t, "2020-12-31")
+		row.paid, row.paidOn = "10", serial(t, "2023-03-02")
 
-		assert.Equal(t, testDate, onlyDocument(t, planned(t, row)).Settlement.Date)
+		made := planned(t, row)
+
+		assert.Equal(t, "2023-03-02", onlyDocument(t, made).Settlement.Date)
+		assert.Empty(t, made.issues)
+	})
+
+	t.Run("rule 10: a payment date earlier than that is listed", func(t *testing.T) {
+		row := invoiceRow(t)
+		row.paid, row.paidOn = "10", serial(t, "2023-03-01")
+
+		made := planned(t, row)
+
+		assert.Equal(t, testDate, onlyDocument(t, made).Settlement.Date)
+		assert.Equal(t, []string{"payment date unusable"}, reasons(made))
+	})
+
+	t.Run("rule 10: a payment three years before the invoice", func(t *testing.T) {
+		row := invoiceRow(t)
+		row.paid, row.paidOn = "10", serial(t, "2021-03-01")
+
+		settlement := onlyDocument(t, planned(t, row)).Settlement
+
+		assert.Equal(t, testDate, settlement.Date)
+		assert.Equal(t, "Data di pagamento non leggibile nel file: 2021-03-01", settlement.Note)
+	})
+
+	t.Run("rule 10: a payment in the year of an old sheet", func(t *testing.T) {
+		row := sheetRow{
+			line: 2, customer: customerName, date: serial(t, "2019-03-01"), number: "1", amount: "10", paid: "10",
+			paidOn: serial(t, "2019-04-01"),
+		}
+
+		made, err := toPlan(workbook{years: []yearSheet{{year: 2019, rows: []sheetRow{row}}}}, today)
+
+		require.NoError(t, err)
+		assert.Equal(t, "2019-04-01", onlyDocument(t, made).Settlement.Date)
+		assert.Empty(t, made.issues)
+	})
+
+	t.Run("a paid amount that differs from the cash receipt is listed", func(t *testing.T) {
+		row := invoiceRow(t)
+		row.number, row.paid = "", "40"
+
+		made := planned(t, row)
+
+		require.Len(t, made.receipts, 1)
+		assert.Equal(t, amount.Money(10000), made.receipts[0].GrossCents)
+		assert.Equal(t, amount.Money(4000), made.years[0].receiptPaidCents)
+		assert.Equal(t, []string{"paid amount differs from the cash receipt, not taken over"}, reasons(made))
+	})
+
+	t.Run("a cash receipt without a paid amount is not listed", func(t *testing.T) {
+		row := invoiceRow(t)
+		row.number = ""
+
+		assert.Empty(t, planned(t, row).issues)
 	})
 
 	t.Run("rule 11: an unknown method is other with the text in the note", func(t *testing.T) {

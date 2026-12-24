@@ -96,6 +96,21 @@ func (k *kindReader) scan(rows *excelize.Rows, line int) (scannedRow, error) {
 	return scannedRow{cells: cells, kinds: kinds}, nil
 }
 
+func (k *kindReader) finish() error {
+	for {
+		token, err := k.decoder.Token()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return apperr.Wrap(err, "decode sheet")
+		}
+		if start, ok := token.(xml.StartElement); ok && start.Name.Local == "row" {
+			return apperr.New(apperr.ErrValidation, "sheet has rows after its end")
+		}
+	}
+}
+
 func (k *kindReader) row(line int) (map[int]cellKind, error) {
 	for k.line < line {
 		token, err := k.decoder.Token()
