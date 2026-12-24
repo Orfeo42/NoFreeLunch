@@ -13,9 +13,15 @@ type Props<Values> = {
   state: RecordFormState<Values>;
   label: string;
   children: ReactNode;
+  cancelPath?: string;
 };
 
-export const RecordForm = <Values,>({ state, label, children }: Props<Values>): JSX.Element => {
+export const RecordForm = <Values,>({
+  state,
+  label,
+  children,
+  cancelPath,
+}: Props<Values>): JSX.Element => {
   const { t } = useTranslation();
   const element = useRef<HTMLFormElement>(null);
 
@@ -56,6 +62,7 @@ export const RecordForm = <Values,>({ state, label, children }: Props<Values>): 
             saving={state.saving}
             saved={state.saved}
             onDiscard={state.discard}
+            cancelPath={cancelPath}
           />
         </Stack>
       </form>

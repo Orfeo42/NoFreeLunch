@@ -5,6 +5,7 @@ import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Outlet, useLocation } from "react-router";
 import { APP_NAME } from "../appName";
+import { CREATED_STATE } from "../ui/recordState";
 import { ColorSchemeControl } from "./ColorSchemeControl";
 import { SECTIONS } from "./sections";
 import classes from "./Shell.module.css";
@@ -31,8 +32,10 @@ export const Shell = (): JSX.Element => {
       return;
     }
     focusedPath.current = location.pathname;
-    main.current?.focus({ preventScroll: true });
-  }, [opened, location.pathname]);
+    if (location.state !== CREATED_STATE) {
+      main.current?.focus({ preventScroll: true });
+    }
+  }, [opened, location.pathname, location.state]);
 
   return (
     <>

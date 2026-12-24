@@ -1,15 +1,23 @@
 import { Button, Group, Text } from "@mantine/core";
 import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
 
 type Props = {
   changed: boolean;
   saving: boolean;
   saved: boolean;
   onDiscard: () => void;
+  cancelPath?: string;
 };
 
-export const FormActions = ({ changed, saving, saved, onDiscard }: Props): JSX.Element => {
+export const FormActions = ({
+  changed,
+  saving,
+  saved,
+  onDiscard,
+  cancelPath,
+}: Props): JSX.Element => {
   const { t } = useTranslation();
   const inactive = !changed || saving;
 
@@ -29,7 +37,12 @@ export const FormActions = ({ changed, saving, saved, onDiscard }: Props): JSX.E
       >
         {t("form.save")}
       </Button>
-      {changed ? (
+      {cancelPath === undefined ? null : (
+        <Button component={Link} to={cancelPath} variant="default">
+          {t("common.cancel")}
+        </Button>
+      )}
+      {changed && cancelPath === undefined ? (
         <Button
           variant="default"
           disabled={saving}

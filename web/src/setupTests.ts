@@ -10,6 +10,7 @@ configure({ asyncUtilTimeout: LAZY_PAGE_TIMEOUT_MS });
 const computedStyle = window.getComputedStyle.bind(window);
 window.getComputedStyle = (element) => computedStyle(element);
 window.HTMLElement.prototype.scrollIntoView = () => undefined;
+window.HTMLElement.prototype.scrollTo = () => undefined;
 window.scrollTo = () => undefined;
 
 Object.defineProperty(window, "matchMedia", {

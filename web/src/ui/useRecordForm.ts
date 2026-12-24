@@ -16,6 +16,7 @@ type Options<Values, Loaded> = {
   toValues: (record: Loaded) => Values;
   send: (values: Values, version: number) => Promise<Loaded>;
   validate?: FormValidateInput<Values>;
+  onSaved?: (saved: Loaded) => void;
 };
 
 export type RecordFormState<Values> = {
@@ -29,6 +30,10 @@ export type RecordFormState<Values> = {
   submit: (event: SubmitEvent<HTMLFormElement>) => void;
   discard: () => void;
   reload: () => Promise<boolean>;
+};
+
+type RecordFormHandle<Values, Loaded> = RecordFormState<Values> & {
+  adopt: (answer: Loaded) => Promise<void>;
 };
 
 const leaves = (values: object, prefix = ""): [string, unknown][] =>
@@ -68,7 +73,8 @@ export const useRecordForm = <Values extends object, Loaded extends Versioned>({
   toValues,
   send,
   validate,
-}: Options<Values, Loaded>): RecordFormState<Values> => {
+  onSaved,
+}: Options<Values, Loaded>): RecordFormHandle<Values, Loaded> => {
   const queryClient = useQueryClient();
   const form = useForm<Values>({ initialValues: toValues(record), validate });
   const version = useRef(record.version);
@@ -110,7 +116,9 @@ export const useRecordForm = <Values extends object, Loaded extends Versioned>({
       await queryClient.cancelQueries({ queryKey });
       form.resetDirty(sent.values);
       version.current = answer.version;
-      queryClient.setQueryData(queryKey, answer);
+      queryClient.setQueryData<Loaded>(queryKey, (current) =>
+        current === undefined ? current : answer,
+      );
       take(answer);
     },
     onError: (error) => {
@@ -159,12 +167,24 @@ export const useRecordForm = <Values extends object, Loaded extends Versioned>({
     submit: (event) => {
       form.onSubmit(
         () => {
-          save.mutate({ values: form.getValues(), version: version.current });
+          save.mutate(
+            { values: form.getValues(), version: version.current },
+            { onSuccess: onSaved },
+          );
         },
         (errors) => {
           focusFirst(Object.keys(errors));
         },
       )(event);
+    },
+    adopt: async (answer) => {
+      await queryClient.cancelQueries({ queryKey });
+      if (answer.version === version.current + 1) {
+        version.current = answer.version;
+      }
+      queryClient.setQueryData<Loaded>(queryKey, (current) =>
+        current === undefined ? current : answer,
+      );
     },
     discard: () => {
       form.reset();
