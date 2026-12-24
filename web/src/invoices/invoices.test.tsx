@@ -8,6 +8,7 @@ import { NEW_CUSTOMER } from "../customers/customer";
 import type { Customer } from "../customers/customer";
 import { NEW_ORDER } from "../orders/order";
 import type { Order, OrderSummary } from "../orders/order";
+import { i18n } from "../i18n/i18n";
 import { routes } from "../routes";
 import { testRoutes } from "../ui/testRender";
 import { today } from "../ui/today";
@@ -110,6 +111,8 @@ const summary = (change: Partial<InvoiceSummary> = {}): InvoiceSummary => ({
   status: "draft",
   gross_cents: 976,
   number: null,
+  number_mark: "",
+  imported: false,
   year: null,
   owed_cents: 0,
   payment_status: null,
@@ -1603,5 +1606,126 @@ describe("draft issued elsewhere", () => {
     await user.click(button("Annulla modifiche"));
 
     expect(await screen.findByRole("heading", { name: "Fattura 12/2026" })).toBeInTheDocument();
+  });
+});
+
+const imported = (change: Partial<Invoice> = {}): Invoice =>
+  issued({
+    imported: true,
+    due_date: "",
+    lines: [],
+    company: null,
+    customer: {
+      kind: "business",
+      name: "Alfa di allora",
+      vat_number: "",
+      tax_code: "",
+      address: { street: "", postal_code: "", city: "", province: "", country: "" },
+      email: "",
+      phone: "",
+    },
+    totals: { net_cents: 0, vat_cents: 0, gross_cents: 976, vat_summary: [] },
+    owed_cents: 976,
+    payment_status: "unpaid",
+    ...change,
+  });
+
+describe("imported invoice", () => {
+  it("shows one total with the VAT included in place of lines, totals and issuer", async () => {
+    server.invoice = imported();
+
+    testRoutes(routes, "/invoices/7");
+
+    await screen.findByRole("heading", { name: "Fattura 12/2026" });
+    expect(screen.getByText("Importata dal foglio Excel")).toBeInTheDocument();
+    const total = screen.getByRole("region", { name: "Totale" });
+    expect(total).toHaveTextContent("9,76");
+    expect(total).toHaveTextContent("IVA inclusa, aliquota non specificata");
+    expect(screen.queryByRole("region", { name: "Righe" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Totali" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Emittente" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Imponibile")).not.toBeInTheDocument();
+  });
+
+  it("says the same in English", async () => {
+    await i18n.changeLanguage("en");
+    server.invoice = imported();
+
+    testRoutes(routes, "/invoices/7");
+
+    await screen.findByRole("heading", { name: "Invoice 12/2026" });
+    expect(screen.getByText("Imported from the spreadsheet")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Total" })).toHaveTextContent(
+      "VAT included, rate not specified",
+    );
+    await act(() => i18n.changeLanguage("it"));
+  });
+
+  it("leaves out the buyer details and the due date it does not have", async () => {
+    server.invoice = imported();
+
+    testRoutes(routes, "/invoices/7");
+
+    const details = await screen.findByRole("region", { name: "Dati" });
+    expect(details).toHaveTextContent("Alfa di allora");
+    expect(within(details).queryByText("Scadenza")).not.toBeInTheDocument();
+    expect(within(details).queryByText("Partita IVA")).not.toBeInTheDocument();
+    expect(within(details).queryByText("Codice fiscale")).not.toBeInTheDocument();
+    expect(within(details).queryByText("Indirizzo")).not.toBeInTheDocument();
+  });
+
+  it("keeps a due date that the file has", async () => {
+    server.invoice = imported({ due_date: "2026-04-09" });
+
+    testRoutes(routes, "/invoices/7");
+
+    const details = await screen.findByRole("region", { name: "Dati" });
+    expect(details).toHaveTextContent("09/04/2026");
+  });
+
+  it("takes payments and cancelling but offers no credit note", async () => {
+    server.invoice = imported();
+
+    testRoutes(routes, "/invoices/7");
+
+    expect(await screen.findByRole("button", { name: "Registra pagamento" })).toBeInTheDocument();
+    expect(button("Annulla fattura")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Nota di credito" })).not.toBeInTheDocument();
+  });
+
+  it("shows the mark in its number", async () => {
+    server.invoice = imported({ number_mark: "bis" });
+
+    testRoutes(routes, "/invoices/7");
+
+    expect(await screen.findByRole("heading", { name: "Fattura 12/bis/2026" })).toBeInTheDocument();
+  });
+
+  it("is listed with its mark and an empty due date", async () => {
+    server.summaries = [
+      summary({
+        status: "issued",
+        number: 5,
+        number_mark: "E",
+        imported: true,
+        year: 2026,
+        due_date: "",
+        order_id: null,
+        order_number: null,
+        order_year: null,
+      }),
+    ];
+
+    testRoutes(routes, "/invoices");
+
+    const table = await screen.findByRole("table");
+    await within(table).findAllByText("Alfa");
+    const [, row] = within(table).getAllByRole("row");
+    expect(row).toHaveTextContent("5/E/2026");
+    expect(row).not.toHaveTextContent("Scadenza");
+    expect(within(table).queryByText(/Invalid/)).not.toBeInTheDocument();
+    expect([...table.querySelectorAll("time")].map((time) => time.dateTime)).toEqual([
+      "2026-03-10",
+    ]);
   });
 });

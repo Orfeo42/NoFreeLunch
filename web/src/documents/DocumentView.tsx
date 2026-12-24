@@ -1,4 +1,4 @@
-import { Table, Text } from "@mantine/core";
+import { Stack, Table, Text } from "@mantine/core";
 import type { JSX, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Amount } from "../ui/Amount";
@@ -15,9 +15,17 @@ type Props = {
   totals: Totals;
   notes: string;
   lineNotes?: ReadonlyMap<number, string>;
+  grossOnly?: boolean;
 };
 
-export const DocumentView = ({ details, lines, totals, notes, lineNotes }: Props): JSX.Element => {
+export const DocumentView = ({
+  details,
+  lines,
+  totals,
+  notes,
+  lineNotes,
+  grossOnly = false,
+}: Props): JSX.Element => {
   const { t } = useTranslation();
 
   return (
@@ -32,52 +40,67 @@ export const DocumentView = ({ details, lines, totals, notes, lineNotes }: Props
           ))}
         </dl>
       </TitledCard>
-      <TitledCard title={t("documents.lines")}>
-        <div className={classes.container}>
-          <Table className={classes.table} aria-label={t("documents.lines")}>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>{t("documents.product")}</Table.Th>
-                <Table.Th>{t("documents.description")}</Table.Th>
-                <Table.Th className={classes.right}>{t("documents.quantity")}</Table.Th>
-                <Table.Th className={classes.right}>{t("documents.price")}</Table.Th>
-                <Table.Th className={classes.right}>{t("documents.vat")}</Table.Th>
-                <Table.Th className={classes.right}>{t("documents.amount")}</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {lines.map((line) => (
-                <Table.Tr key={line.id}>
-                  <Table.Td data-label={t("documents.product")}>{line.product_code}</Table.Td>
-                  <Table.Td data-label={t("documents.description")} className={classes.text}>
-                    {line.description}
-                    {lineNotes?.has(line.id) === true ? (
-                      <Text size="sm" c="dimmed">
-                        {lineNotes.get(line.id)}
-                      </Text>
-                    ) : null}
-                  </Table.Td>
-                  <Table.Td data-label={t("documents.quantity")} className={classes.right}>
-                    {formatStockQuantity(line.quantity, line.unit)}
-                  </Table.Td>
-                  <Table.Td data-label={t("documents.price")} className={classes.right}>
-                    {formatPrice(line.net_unit_price)}
-                  </Table.Td>
-                  <Table.Td data-label={t("documents.vat")} className={classes.right}>
-                    {formatPercentage(line.vat_rate.percentage)}
-                  </Table.Td>
-                  <Table.Td data-label={t("documents.amount")} className={classes.right}>
-                    <Amount cents={line.net_cents} />
-                  </Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        </div>
-      </TitledCard>
-      <TitledCard title={t("documents.totals")}>
-        <TotalsList totals={totals} />
-      </TitledCard>
+      {grossOnly ? (
+        <TitledCard title={t("documents.total")}>
+          <Stack gap={0} align="flex-start">
+            <Text size="xl" fw={700}>
+              <Amount cents={totals.gross_cents} />
+            </Text>
+            <Text size="sm" c="dimmed">
+              {t("documents.vatUnspecified")}
+            </Text>
+          </Stack>
+        </TitledCard>
+      ) : (
+        <>
+          <TitledCard title={t("documents.lines")}>
+            <div className={classes.container}>
+              <Table className={classes.table} aria-label={t("documents.lines")}>
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th>{t("documents.product")}</Table.Th>
+                    <Table.Th>{t("documents.description")}</Table.Th>
+                    <Table.Th className={classes.right}>{t("documents.quantity")}</Table.Th>
+                    <Table.Th className={classes.right}>{t("documents.price")}</Table.Th>
+                    <Table.Th className={classes.right}>{t("documents.vat")}</Table.Th>
+                    <Table.Th className={classes.right}>{t("documents.amount")}</Table.Th>
+                  </Table.Tr>
+                </Table.Thead>
+                <Table.Tbody>
+                  {lines.map((line) => (
+                    <Table.Tr key={line.id}>
+                      <Table.Td data-label={t("documents.product")}>{line.product_code}</Table.Td>
+                      <Table.Td data-label={t("documents.description")} className={classes.text}>
+                        {line.description}
+                        {lineNotes?.has(line.id) === true ? (
+                          <Text size="sm" c="dimmed">
+                            {lineNotes.get(line.id)}
+                          </Text>
+                        ) : null}
+                      </Table.Td>
+                      <Table.Td data-label={t("documents.quantity")} className={classes.right}>
+                        {formatStockQuantity(line.quantity, line.unit)}
+                      </Table.Td>
+                      <Table.Td data-label={t("documents.price")} className={classes.right}>
+                        {formatPrice(line.net_unit_price)}
+                      </Table.Td>
+                      <Table.Td data-label={t("documents.vat")} className={classes.right}>
+                        {formatPercentage(line.vat_rate.percentage)}
+                      </Table.Td>
+                      <Table.Td data-label={t("documents.amount")} className={classes.right}>
+                        <Amount cents={line.net_cents} />
+                      </Table.Td>
+                    </Table.Tr>
+                  ))}
+                </Table.Tbody>
+              </Table>
+            </div>
+          </TitledCard>
+          <TitledCard title={t("documents.totals")}>
+            <TotalsList totals={totals} />
+          </TitledCard>
+        </>
+      )}
       {notes === "" ? null : (
         <TitledCard title={t("documents.notes")}>
           <Text className={classes.text}>{notes}</Text>

@@ -263,11 +263,17 @@ export const UseCreditDialog = ({ invoice, query, onClose, onUsed }: Props): JSX
                       }
                       data={data.items.map((item) => ({
                         value: String(item.id),
-                        label: t("creditNotes.invoiceOption", {
-                          number: invoiceNumber(item),
-                          date: formatDate(item.due_date),
-                          amount: formatAmount(item.owed_cents),
-                        }),
+                        label:
+                          item.due_date === ""
+                            ? t("creditNotes.undatedInvoiceOption", {
+                                number: invoiceNumber(item),
+                                amount: formatAmount(item.owed_cents),
+                              })
+                            : t("creditNotes.invoiceOption", {
+                                number: invoiceNumber(item),
+                                date: formatDate(item.due_date),
+                                amount: formatAmount(item.owed_cents),
+                              }),
                       }))}
                       onChange={(event) => {
                         choose("invoice", event.currentTarget.value);

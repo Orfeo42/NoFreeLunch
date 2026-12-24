@@ -121,7 +121,7 @@ export const InvoicesPage = (): JSX.Element => {
           <Text size="sm" c="dimmed" hiddenFrom="md">
             <DateText value={invoice.date} />
           </Text>
-          {invoice.kind === "credit_note" ? null : (
+          {invoice.kind === "credit_note" || invoice.due_date === "" ? null : (
             <Text size="sm" c="dimmed" hiddenFrom="md">
               {t("invoicesPage.dueDate")}: <DateText value={invoice.due_date} />
             </Text>

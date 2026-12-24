@@ -363,6 +363,7 @@ export const italian = {
     draftFilter: "Bozze",
     issuedFilter: "Emesse",
     cancelledFilter: "Annullate",
+    imported: "Importata dal foglio Excel",
     issuer: "Emittente",
     search: "Cerca per numero, cliente, ordine o note",
     customer: "Cliente",
@@ -432,6 +433,7 @@ export const italian = {
     net: "Imponibile",
     vatOf: "IVA {{percentage}} ({{description}}) su {{taxable}}",
     total: "Totale",
+    vatUnspecified: "IVA inclusa, aliquota non specificata",
     calculating: "Calcolo dei totali in corso",
     updating: "Totali in aggiornamento",
     incomplete:
@@ -545,6 +547,7 @@ export const italian = {
     noOwed: "Il cliente non ha fatture da incassare.",
     useInvoice: "Fattura da pagare",
     invoiceOption: "{{number}} · {{amount}} · {{date}}",
+    undatedInvoiceOption: "{{number}} · {{amount}}",
     firstShown: "Sono elencate solo le prime {{count}} per scadenza.",
     useDate: "Data",
     creditLeft: "Credito disponibile: {{amount}}.",

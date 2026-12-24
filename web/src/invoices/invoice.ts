@@ -40,6 +40,8 @@ export const NEW_INVOICE: Invoice = {
   totals: { net_cents: 0, vat_cents: 0, gross_cents: 0, vat_summary: [] },
   version: 0,
   number: null,
+  number_mark: "",
+  imported: false,
   year: null,
   issued_at: null,
   cancelled_at: null,
@@ -59,8 +61,18 @@ export const NEW_INVOICE: Invoice = {
   can_credit: false,
 };
 
-export const invoiceNumber = ({ number, year }: Pick<Invoice, "number" | "year">): string | null =>
-  number === null || year === null ? null : orderNumber({ number, year });
+export const invoiceNumber = ({
+  number,
+  number_mark,
+  year,
+}: Pick<Invoice, "number" | "number_mark" | "year">): string | null => {
+  if (number === null || year === null) {
+    return null;
+  }
+  return number_mark === ""
+    ? orderNumber({ number, year })
+    : `${String(number)}/${number_mark}/${String(year)}`;
+};
 
 export const fromInvoiceLine = (
   line: Invoice["lines"][number],

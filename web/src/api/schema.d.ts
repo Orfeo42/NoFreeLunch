@@ -808,6 +808,7 @@ export interface components {
             id: number;
             /** Format: int64 */
             number: number | null;
+            number_mark: string;
             /** @enum {string} */
             status: "cancelled" | "draft" | "issued";
             /** Format: int64 */
@@ -820,6 +821,7 @@ export interface components {
             credit_note_id: number;
             /** Format: int64 */
             credit_note_number: number;
+            credit_note_number_mark: string;
             /** Format: int64 */
             credit_note_year: number;
             /** Format: date */
@@ -830,6 +832,7 @@ export interface components {
             invoice_id: number | null;
             /** Format: int64 */
             invoice_number: number | null;
+            invoice_number_mark: string;
             /** Format: int64 */
             invoice_year: number | null;
             /** @enum {string|null} */
@@ -871,6 +874,7 @@ export interface components {
             id: number;
             /** Format: int64 */
             number: number;
+            number_mark: string;
             /** Format: int64 */
             year: number;
         };
@@ -961,6 +965,7 @@ export interface components {
             due_date: string;
             /** Format: int64 */
             id: number;
+            imported: boolean;
             /** Format: date-time */
             issued_at: string | null;
             /** @enum {string} */
@@ -969,6 +974,7 @@ export interface components {
             notes: string;
             /** Format: int64 */
             number: number | null;
+            number_mark: string;
             /** Format: int64 */
             order_id: number | null;
             /** Format: int64 */
@@ -1088,10 +1094,12 @@ export interface components {
             gross_cents: number;
             /** Format: int64 */
             id: number;
+            imported: boolean;
             /** @enum {string} */
             kind: "invoice" | "credit_note";
             /** Format: int64 */
             number: number | null;
+            number_mark: string;
             /** Format: int64 */
             order_id: number | null;
             /** Format: int64 */

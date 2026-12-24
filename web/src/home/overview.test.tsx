@@ -71,6 +71,8 @@ const overview = (change: Partial<Overview> = {}): Overview => ({
         gross_cents: 90000,
         payment_status: "overdue",
         kind: "invoice",
+        number_mark: "",
+        imported: false,
         owed_cents: 50000,
       },
     ],

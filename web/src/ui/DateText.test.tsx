@@ -10,6 +10,12 @@ describe("DateText", () => {
     expect(screen.getByText("31/12/2026")).toHaveAttribute("datetime", "2026-12-31");
   });
 
+  it("shows nothing for a missing date", () => {
+    const { container } = testRender(<DateText value="" />);
+
+    expect(container.querySelector("time")).toBeNull();
+  });
+
   it("can show the time", () => {
     testRender(<DateText value="2026-12-31T23:05:00Z" withTime />);
 
