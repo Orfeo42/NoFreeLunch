@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"slices"
 	"strings"
 	"time"
 
@@ -12,28 +11,26 @@ import (
 
 	"github.com/Orfeo42/NoFreeLunch/internal/amount"
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
+	"github.com/Orfeo42/NoFreeLunch/internal/customer"
+	"github.com/Orfeo42/NoFreeLunch/internal/documentline"
 	"github.com/Orfeo42/NoFreeLunch/internal/pricing"
-	"github.com/Orfeo42/NoFreeLunch/internal/vatrate"
 )
 
 const (
-	firstDate = "2000-01-01"
-	lastDate  = "2100-12-31"
-
 	dateLocation     = "body.date"
 	expectedLocation = "body.expected_delivery_date"
+	customerLocation = "body.customer_id"
 )
 
 const (
-	lockOrder = `SELECT id, year, customer_id, version, cancelled_at IS NOT NULL AS cancelled
-		FROM orders WHERE id = :id FOR UPDATE`
-	selectLineKeys = `SELECT id, product_id, vat_rate_id FROM order_lines WHERE order_id = :id`
-
-	lockCustomer = `SELECT archived_at IS NOT NULL FROM customers WHERE id = :customer_id FOR SHARE`
-	lockProducts = `SELECT id, archived_at IS NOT NULL AS archived FROM products
-		WHERE id = ANY(:ids) ORDER BY id FOR SHARE`
-	lockRates = `SELECT id, percentage, description, exemption_reason, archived_at IS NOT NULL AS archived, version
-		FROM vat_rates WHERE id = ANY(:ids) ORDER BY id FOR SHARE`
+	lockOrder   = `SELECT id, year, customer_id, version FROM orders WHERE id = :id FOR UPDATE`
+	selectState = `SELECT s.status,
+			EXISTS (SELECT 1 FROM counted_invoices AS i WHERE i.order_id = s.order_id) AS has_invoices
+		FROM order_statuses AS s WHERE s.order_id = :id`
+	selectLineKeys = `SELECT l.id, l.product_id, l.vat_rate_id, coalesce(q.quantity, 0) AS invoiced
+		FROM order_lines AS l
+		LEFT JOIN invoiced_quantities AS q ON q.order_line_id = l.id
+		WHERE l.order_id = :id`
 
 	takeNumber = `INSERT INTO document_numbers (kind, year, last_number) VALUES ('order', :year, 1)
 		ON CONFLICT (kind, year) DO UPDATE SET last_number = document_numbers.last_number + 1
@@ -48,20 +45,32 @@ const (
 			gross_cents = :gross_cents, version = version + 1, updated_at = now()
 		WHERE id = :id`
 	cancelOrder = `UPDATE orders SET cancelled_at = now(), version = version + 1, updated_at = now()
-		WHERE id = :id AND cancelled_at IS NULL`
+		WHERE id = :id`
+	closeOrder = `UPDATE orders SET closed_at = now(), version = version + 1, updated_at = now()
+		WHERE id = :id`
+	reopenOrder = `UPDATE orders SET closed_at = NULL, version = version + 1, updated_at = now()
+		WHERE id = :id`
 
-	deleteLines = `DELETE FROM order_lines WHERE order_id = :id AND NOT (id = ANY(:ids))`
+	deleteLines = `DELETE FROM order_lines WHERE order_id = :owner_id AND NOT (id = ANY(:ids))`
 	updateLines = `INSERT INTO order_lines (id, order_id, position, product_id, description, quantity, unit,
 			net_unit_price, vat_rate_id)
-		VALUES (:id, :order_id, :position, :product_id, :description, :quantity, :unit,
+		VALUES (:id, :owner_id, :position, :product_id, :description, :quantity, :unit,
 			:net_unit_price, :vat_rate_id)
 		ON CONFLICT (id) DO UPDATE SET position = excluded.position, product_id = excluded.product_id,
 			description = excluded.description, quantity = excluded.quantity, unit = excluded.unit,
 			net_unit_price = excluded.net_unit_price, vat_rate_id = excluded.vat_rate_id`
 	insertLines = `INSERT INTO order_lines (order_id, position, product_id, description, quantity, unit,
 			net_unit_price, vat_rate_id)
-		VALUES (:order_id, :position, :product_id, :description, :quantity, :unit,
+		VALUES (:owner_id, :position, :product_id, :description, :quantity, :unit,
 			:net_unit_price, :vat_rate_id)`
+)
+
+type action string
+
+const (
+	actionCancel action = "cancel"
+	actionClose  action = "close"
+	actionReopen action = "reopen"
 )
 
 type Draft struct {
@@ -72,15 +81,7 @@ type Draft struct {
 	Lines                []LineDraft
 }
 
-type LineDraft struct {
-	ID           *int64
-	ProductID    *int64
-	Description  string
-	Quantity     string
-	Unit         string
-	NetUnitPrice string
-	VatRateID    int64
-}
+type LineDraft = documentline.Draft
 
 type header struct {
 	ID                   int64        `db:"id"`
@@ -92,55 +93,24 @@ type header struct {
 	Notes                string       `db:"notes"`
 	GrossCents           amount.Money `db:"gross_cents"`
 	Version              int64        `db:"version"`
-	Cancelled            bool         `db:"cancelled"`
+	Status               Status       `db:"status"`
+	HasInvoices          bool         `db:"has_invoices"`
 }
 
-type lineKey struct {
-	ID        int64  `db:"id"`
-	ProductID *int64 `db:"product_id"`
-	VatRateID int64  `db:"vat_rate_id"`
-}
+type storedLine struct {
+	documentline.Key
 
-type lineRecord struct {
-	ID           int64            `db:"id"`
-	OrderID      int64            `db:"order_id"`
-	Position     int              `db:"position"`
-	ProductID    *int64           `db:"product_id"`
-	Description  string           `db:"description"`
-	Quantity     amount.Quantity  `db:"quantity"`
-	Unit         string           `db:"unit"`
-	NetUnitPrice amount.UnitPrice `db:"net_unit_price"`
-	VatRateID    int64            `db:"vat_rate_id"`
+	Invoiced amount.Quantity `db:"invoiced"`
 }
 
 type stored struct {
 	header header
-	lines  map[int64]lineKey
-}
-
-type productState struct {
-	ID       int64 `db:"id"`
-	Archived bool  `db:"archived"`
-}
-
-type references struct {
-	products map[int64]bool
-	rates    map[int64]vatrate.VatRate
-}
-
-type idSet struct {
-	ID  int64   `db:"id"`
-	IDs []int64 `db:"ids"`
+	lines  map[int64]storedLine
 }
 
 type prepared struct {
 	header header
-	lines  []lineRecord
-}
-
-type checkedLine struct {
-	record lineRecord
-	priced pricing.Line
+	lines  []documentline.Record
 }
 
 type Service struct {
@@ -181,10 +151,74 @@ func (s *Service) Update(ctx context.Context, id int64, draft Draft, version int
 }
 
 func (s *Service) Cancel(ctx context.Context, id int64) (Order, error) {
-	if _, err := s.db.NamedExecContext(ctx, cancelOrder, header{ID: id}); err != nil {
-		return Order{}, apperr.Wrap(err, "cancel order")
+	return s.change(ctx, id, actionCancel)
+}
+
+func (s *Service) Close(ctx context.Context, id int64) (Order, error) {
+	return s.change(ctx, id, actionClose)
+}
+
+func (s *Service) Reopen(ctx context.Context, id int64) (Order, error) {
+	return s.change(ctx, id, actionReopen)
+}
+
+func (s *Service) change(ctx context.Context, id int64, asked action) (Order, error) {
+	tx, err := s.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return Order{}, apperr.Wrap(err, "begin order transaction")
+	}
+	if err := apply(ctx, tx, id, asked); err != nil {
+		return Order{}, errors.Join(err, apperr.Wrap(tx.Rollback(), "roll back order transaction"))
+	}
+	if err := tx.Commit(); err != nil {
+		return Order{}, apperr.Wrap(err, "commit order transaction")
 	}
 	return s.Get(ctx, id)
+}
+
+func apply(ctx context.Context, tx *sqlx.Tx, id int64, asked action) error {
+	current, err := lockHeader(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	statement, err := transition(current, asked)
+	if err != nil || statement == "" {
+		return err
+	}
+	if _, err := tx.NamedExecContext(ctx, statement, current); err != nil {
+		return apperr.Wrap(err, "change order state")
+	}
+	return nil
+}
+
+func transition(current header, asked action) (string, error) {
+	if asked == actionCancel {
+		return cancellation(current)
+	}
+	closed := current.Status == StatusClosed
+	switch {
+	case current.Status == StatusCancelled:
+		return "", apperr.New(apperr.ErrOrderNotOpen, "order is cancelled")
+	case asked == actionReopen && closed:
+		return reopenOrder, nil
+	case asked == actionReopen || closed:
+		return "", nil
+	case current.Status == StatusPartlyInvoiced:
+		return closeOrder, nil
+	default:
+		return "", apperr.New(apperr.ErrConflict, "nothing to close on the order")
+	}
+}
+
+func cancellation(current header) (string, error) {
+	switch {
+	case current.Status == StatusCancelled:
+		return "", nil
+	case current.HasInvoices:
+		return "", apperr.New(apperr.ErrOrderInvoiced, "order has invoices")
+	default:
+		return cancelOrder, nil
+	}
 }
 
 func create(ctx context.Context, tx *sqlx.Tx, draft Draft, version int64) (int64, error) {
@@ -210,7 +244,7 @@ func create(ctx context.Context, tx *sqlx.Tx, draft Draft, version int64) (int64
 	if err := tx.GetContext(ctx, &next.header.ID, query, args...); err != nil {
 		return 0, apperr.Wrap(err, "store order")
 	}
-	return next.header.ID, writeLines(ctx, tx, next.header.ID, next.lines)
+	return next.header.ID, documentline.Write(ctx, tx, documentline.Statements{Delete: deleteLines, Update: updateLines, Insert: insertLines}, next.header.ID, next.lines)
 }
 
 func update(ctx context.Context, tx *sqlx.Tx, id int64, draft Draft, version int64) error {
@@ -226,39 +260,55 @@ func update(ctx context.Context, tx *sqlx.Tx, id int64, draft Draft, version int
 	if _, err := tx.NamedExecContext(ctx, updateOrder, next.header); err != nil {
 		return apperr.Wrap(err, "store order")
 	}
-	return writeLines(ctx, tx, id, next.lines)
+	statements := documentline.Statements{Delete: deleteLines, Update: updateLines, Insert: insertLines}
+	return documentline.Write(ctx, tx, statements, id, next.lines)
+}
+
+func lockHeader(ctx context.Context, tx *sqlx.Tx, id int64) (header, error) {
+	query, args, err := tx.BindNamed(lockOrder, header{ID: id})
+	if err != nil {
+		return header{}, apperr.Wrap(err, "bind order lock")
+	}
+	var current header
+	err = tx.GetContext(ctx, &current, query, args...)
+	if errors.Is(err, sql.ErrNoRows) {
+		return header{}, apperr.New(apperr.ErrNotFound, "no such order")
+	}
+	if err != nil {
+		return header{}, apperr.Wrap(err, "lock order")
+	}
+	query, args, err = tx.BindNamed(selectState, current)
+	if err != nil {
+		return header{}, apperr.Wrap(err, "bind order state")
+	}
+	if err := tx.GetContext(ctx, &current, query, args...); err != nil {
+		return header{}, apperr.Wrap(err, "read order state")
+	}
+	return current, nil
 }
 
 func lockStored(ctx context.Context, tx *sqlx.Tx, id, version int64) (stored, error) {
-	query, args, err := tx.BindNamed(lockOrder, header{ID: id})
+	locked, err := lockHeader(ctx, tx, id)
 	if err != nil {
-		return stored{}, apperr.Wrap(err, "bind order lock")
+		return stored{}, err
 	}
-	var current stored
-	err = tx.GetContext(ctx, &current.header, query, args...)
-	if errors.Is(err, sql.ErrNoRows) {
-		return stored{}, apperr.New(apperr.ErrNotFound, "no such order")
+	if locked.Status == StatusCancelled || locked.Status == StatusClosed {
+		return stored{}, apperr.New(apperr.ErrOrderNotOpen, "order is cancelled or closed")
 	}
-	if err != nil {
-		return stored{}, apperr.Wrap(err, "lock order")
-	}
-	if current.header.Cancelled {
-		return stored{}, apperr.New(apperr.ErrOrderNotOpen, "order is cancelled")
-	}
-	if current.header.Version != version {
+	if locked.Version != version {
 		return stored{}, apperr.New(apperr.ErrOutdated, "order changed since it was loaded")
 	}
-	query, args, err = tx.BindNamed(selectLineKeys, header{ID: id})
+	query, args, err := tx.BindNamed(selectLineKeys, locked)
 	if err != nil {
 		return stored{}, apperr.Wrap(err, "bind order line keys")
 	}
-	var keys []lineKey
-	if err := tx.SelectContext(ctx, &keys, query, args...); err != nil {
+	var lines []storedLine
+	if err := tx.SelectContext(ctx, &lines, query, args...); err != nil {
 		return stored{}, apperr.Wrap(err, "read order line keys")
 	}
-	current.lines = make(map[int64]lineKey, len(keys))
-	for _, key := range keys {
-		current.lines[key.ID] = key
+	current := stored{header: locked, lines: make(map[int64]storedLine, len(lines))}
+	for _, line := range lines {
+		current.lines[line.ID] = line
 	}
 	return current, nil
 }
@@ -269,47 +319,67 @@ func prepare(ctx context.Context, tx *sqlx.Tx, draft Draft, current stored,
 	next, invalid := toHeader(draft, current.header)
 	fields = append(fields, invalid...)
 
-	usable, err := lockUsableCustomer(ctx, tx, next, current.header)
+	usable, err := customer.LockUsable(ctx, tx, next.CustomerID, current.header.CustomerID)
 	if err != nil {
 		return prepared{}, err
 	}
 	if !usable {
-		fields = append(fields, apperr.FieldError{Location: "body.customer_id", Code: apperr.FieldInvalid})
+		fields = append(fields, apperr.FieldError{Location: customerLocation, Code: apperr.FieldInvalid})
 	}
-	found, err := lockReferences(ctx, tx, draft.Lines)
+	if current.header.HasInvoices && next.CustomerID != current.header.CustomerID {
+		fields = append(fields, apperr.FieldError{Location: customerLocation, Code: apperr.FieldInUse})
+	}
+	keys := make(map[int64]documentline.Key, len(current.lines))
+	for id, line := range current.lines {
+		keys[id] = line.Key
+	}
+	checked, err := documentline.Check(ctx, tx, draft.Lines, keys, nil)
 	if err != nil {
 		return prepared{}, err
 	}
-
-	lines := make([]lineRecord, 0, len(draft.Lines))
-	priced := make([]pricing.Line, 0, len(draft.Lines))
-	for index, line := range draft.Lines {
-		var previous lineKey
-		var invalidID bool
-		if line.ID != nil {
-			key, known := current.lines[*line.ID]
-			previous, invalidID = key, !known
-			delete(current.lines, *line.ID)
-		}
-		checked, invalid := checkLine(index, line, previous, found)
-		if invalidID {
-			fields = append(fields,
-				apperr.FieldError{Location: pricing.LineLocation(index) + ".id", Code: apperr.FieldInvalid})
-		}
-		fields = append(fields, invalid...)
-		lines = append(lines, checked.record)
-		priced = append(priced, checked.priced)
-	}
+	fields = append(fields, checked.Fields...)
+	fields = append(fields, checkInvoiced(draft.Lines, checked.Records, current.lines)...)
 	if len(fields) > 0 {
 		return prepared{}, apperr.NewValidation("invalid order", fields)
 	}
 
-	calculation, err := pricing.Calculate(priced)
+	totals, err := checked.Calculate()
 	if err != nil {
 		return prepared{}, err
 	}
-	next.GrossCents = calculation.Totals.GrossCents
-	return prepared{header: next, lines: lines}, nil
+	next.GrossCents = totals.GrossCents
+	return prepared{header: next, lines: checked.Records}, nil
+}
+
+func checkInvoiced(drafts []LineDraft, records []documentline.Record,
+	current map[int64]storedLine,
+) []apperr.FieldError {
+	var fields []apperr.FieldError
+	kept := make(map[int64]bool, len(drafts))
+	for index, draft := range drafts {
+		if draft.ID == nil {
+			continue
+		}
+		kept[*draft.ID] = true
+		line := current[*draft.ID]
+		if line.Invoiced == 0 {
+			continue
+		}
+		location := pricing.LineLocation(index)
+		if records[index].Quantity > 0 && records[index].Quantity < line.Invoiced {
+			fields = append(fields,
+				apperr.FieldError{Location: location + ".quantity", Code: apperr.FieldBelowInvoiced})
+		}
+		if !line.HasProduct(draft.ProductID) {
+			fields = append(fields, apperr.FieldError{Location: location + ".product_id", Code: apperr.FieldInUse})
+		}
+	}
+	for id, line := range current {
+		if line.Invoiced > 0 && !kept[id] {
+			return append(fields, apperr.FieldError{Location: "body.lines", Code: apperr.FieldInUse})
+		}
+	}
+	return fields
 }
 
 func toHeader(draft Draft, current header) (header, []apperr.FieldError) {
@@ -325,7 +395,7 @@ func toHeader(draft Draft, current header) (header, []apperr.FieldError) {
 	switch {
 	case err != nil:
 		fields = append(fields, apperr.FieldError{Location: dateLocation, Code: apperr.FieldInvalid})
-	case draft.Date < firstDate || draft.Date > lastDate:
+	case draft.Date < documentline.FirstDate || draft.Date > documentline.LastDate:
 		fields = append(fields, apperr.FieldError{Location: dateLocation, Code: apperr.FieldOutOfRange})
 	case current.Year != 0 && current.Year != next.Year:
 		fields = append(fields, apperr.FieldError{Location: dateLocation, Code: apperr.FieldOtherYear})
@@ -337,116 +407,4 @@ func toHeader(draft Draft, current header) (header, []apperr.FieldError) {
 		}
 	}
 	return next, fields
-}
-
-func checkLine(index int, draft LineDraft, previous lineKey, found references) (checkedLine, []apperr.FieldError) {
-	location := pricing.LineLocation(index)
-	priced, fields := pricing.ParseLine(location, draft.Quantity, draft.NetUnitPrice)
-	record := lineRecord{
-		ID:           previous.ID,
-		Position:     index,
-		ProductID:    draft.ProductID,
-		Description:  strings.TrimSpace(draft.Description),
-		Quantity:     priced.Quantity,
-		Unit:         strings.TrimSpace(draft.Unit),
-		NetUnitPrice: priced.UnitPrice,
-		VatRateID:    draft.VatRateID,
-	}
-	if record.Description == "" {
-		fields = append(fields, apperr.FieldError{Location: location + ".description", Code: apperr.FieldRequired})
-	}
-	if draft.ProductID != nil {
-		archived, known := found.products[*draft.ProductID]
-		kept := previous.ProductID != nil && *previous.ProductID == *draft.ProductID
-		if !known || (archived && !kept) {
-			fields = append(fields, apperr.FieldError{Location: location + ".product_id", Code: apperr.FieldInvalid})
-		}
-	}
-	rate, known := found.rates[draft.VatRateID]
-	if !known || (rate.Archived && previous.VatRateID != draft.VatRateID) {
-		fields = append(fields, apperr.FieldError{Location: location + ".vat_rate_id", Code: apperr.FieldInvalid})
-	}
-	priced.VatRate = rate
-	return checkedLine{record: record, priced: priced}, fields
-}
-
-func lockUsableCustomer(ctx context.Context, tx *sqlx.Tx, next, current header) (bool, error) {
-	query, args, err := tx.BindNamed(lockCustomer, next)
-	if err != nil {
-		return false, apperr.Wrap(err, "bind order customer")
-	}
-	var archived bool
-	err = tx.GetContext(ctx, &archived, query, args...)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, apperr.Wrap(err, "lock order customer")
-	}
-	return !archived || next.CustomerID == current.CustomerID, nil
-}
-
-func lockReferences(ctx context.Context, tx *sqlx.Tx, lines []LineDraft) (references, error) {
-	var products, rates idSet
-	for _, line := range lines {
-		if line.ProductID != nil {
-			products.IDs = append(products.IDs, *line.ProductID)
-		}
-		rates.IDs = append(rates.IDs, line.VatRateID)
-	}
-
-	query, args, err := tx.BindNamed(lockProducts, products)
-	if err != nil {
-		return references{}, apperr.Wrap(err, "bind order products")
-	}
-	var lockedProducts []productState
-	if err := tx.SelectContext(ctx, &lockedProducts, query, args...); err != nil {
-		return references{}, apperr.Wrap(err, "lock order products")
-	}
-	query, args, err = tx.BindNamed(lockRates, rates)
-	if err != nil {
-		return references{}, apperr.Wrap(err, "bind order vat rates")
-	}
-	var lockedRates []vatrate.VatRate
-	if err := tx.SelectContext(ctx, &lockedRates, query, args...); err != nil {
-		return references{}, apperr.Wrap(err, "lock order vat rates")
-	}
-
-	found := references{
-		products: make(map[int64]bool, len(lockedProducts)),
-		rates:    make(map[int64]vatrate.VatRate, len(lockedRates)),
-	}
-	for _, product := range lockedProducts {
-		found.products[product.ID] = product.Archived
-	}
-	for _, rate := range lockedRates {
-		found.rates[rate.ID] = rate
-	}
-	return found, nil
-}
-
-func writeLines(ctx context.Context, tx *sqlx.Tx, orderID int64, lines []lineRecord) error {
-	kept := idSet{ID: orderID, IDs: []int64{}}
-	for index := range lines {
-		lines[index].OrderID = orderID
-		if lines[index].ID != 0 {
-			kept.IDs = append(kept.IDs, lines[index].ID)
-		}
-	}
-	if _, err := tx.NamedExecContext(ctx, deleteLines, kept); err != nil {
-		return apperr.Wrap(err, "delete order lines")
-	}
-	added := slices.DeleteFunc(slices.Clone(lines), func(line lineRecord) bool { return line.ID != 0 })
-	changed := slices.DeleteFunc(lines, func(line lineRecord) bool { return line.ID == 0 })
-	if len(changed) > 0 {
-		if _, err := tx.NamedExecContext(ctx, updateLines, changed); err != nil {
-			return apperr.Wrap(err, "change order lines")
-		}
-	}
-	if len(added) > 0 {
-		if _, err := tx.NamedExecContext(ctx, insertLines, added); err != nil {
-			return apperr.Wrap(err, "add order lines")
-		}
-	}
-	return nil
 }

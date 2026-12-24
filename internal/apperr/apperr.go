@@ -26,6 +26,7 @@ const (
 	ErrOutdated             CodeError = "outdated"
 	ErrVATNumberInUse       CodeError = "vat_number_in_use"
 	ErrOrderNotOpen         CodeError = "order_not_open"
+	ErrOrderInvoiced        CodeError = "order_invoiced"
 	ErrPayloadTooLarge      CodeError = "payload_too_large"
 	ErrUnsupportedMediaType CodeError = "unsupported_media_type"
 	ErrValidation           CodeError = "validation_failed"
@@ -45,6 +46,7 @@ func Codes() []CodeError {
 		ErrOutdated,
 		ErrVATNumberInUse,
 		ErrOrderNotOpen,
+		ErrOrderInvoiced,
 		ErrPayloadTooLarge,
 		ErrUnsupportedMediaType,
 		ErrValidation,
@@ -58,20 +60,24 @@ func Codes() []CodeError {
 type FieldCode string
 
 const (
-	FieldAlreadyUsed     FieldCode = "already_used"
-	FieldInUse           FieldCode = "in_use"
-	FieldInvalid         FieldCode = "invalid"
-	FieldOtherYear       FieldCode = "other_year"
-	FieldOutOfRange      FieldCode = "out_of_range"
-	FieldRequired        FieldCode = "required"
-	FieldStockTooLow     FieldCode = "stock_too_low"
-	FieldTooLong         FieldCode = "too_long"
-	FieldWrongCheckDigit FieldCode = "wrong_check_digit"
+	FieldAlreadyUsed       FieldCode = "already_used"
+	FieldBelowInvoiced     FieldCode = "below_invoiced"
+	FieldMoreThanRemaining FieldCode = "more_than_remaining"
+	FieldInUse             FieldCode = "in_use"
+	FieldInvalid           FieldCode = "invalid"
+	FieldOtherYear         FieldCode = "other_year"
+	FieldOutOfRange        FieldCode = "out_of_range"
+	FieldRequired          FieldCode = "required"
+	FieldStockTooLow       FieldCode = "stock_too_low"
+	FieldTooLong           FieldCode = "too_long"
+	FieldWrongCheckDigit   FieldCode = "wrong_check_digit"
 )
 
 func FieldCodes() []FieldCode {
 	codes := []FieldCode{
 		FieldAlreadyUsed,
+		FieldBelowInvoiced,
+		FieldMoreThanRemaining,
 		FieldInUse,
 		FieldInvalid,
 		FieldOtherYear,

@@ -50,6 +50,7 @@ func failure(ctx context.Context, operationID string, err error) error {
 		apperr.ErrOutdated:             http.StatusConflict,
 		apperr.ErrVATNumberInUse:       http.StatusConflict,
 		apperr.ErrOrderNotOpen:         http.StatusConflict,
+		apperr.ErrOrderInvoiced:        http.StatusConflict,
 		apperr.ErrPayloadTooLarge:      http.StatusRequestEntityTooLarge,
 		apperr.ErrUnsupportedMediaType: http.StatusUnsupportedMediaType,
 		apperr.ErrValidation:           http.StatusUnprocessableEntity,

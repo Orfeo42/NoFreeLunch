@@ -13,6 +13,8 @@ const (
 	listPath   = "/orders"
 	itemPath   = "/orders/{id}"
 	cancelPath = "/orders/{id}/cancel"
+	closePath  = "/orders/{id}/close"
+	reopenPath = "/orders/{id}/reopen"
 )
 
 type orderLineInput struct {
@@ -46,7 +48,7 @@ type listInput struct {
 
 	Search     string            `query:"search" maxLength:"100"`
 	CustomerID int64             `query:"customer_id" minimum:"1"`
-	Status     Status            `query:"status" default:"all" enum:"all,cancelled,open"`
+	Status     Status            `query:"status" default:"all" enum:"all,cancelled,closed,invoiced,open,partly_invoiced"`
 	From       string            `query:"from" format:"date"`
 	To         string            `query:"to" format:"date"`
 	Sort       Sort              `query:"sort" default:"date" enum:"customer,date,gross,number"`
@@ -125,6 +127,10 @@ func (s *Service) registerRecord(api huma.API) {
 			}
 			return &orderOutput{Body: saved}, nil
 		})
+	s.registerState(api)
+}
+
+func (s *Service) registerState(api huma.API) {
 	httpapi.Register(api, huma.Operation{OperationID: "cancel-order", Method: http.MethodPost, Path: cancelPath},
 		func(ctx context.Context, input *idInput) (*orderOutput, error) {
 			cancelled, err := s.Cancel(ctx, input.ID)
@@ -132,6 +138,22 @@ func (s *Service) registerRecord(api huma.API) {
 				return nil, err
 			}
 			return &orderOutput{Body: cancelled}, nil
+		})
+	httpapi.Register(api, huma.Operation{OperationID: "close-order", Method: http.MethodPost, Path: closePath},
+		func(ctx context.Context, input *idInput) (*orderOutput, error) {
+			closed, err := s.Close(ctx, input.ID)
+			if err != nil {
+				return nil, err
+			}
+			return &orderOutput{Body: closed}, nil
+		})
+	httpapi.Register(api, huma.Operation{OperationID: "reopen-order", Method: http.MethodPost, Path: reopenPath},
+		func(ctx context.Context, input *idInput) (*orderOutput, error) {
+			reopened, err := s.Reopen(ctx, input.ID)
+			if err != nil {
+				return nil, err
+			}
+			return &orderOutput{Body: reopened}, nil
 		})
 }
 

@@ -55,6 +55,10 @@ const (
 		"WHERE table_name = 'company_logo' AND column_name = 'object_key')"
 	ordersQuery = "SELECT to_regclass('orders') IS NOT NULL AND to_regclass('order_lines') IS NOT NULL " +
 		"AND to_regclass('document_numbers') IS NOT NULL AND to_regclass('promised_quantities') IS NOT NULL"
+	invoicesQuery = "SELECT to_regclass('invoices') IS NOT NULL AND to_regclass('invoice_lines') IS NOT NULL " +
+		"AND to_regclass('counted_invoices') IS NOT NULL AND to_regclass('invoiced_quantities') IS NOT NULL " +
+		"AND to_regclass('order_statuses') IS NOT NULL " +
+		"AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'closed_at')"
 )
 
 func TestMigrate(t *testing.T) {
@@ -70,6 +74,7 @@ func TestMigrate(t *testing.T) {
 		assert.True(t, exists(t, db, searchQuery))
 		assert.True(t, exists(t, db, stockQuery))
 		assert.True(t, exists(t, db, ordersQuery))
+		assert.True(t, exists(t, db, invoicesQuery))
 
 		provider, err := newProvider(db)
 		require.NoError(t, err)
@@ -83,6 +88,7 @@ func TestMigrate(t *testing.T) {
 		assert.False(t, exists(t, db, searchQuery))
 		assert.False(t, exists(t, db, stockQuery))
 		assert.False(t, exists(t, db, ordersQuery))
+		assert.False(t, exists(t, db, invoicesQuery))
 
 		require.NoError(t, Migrate(t.Context(), db))
 		assert.True(t, exists(t, db, collationQuery))
@@ -93,6 +99,7 @@ func TestMigrate(t *testing.T) {
 		assert.True(t, exists(t, db, searchQuery))
 		assert.True(t, exists(t, db, stockQuery))
 		assert.True(t, exists(t, db, ordersQuery))
+		assert.True(t, exists(t, db, invoicesQuery))
 	})
 
 	t.Run("up twice", func(t *testing.T) {

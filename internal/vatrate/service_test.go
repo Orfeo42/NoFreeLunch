@@ -27,11 +27,19 @@ const (
 		)
 		INSERT INTO order_lines (order_id, position, description, quantity, net_unit_price, vat_rate_id)
 		SELECT id, 0, 'Widget', 1000, 100, 1 FROM made`
+	useRateOnInvoice = `WITH buyer AS (
+			INSERT INTO customers (kind, name) VALUES ('business', 'Acme Example') RETURNING id
+		), made AS (
+			INSERT INTO invoices (customer_id, invoice_date, due_date, gross_cents)
+			SELECT id, DATE '2026-03-10', DATE '2026-03-10', 1 FROM buyer RETURNING id
+		)
+		INSERT INTO invoice_lines (invoice_id, position, description, quantity, net_unit_price, vat_rate_id)
+		SELECT id, 0, 'Widget', 1000, 100, 1 FROM made`
 )
 
 func reset(t *testing.T, db *sqlx.DB) *vatrate.Service {
 	t.Helper()
-	_, err := db.ExecContext(t.Context(), "TRUNCATE order_lines, orders, stock_movements, products, vat_rates RESTART IDENTITY")
+	_, err := db.ExecContext(t.Context(), "TRUNCATE invoice_lines, invoices, order_lines, orders, stock_movements, products, vat_rates RESTART IDENTITY")
 	require.NoError(t, err)
 	return vatrate.NewService(db)
 }
@@ -331,6 +339,17 @@ func TestUpdate(t *testing.T) {
 		require.NoError(t, holder.Commit())
 
 		assertFields(t, <-done, field("body.percentage", apperr.FieldInUse))
+	})
+
+	t.Run("an invoice line that uses the rate", func(t *testing.T) {
+		service := reset(t, db)
+		rate := create(t, service, ordinary())
+		require.NoError(t, begin(t, db, useRateOnInvoice).Commit())
+
+		_, err := service.Update(t.Context(), rate.ID,
+			vatrate.Draft{Percentage: "10", Description: "Ordinary"}, rate.Version)
+
+		assertFields(t, err, field("body.percentage", apperr.FieldInUse))
 	})
 
 	t.Run("archived at the same moment", func(t *testing.T) {

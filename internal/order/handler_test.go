@@ -24,7 +24,7 @@ const (
 		"date":"2026-03-10","expected_delivery_date":null,"notes":"","status":"open","version":1,
 		"lines":[{"id":1,"product_id":null,"product_code":"","description":"Widget","quantity":"2","unit":"pz",
 		"net_unit_price":"1.50","net_cents":300,"vat_rate":{"id":1,"percentage":"22",
-		"description":"Aliquota ordinaria","exemption_reason":"","archived":false,"version":1}}],
+		"description":"Aliquota ordinaria","exemption_reason":"","archived":false,"version":1},"invoiced_quantity":"0","remaining_quantity":"2"}],
 		"totals":{"net_cents":300,"vat_cents":66,"gross_cents":366,"vat_summary":[{"vat_rate_id":1,
 		"percentage":"22","description":"Aliquota ordinaria","taxable_cents":300,"vat_cents":66}]}}`
 	listedOrders = `{"total":1,"items":[{"id":1,"number":1,"year":2026,"customer_id":1,

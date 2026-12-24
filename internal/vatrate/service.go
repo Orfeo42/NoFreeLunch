@@ -35,7 +35,8 @@ const (
 	restoreRate = `UPDATE vat_rates SET archived_at = NULL, version = version + 1, updated_at = now()
 		WHERE id = :id AND archived_at IS NOT NULL`
 	selectRateInUse = `SELECT EXISTS (SELECT 1 FROM products WHERE vat_rate_id = :id)
-		OR EXISTS (SELECT 1 FROM order_lines WHERE vat_rate_id = :id)`
+		OR EXISTS (SELECT 1 FROM order_lines WHERE vat_rate_id = :id)
+		OR EXISTS (SELECT 1 FROM invoice_lines WHERE vat_rate_id = :id)`
 )
 
 type VatRate struct {
