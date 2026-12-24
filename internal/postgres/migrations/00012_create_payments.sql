@@ -4,7 +4,7 @@ CREATE TABLE IF NOT EXISTS payments (
     invoice_id bigint NOT NULL REFERENCES invoices (id),
     paid_on date NOT NULL,
     amount_cents bigint NOT NULL CHECK (amount_cents > 0),
-    method text NOT NULL CHECK (method IN ('bank_transfer', 'card', 'cash', 'check', 'other')),
+    method text NOT NULL CHECK (method IN ('bank_transfer', 'bank_receipt', 'card', 'cash', 'check', 'other')),
     note text NOT NULL DEFAULT '',
     recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     reversed_at timestamptz

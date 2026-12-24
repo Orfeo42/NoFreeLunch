@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { UserEvent } from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,6 +15,7 @@ type PaymentInput = components["schemas"]["PaymentInput"];
 
 const UNPROCESSABLE = 422;
 const CONFLICT = 409;
+const SETTLE_MS = 50;
 
 const payment = (id: number, change: Partial<Payment> = {}): Payment => ({
   id,
@@ -298,7 +299,7 @@ describe("recording a payment", () => {
     expect(amount()).toHaveValue("1200,00");
   });
 
-  it("says when the invoice is not issued any more", async () => {
+  it("says when the invoice is not issued any more and stays until reloaded", async () => {
     const user = userEvent.setup();
     await openInvoice();
     const dialog = await openDialog(user);
@@ -311,10 +312,73 @@ describe("recording a payment", () => {
     });
 
     await user.click(within(dialog).getByRole("button", { name: "Registra" }));
-    await user.click(await within(dialog).findByRole("button", { name: "Ricarica" }));
+    const alert = await within(dialog).findByRole("alert");
+    await act(() => new Promise((resolve) => setTimeout(resolve, SETTLE_MS)));
+
+    expect(alert).toBeVisible();
+    expect(alert).toHaveTextContent("La fattura non è emessa.");
+    expect(screen.queryByText(/Fattura annullata il/)).not.toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "Ricarica" }));
 
     expect(await screen.findByText(/Fattura annullata il/)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Pagamenti" })).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(document.body).not.toHaveFocus();
+    });
+  });
+
+  it("takes a bank receipt and lists it", async () => {
+    const user = userEvent.setup();
+    await openInvoice();
+    await openDialog(user);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Metodo" }), "bank_receipt");
+
+    await user.click(button("Registra"));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(server.sent.map((item) => item.body?.method)).toEqual(["bank_receipt"]);
+    expect(await within(card()).findByText("Ricevuta bancaria")).toBeInTheDocument();
+  });
+});
+
+describe("focus around cancelling a paid invoice", () => {
+  it("stays on the actions when the cancel action is gone after a reload", async () => {
+    const user = userEvent.setup();
+    await openInvoice();
+    await user.click(button("Annulla fattura"));
+    const dialog = screen.getByRole("dialog");
+    await user.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "No");
+    server.write = () => problem(CONFLICT, "invoice_has_payments");
+    await user.click(within(dialog).getByRole("button", { name: "Annulla fattura" }));
+    server.invoice = invoice([payment(1)]);
+
+    await user.click(await within(dialog).findByRole("button", { name: "Ricarica" }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Annulla fattura" })).not.toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(document.activeElement).not.toBe(document.body);
+    });
+    expect(document.activeElement).toContainElement(screen.getByText(/Prima storna/));
+  });
+
+  it("leaves the focus to the payments after the dialog was only dismissed", async () => {
+    const user = userEvent.setup();
+    await openInvoice();
+    await user.click(button("Annulla fattura"));
+    await user.click(screen.getByRole("button", { name: "Non annullare" }));
+
+    await record(user, "1");
+
+    await within(card()).findByText("Pagata in parte");
+    await waitFor(() => {
+      expect(button("Registra pagamento")).toHaveFocus();
+    });
   });
 });
 

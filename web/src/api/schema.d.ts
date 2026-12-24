@@ -965,7 +965,7 @@ export interface components {
             /** Format: int64 */
             id: number;
             /** @enum {string} */
-            method: "bank_transfer" | "card" | "cash" | "check" | "other";
+            method: "bank_transfer" | "bank_receipt" | "card" | "cash" | "check" | "other";
             note: string;
             /** Format: date-time */
             recorded_at: string;
@@ -978,7 +978,7 @@ export interface components {
             /** Format: date */
             date: string;
             /** @enum {string} */
-            method: "bank_transfer" | "card" | "cash" | "check" | "other";
+            method: "bank_transfer" | "bank_receipt" | "card" | "cash" | "check" | "other";
             note: string;
         };
         Problem: {

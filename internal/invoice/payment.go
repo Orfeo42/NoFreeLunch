@@ -65,17 +65,28 @@ type PaymentMethod string
 
 const (
 	MethodBankTransfer PaymentMethod = "bank_transfer"
+	MethodBankReceipt  PaymentMethod = "bank_receipt"
 	MethodCard         PaymentMethod = "card"
 	MethodCash         PaymentMethod = "cash"
 	MethodCheck        PaymentMethod = "check"
 	MethodOther        PaymentMethod = "other"
 )
 
+func (PaymentMethod) Schema(huma.Registry) *huma.Schema {
+	return &huma.Schema{
+		Type: huma.TypeString,
+		Enum: []any{
+			string(MethodBankTransfer), string(MethodBankReceipt), string(MethodCard), string(MethodCash),
+			string(MethodCheck), string(MethodOther),
+		},
+	}
+}
+
 type Payment struct {
 	ID          int64         `json:"id" db:"id"`
 	Date        string        `json:"date" db:"paid_on" format:"date"`
 	AmountCents amount.Money  `json:"amount_cents" db:"amount_cents"`
-	Method      PaymentMethod `json:"method" db:"method" enum:"bank_transfer,card,cash,check,other"`
+	Method      PaymentMethod `json:"method" db:"method"`
 	Note        string        `json:"note" db:"note"`
 	RecordedAt  time.Time     `json:"recorded_at" db:"recorded_at"`
 	ReversedAt  *time.Time    `json:"reversed_at" db:"reversed_at"`

@@ -25,7 +25,7 @@ const CENTS = 100;
 const CURRENCY = "€";
 const NOTE_LENGTH = 500;
 const FIRST_DATE = "2000-01-01";
-const METHODS = ["bank_transfer", "cash", "card", "check", "other"] as const;
+const METHODS = ["bank_transfer", "bank_receipt", "cash", "card", "check", "other"] as const;
 
 type PaymentInput = components["schemas"]["PaymentInput"];
 
@@ -102,6 +102,9 @@ export const PaymentDialog = ({ invoice, query, onClose, onRecorded }: Props): J
       });
       form.setErrors(errors);
       focusFirst(Object.keys(errors));
+      if (error instanceof ApiError && error.problem?.code === "invoice_not_issued") {
+        return;
+      }
       const { data } = await query.refetch();
       setOwedChanged(data !== undefined && data.owed_cents !== sent.owed);
     },

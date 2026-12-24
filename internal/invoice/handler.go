@@ -133,8 +133,8 @@ type shortagesOutput struct {
 
 type paymentInput struct {
 	Date        string        `json:"date" format:"date"`
-	AmountCents amount.Money  `json:"amount_cents" minimum:"1" maximum:"99999999999"`
-	Method      PaymentMethod `json:"method" enum:"bank_transfer,card,cash,check,other"`
+	AmountCents amount.Money  `json:"amount_cents" minimum:"1"`
+	Method      PaymentMethod `json:"method"`
 	Note        string        `json:"note" maxLength:"500"`
 }
 

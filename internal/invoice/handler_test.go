@@ -220,6 +220,23 @@ func TestRegister(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, missing.Code)
 	})
 
+	t.Run("records the whole rest of a very large invoice", func(t *testing.T) {
+		ready(t, db)
+		testutil.CaptureLogs(t)
+		send(t, handler, http.MethodPost, invoicesPath, strings.NewReplacer(
+			`"quantity":"2"`, `"quantity":"1000000"`,
+			`"net_unit_price":"1.5"`, `"net_unit_price":"1000"`,
+		).Replace(newInvoice))
+		send(t, handler, http.MethodPost, invoicePath+"/issue", `{"number":1,"version":1}`)
+
+		paid := send(t, handler, http.MethodPost, invoicePath+"/payments",
+			`{"date":"2026-03-10","amount_cents":122000000000,"method":"bank_receipt","note":""}`)
+
+		assert.Equal(t, http.StatusCreated, paid.Code)
+		assert.Contains(t, paid.Body.String(), `"paid_cents":122000000000,"owed_cents":0,"payment_status":"paid"`)
+		assert.Contains(t, paid.Body.String(), `"method":"bank_receipt"`)
+	})
+
 	t.Run("refused payment inputs", func(t *testing.T) {
 		testutil.CaptureLogs(t)
 

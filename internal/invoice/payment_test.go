@@ -107,6 +107,19 @@ func TestRecordPayment(t *testing.T) {
 		assert.Nil(t, second.Payments[0].ReversedAt)
 	})
 
+	t.Run("by bank receipt", func(t *testing.T) {
+		service := ready(t, db)
+		made := issued(t, service, 1)
+		asked := paying(part)
+		asked.Method = invoice.MethodBankReceipt
+
+		found, err := service.RecordPayment(t.Context(), made.ID, asked)
+
+		require.NoError(t, err)
+		require.Len(t, found.Payments, 1)
+		assert.Equal(t, invoice.MethodBankReceipt, found.Payments[0].Method)
+	})
+
 	t.Run("newest date first then newest id", func(t *testing.T) {
 		service := ready(t, db)
 		made := issued(t, service, 1)
