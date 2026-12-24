@@ -12,6 +12,7 @@ import { ErrorState } from "../ui/ErrorState";
 import { Loading } from "../ui/Loading";
 import { PageHeader } from "../ui/PageHeader";
 import { StatusBadge } from "../ui/StatusBadge";
+import { DemoAddress } from "./DemoAddress";
 import { WholeNumberInput } from "../ui/WholeNumberInput";
 import { DemoForm } from "./DemoForm";
 import { DemoQueries } from "./DemoQueries";
@@ -93,6 +94,9 @@ export const ComponentsPage = (): JSX.Element => {
       </Section>
       <Section name="WholeNumberInput">
         <WholeNumberInput label="Numero intero" unit="giorni" value={days} onChange={setDays} />
+      </Section>
+      <Section name="TitledCard e AddressFields">
+        <DemoAddress />
       </Section>
       <Section name="Loading">
         <Loading />

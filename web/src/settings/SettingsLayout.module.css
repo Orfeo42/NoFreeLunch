@@ -1,0 +1,21 @@
+.tabs {
+  border-bottom: 2px solid var(--mantine-color-default-border);
+}
+
+.tab {
+  margin-bottom: -2px;
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-md);
+  border-bottom: 2px solid transparent;
+  color: var(--mantine-color-dimmed);
+  text-decoration: none;
+}
+
+.tab:hover {
+  color: var(--mantine-color-text);
+}
+
+.tab[aria-current="page"] {
+  border-bottom-color: var(--mantine-primary-color-filled);
+  color: var(--mantine-color-text);
+  font-weight: 600;
+}

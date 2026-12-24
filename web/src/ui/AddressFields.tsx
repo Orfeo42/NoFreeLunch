@@ -1,0 +1,38 @@
+import { Select, SimpleGrid, Stack, TextInput } from "@mantine/core";
+import type { UseFormReturnType } from "@mantine/form";
+import { useMemo } from "react";
+import type { JSX } from "react";
+import { useTranslation } from "react-i18next";
+import { countries } from "./countries";
+
+type Props<Values> = {
+  form: UseFormReturnType<Values>;
+  path: string;
+};
+
+export const AddressFields = <Values,>({ form, path }: Props<Values>): JSX.Element => {
+  const { t, i18n } = useTranslation();
+  const options = useMemo(() => countries(i18n.language), [i18n.language]);
+
+  return (
+    <Stack gap="md">
+      <TextInput {...form.getInputProps(`${path}.street`)} label={t("address.street")} />
+      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+        <TextInput {...form.getInputProps(`${path}.postal_code`)} label={t("address.postalCode")} />
+        <TextInput {...form.getInputProps(`${path}.city`)} label={t("address.city")} />
+        <TextInput {...form.getInputProps(`${path}.province`)} label={t("address.province")} />
+        <Select
+          {...form.getInputProps(`${path}.country`)}
+          label={t("address.country")}
+          data={options}
+          searchable
+          required
+          allowDeselect={false}
+          selectFirstOptionOnChange
+          autoSelectOnBlur
+          nothingFoundMessage={t("address.noCountry")}
+        />
+      </SimpleGrid>
+    </Stack>
+  );
+};
