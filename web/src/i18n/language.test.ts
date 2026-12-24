@@ -1,25 +1,29 @@
 import { describe, expect, it, vi } from "vitest";
-import { i18n } from "./i18n";
-
-const useDevice = (languages: string[]): void => {
-  vi.spyOn(navigator, "languages", "get").mockReturnValue(languages);
-  vi.spyOn(navigator, "language", "get").mockReturnValue(languages[0] ?? "");
-};
 
 describe("language", () => {
   it.each([
-    { languages: ["it"], expected: "it", title: "Pagina non trovata" },
-    { languages: ["it-CH"], expected: "it", title: "Pagina non trovata" },
-    { languages: ["en-US"], expected: "en", title: "Page not found" },
-    { languages: ["en-US", "it"], expected: "en", title: "Page not found" },
-    { languages: ["fr"], expected: "it", title: "Pagina non trovata" },
-    { languages: ["fr", "en"], expected: "en", title: "Page not found" },
-  ])("follows the device for $languages", async ({ languages, expected, title }) => {
-    useDevice(languages);
+    { languages: ["fr-FR", "fr", "en-US", "en"], expected: "it" },
+    { languages: ["de-DE", "de", "en-US", "en"], expected: "it" },
+    { languages: ["pt-BR", "pt", "en-US", "en"], expected: "it" },
+    { languages: ["es-ES", "es"], expected: "it" },
+    { languages: ["it-IT", "it", "en-US", "en"], expected: "it" },
+    { languages: ["it-CH"], expected: "it" },
+    { languages: ["en-US", "en"], expected: "en" },
+    { languages: ["en-GB", "en-US", "en"], expected: "en" },
+    { languages: [], fallback: "en-US", expected: "en" },
+    { languages: [], fallback: "de-DE", expected: "it" },
+  ])("follows the first device language of $languages", async (device) => {
+    vi.spyOn(navigator, "languages", "get").mockReturnValue(device.languages);
+    vi.spyOn(navigator, "language", "get").mockReturnValue(
+      device.languages[0] ?? device.fallback ?? "",
+    );
+    vi.resetModules();
 
-    await i18n.changeLanguage();
+    const { i18n } = await import("./i18n");
 
-    expect(i18n.t("notFound.title")).toBe(title);
-    expect(document.documentElement.lang).toBe(expected);
+    expect(i18n.t("notFound.title")).toBe(
+      device.expected === "it" ? "Pagina non trovata" : "Page not found",
+    );
+    expect(document.documentElement.lang).toBe(device.expected);
   });
 });

@@ -10,7 +10,9 @@ const RETRYABLE_STATUSES: readonly number[] = [BAD_GATEWAY, SERVICE_UNAVAILABLE,
 export const createQueryClient = (): QueryClient =>
   new QueryClient({
     defaultOptions: {
+      mutations: { networkMode: "always" },
       queries: {
+        networkMode: "always",
         retry: (failureCount, error) =>
           failureCount < MAX_RETRIES &&
           (error instanceof NetworkError ||

@@ -60,6 +60,22 @@ describe("Shell", () => {
     expect(burger).toHaveAttribute("aria-expanded", "false");
   });
 
+  it("flags what the menu covers so the styles can hide it on a phone", async () => {
+    const user = userEvent.setup();
+    testRoutes(routes);
+    await screen.findByRole("heading", { name: "Home" });
+    const skipLink = screen.getByRole("link", { name: "Vai al contenuto" });
+
+    expect(navigation()).toHaveAttribute("data-closed");
+    expect(screen.getByRole("main")).not.toHaveAttribute("data-covered");
+
+    await user.click(screen.getByLabelText("Apri o chiudi il menu"));
+
+    expect(navigation()).not.toHaveAttribute("data-closed");
+    expect(screen.getByRole("main")).toHaveAttribute("data-covered");
+    expect(skipLink).toHaveAttribute("data-covered");
+  });
+
   it("keeps the navigation when a page fails and recovers after navigating", async () => {
     const user = userEvent.setup();
     home.broken = true;

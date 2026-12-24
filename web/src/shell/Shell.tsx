@@ -22,7 +22,7 @@ export const Shell = (): JSX.Element => {
 
   return (
     <>
-      <a className={classes.skipLink} href={`#${MAIN_ID}`}>
+      <a className={classes.skipLink} href={`#${MAIN_ID}`} data-covered={opened || undefined}>
         {t("shell.skipToContent")}
       </a>
       <AppShell
@@ -46,7 +46,12 @@ export const Shell = (): JSX.Element => {
             </Title>
           </Group>
         </AppShell.Header>
-        <AppShell.Navbar p="sm" aria-label={t("shell.navigation")}>
+        <AppShell.Navbar
+          p="sm"
+          aria-label={t("shell.navigation")}
+          className={classes.navbar}
+          data-closed={!opened || undefined}
+        >
           <AppShell.Section grow>
             {SECTIONS.map((section) => (
               <NavLink
@@ -68,7 +73,12 @@ export const Shell = (): JSX.Element => {
             <VersionLine />
           </AppShell.Section>
         </AppShell.Navbar>
-        <AppShell.Main id={MAIN_ID} tabIndex={-1}>
+        <AppShell.Main
+          id={MAIN_ID}
+          tabIndex={-1}
+          className={classes.main}
+          data-covered={opened || undefined}
+        >
           <Outlet />
         </AppShell.Main>
       </AppShell>

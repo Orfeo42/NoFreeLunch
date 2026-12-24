@@ -38,7 +38,7 @@ just web-dev
 
 Open <http://localhost:5173>. Requests to `/api` are forwarded to the application on <http://localhost:8100>, or to the address in `API_URL`. In development only, <http://localhost:5173/dev/components> shows an overview of the components.
 
-The interface is in Italian or English, following the language of the device; any other language gets Italian. The API answers errors with a code and no translated text, and the interface turns the code into a message.
+The interface is in Italian or English, following the first language of the device; any other first language gets Italian. The API answers errors with a code and no translated text, and the interface turns the code into a message.
 
 `api/openapi.yaml` and `web/src/api/schema.d.ts` are generated and committed. After a change to the API run `just generate`; CI fails when they are out of date.
 
@@ -60,7 +60,7 @@ The health port must not be exposed publicly.
 
 | Variable | Required | Default | Meaning |
 | --- | --- | --- | --- |
-| `HTTP_PORT` | no | `8080` | Port of the API, under `/api/v1` |
+| `HTTP_PORT` | no | `8080` | Port of the API, under `/api/v1`, and of the interface when `WEB_DIR` is set |
 | `HEALTH_PORT` | no | `8081` | Port of `/healthz` and `/readyz` |
 | `APP_VERSION` | no | `dev` | Version returned by the API |
 | `WEB_DIR` | no | | Directory of the built interface; without it only the API is served. The image sets `/srv/web` |

@@ -13,3 +13,19 @@
 .skipLink:focus {
   transform: none;
 }
+
+@media (max-width: calc($mantine-breakpoint-sm - 0.1px)) {
+  .navbar[data-closed] {
+    visibility: hidden;
+    transition-property: transform, top, height, visibility;
+  }
+
+  .skipLink[data-covered] {
+    visibility: hidden;
+  }
+
+  .main[data-covered] {
+    visibility: hidden;
+    transition-property: padding, visibility;
+  }
+}

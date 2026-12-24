@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { onlineManager } from "@tanstack/react-query";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { i18n } from "../i18n/i18n";
 import { api, ApiError, NetworkError } from "./client";
 import { errorMessage } from "./errorMessage";
@@ -86,5 +87,29 @@ describe("query retries", () => {
     answer(NOT_FOUND, {});
 
     expect(await attempts()).toBe(1);
+  });
+});
+
+describe("offline browser", () => {
+  afterEach(() => {
+    onlineManager.setOnline(true);
+  });
+
+  it("still sends queries, so they fail instead of waiting", async () => {
+    onlineManager.setOnline(false);
+    vi.mocked(fetch).mockRejectedValue(new TypeError("failed to fetch"));
+
+    expect(await attempts()).toBe(ATTEMPTS_WITH_RETRIES);
+  });
+
+  it("still sends mutations, so they fail instead of waiting", async () => {
+    onlineManager.setOnline(false);
+    vi.mocked(fetch).mockRejectedValue(new TypeError("failed to fetch"));
+    const client = createQueryClient();
+    const mutation = client
+      .getMutationCache()
+      .build(client, { mutationFn: () => api.GET("/api/v1/version") });
+
+    await expect(mutation.execute(undefined)).rejects.toBeInstanceOf(NetworkError);
   });
 });

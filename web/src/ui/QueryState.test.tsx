@@ -1,8 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
+import { onlineManager, useQuery } from "@tanstack/react-query";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { JSX } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { NetworkError } from "../api/client";
 import { QueryState } from "./QueryState";
 import { testRender } from "./testRender";
 
@@ -12,7 +13,12 @@ type Props = {
 };
 
 const Probe = ({ load, initial }: Props): JSX.Element => {
-  const query = useQuery({ queryKey: ["probe"], queryFn: load, initialData: initial });
+  const query = useQuery({
+    queryKey: ["probe"],
+    queryFn: load,
+    initialData: initial,
+    retryDelay: 0,
+  });
 
   return <QueryState query={query}>{(data) => <p>{data}</p>}</QueryState>;
 };
@@ -22,6 +28,15 @@ describe("QueryState", () => {
     testRender(<Probe load={() => new Promise<string>(() => undefined)} />);
 
     expect(screen.getByRole("status", { name: "Caricamento in corso" })).toBeInTheDocument();
+  });
+
+  it("says the server cannot be reached when the browser is offline", async () => {
+    onlineManager.setOnline(false);
+    testRender(<Probe load={() => Promise.reject(new NetworkError(new TypeError("offline")))} />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Il server non è raggiungibile.");
+    expect(screen.getByRole("button", { name: "Riprova" })).toBeInTheDocument();
+    onlineManager.setOnline(true);
   });
 
   it("shows the data", async () => {
