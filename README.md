@@ -2,4 +2,179 @@
 
 Billing application for one company: products and stock, orders, invoices and payments.
 
-The work is tracked in the [issues](https://github.com/Orfeo42/NoFreeLunch/issues), in build order.
+The work is tracked in the [issues](https://github.com/Orfeo42/NoFreeLunch/issues), in build order. At this stage only the base of the application exists.
+
+## Prerequisites
+
+- Go 1.27.5
+- Docker with Compose
+- [just](https://github.com/casey/just)
+- [golangci-lint](https://golangci-lint.run) 2.16.0
+- [Helm](https://helm.sh), only for `just chart` and the kind recipes
+- [kind](https://kind.sigs.k8s.io), `kubectl` and `openssl`, only for the kind recipes
+
+## Setup
+
+```sh
+cp .env.example .env
+just up
+just run
+```
+
+`just up` starts PostgreSQL. `just run` applies the pending migrations, then serves the application.
+
+## Check that it runs
+
+| Command | Expected result |
+| --- | --- |
+| `curl -i http://localhost:8101/healthz` | 200, the process is up |
+| `curl -i http://localhost:8101/readyz` | 200, the database is reachable (503 otherwise) |
+| `curl -i http://localhost:8100/api/v1/version` | 200, the version (`dev` locally) |
+
+The ports are the ones set in `.env.example`.
+
+The health port must not be exposed publicly.
+
+## Environment variables
+
+| Variable | Required | Default | Meaning |
+| --- | --- | --- | --- |
+| `HTTP_PORT` | no | `8080` | Port of the API, under `/api/v1` |
+| `HEALTH_PORT` | no | `8081` | Port of `/healthz` and `/readyz` |
+| `APP_VERSION` | no | `dev` | Version returned by the API |
+| `POSTGRES_HOST` | yes | | Database host |
+| `POSTGRES_PORT` | yes | | Database port |
+| `POSTGRES_USER` | yes | | Database user |
+| `POSTGRES_PASSWORD` | yes | | Database password |
+| `POSTGRES_DB` | yes | | Database name |
+| `POSTGRES_SSLMODE` | no | `require` | TLS mode of the database connection |
+
+## Commands
+
+The binary takes one optional argument:
+
+- none or `serve`: serves the application, and exits with an error when the database has pending migrations
+- `migrate`: waits up to 2 minutes for the database, applies the pending migrations and exits (0 on success, 1 on failure); it needs only the `POSTGRES_*` variables
+- `openapi`: prints the OpenAPI document as YAML, without any environment
+
+## Recipes
+
+| Recipe | What it does |
+| --- | --- |
+| `just up` | Starts PostgreSQL and waits until it is healthy |
+| `just down` | Stops it, the data volume is kept |
+| `just build` | Builds `bin/nofreelunch` |
+| `just run` | Applies the pending migrations, then runs the application |
+| `just openapi` | Prints the OpenAPI document |
+| `just image` | Builds the container image `nofreelunch:dev` |
+| `just test [pkgs]` | All tests with the race detector, database tests included (needs Docker) |
+| `just test-short [pkgs]` | Tests without the database tests |
+| `just lint [pkgs]` | Runs the linters |
+| `just fmt` | Formats the code |
+| `just chart` | Builds the chart dependencies, lints and renders the chart |
+| `just migrate` | Applies the pending migrations |
+| `just migrate-down` | Reverts the last migration |
+| `just migrate-status` | Shows the state of the migrations |
+
+## Migrations
+
+Migrations are [goose](https://github.com/pressly/goose) SQL files in `internal/postgres/migrations`. The `migrate` argument of the binary applies the pending ones, also when several instances run it at once. The application does not apply them when it serves. `just migrate` runs that argument; `just migrate-down` and `just migrate-status` use goose and are for development.
+
+To add one, create a file in that directory with the next number as prefix, for example `00002_add_something.sql`:
+
+```sql
+-- +goose Up
+CREATE TABLE IF NOT EXISTS something (id bigint PRIMARY KEY);
+
+-- +goose Down
+DROP TABLE IF EXISTS something;
+```
+
+Both directions must be idempotent.
+
+## Deploy
+
+The chart in `deploy/chart` runs:
+
+- the application: one replica, replaced with the `Recreate` strategy, so during an upgrade the old and the new version never run together
+- PostgreSQL 19.0 as a StatefulSet with a 2Gi volume
+
+An init container runs `migrate` with the same image as the application. The application starts only after it succeeds.
+
+A rollback does not revert migrations: the older version then runs on the newer schema. Keep every migration compatible with the previous release.
+
+The cluster must provide:
+
+- a namespace for the release
+- in that namespace, the Secret `nofreelunch-secrets` with the key `db-password`
+- a default StorageClass, or set `persistence.pgdata.storageClass`
+- an Ingress controller, only if the Ingress is enabled with `ingress.main.enabled=true`; set `host` to the host name. The annotations and class are for Traefik.
+
+The health port is in no Service. The application has no login yet, so access to it must be restricted.
+
+The database volume is kept on uninstall. The chart makes no backups.
+
+After the first release the GHCR packages (image and chart) must be public, or the cluster needs pull credentials.
+
+### Database roles
+
+The application connects as `nofreelunch`, which is not a superuser, cannot create roles or databases, and owns only its own database.
+
+The `postgres` superuser has no password, so it cannot log in from another pod. From inside the PostgreSQL pod it needs none, through the local socket or the loopback address: whoever may `exec` or `port-forward` into that pod is a superuser. The commands below assume that the release and the namespace are both named `nofreelunch`. They act on the current `kubectl` context, so check it first with `kubectl config current-context`:
+
+```sh
+kubectl -n nofreelunch exec -it nofreelunch-postgres-0 -- psql -U postgres -d postgres
+```
+
+The role and the database are created by `deploy/chart/files/create-app-role.sql`, only when the database volume is first initialised. If that first initialisation fails, PostgreSQL skips it at the next start: delete the volume, which holds no data yet, and install again.
+
+Changing the Secret later does not change the password of the role. To change it:
+
+1. Change `db-password` in the Secret `nofreelunch-secrets`.
+2. Restart PostgreSQL, so that it sees the new value:
+
+   ```sh
+   kubectl -n nofreelunch rollout restart statefulset nofreelunch-postgres
+   kubectl -n nofreelunch rollout status statefulset nofreelunch-postgres
+   ```
+
+3. Set the new password on the role, reading it from the mounted Secret:
+
+   ```sh
+   kubectl -n nofreelunch exec -i nofreelunch-postgres-0 -- psql -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+   \set app_password `cat /secrets/db-password`
+   ALTER ROLE nofreelunch PASSWORD :'app_password';
+   SQL
+   ```
+
+4. Restart the application:
+
+   ```sh
+   kubectl -n nofreelunch rollout restart deployment nofreelunch-app
+   ```
+
+## Test the chart locally
+
+A local [kind](https://kind.sigs.k8s.io) cluster named `nofreelunch`, with its own kubeconfig so the current `kubectl` context does not change:
+
+| Recipe | What it does |
+| --- | --- |
+| `just kind-up` | Creates the cluster if it is missing |
+| `just kind-deploy` | Builds the image, loads it, and installs or upgrades the chart |
+| `just kind-down` | Deletes the cluster and its data |
+
+`just kind-deploy` creates the database Secret with a random password the first time.
+
+To use `kubectl` or `helm` on this cluster, set its kubeconfig in that shell:
+
+```sh
+export KUBECONFIG=~/.kube/kind-nofreelunch.yaml
+kubectl -n nofreelunch get pods
+```
+
+## Release
+
+1. Merge the changes into `main`.
+2. Publish a GitHub release with a `vX.Y.Z` tag on a commit of `main`.
+
+The publish workflow runs the CI checks, then pushes the image `ghcr.io/orfeo42/nofreelunch:X.Y.Z` (linux/amd64) and then the chart `oci://ghcr.io/orfeo42/charts/nofreelunch` version `X.Y.Z`. No `latest` tag is pushed. The chart uses the image tag equal to its version unless `image.tag` is set.

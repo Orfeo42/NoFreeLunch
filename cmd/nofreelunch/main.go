@@ -1,0 +1,113 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
+	"github.com/Orfeo42/NoFreeLunch/internal/config"
+	"github.com/Orfeo42/NoFreeLunch/internal/health"
+	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
+	"github.com/Orfeo42/NoFreeLunch/internal/postgres"
+	"github.com/Orfeo42/NoFreeLunch/internal/server"
+)
+
+const (
+	serveCommand   = "serve"
+	migrateCommand = "migrate"
+	openAPICommand = "openapi"
+	openAPIVersion = "dev"
+	exitFailure    = 1
+	exitUsage      = 2
+)
+
+type usageError string
+
+func (e usageError) Error() string {
+	return string(e)
+}
+
+const errUsage usageError = "usage: nofreelunch [serve|migrate|openapi]"
+
+func main() {
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	err := run(ctx, os.Args[1:], os.Stdout)
+	stop()
+	if err == nil {
+		return
+	}
+	slog.LogAttrs(ctx, slog.LevelError, "command failed", append(apperr.Attrs(err), slog.Any("error", err))...)
+	if errors.Is(err, errUsage) {
+		os.Exit(exitUsage)
+	}
+	os.Exit(exitFailure)
+}
+
+func run(ctx context.Context, args []string, stdout io.Writer) error {
+	command := serveCommand
+	if len(args) > 0 {
+		command = args[0]
+	}
+	switch {
+	case len(args) > 1:
+		return apperr.Wrap(errUsage, "parse arguments", slog.Any("arguments", args))
+	case command == serveCommand:
+		return serve(ctx)
+	case command == migrateCommand:
+		return migrate(ctx)
+	case command == openAPICommand:
+		_, spec := httpapi.New(openAPIVersion)
+		document, err := spec.YAML()
+		if err != nil {
+			return apperr.Wrap(err, "encode openapi document")
+		}
+		if _, err := stdout.Write(document); err != nil {
+			return apperr.Wrap(err, "write openapi document")
+		}
+		return nil
+	default:
+		return apperr.Wrap(errUsage, "parse arguments", slog.Any("arguments", args))
+	}
+}
+
+func serve(ctx context.Context) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return apperr.Wrap(err, "load configuration")
+	}
+	db, err := postgres.Open(ctx, cfg.Postgres)
+	if err != nil {
+		return apperr.Wrap(err, "open database")
+	}
+	if err := postgres.CheckMigrated(ctx, db); err != nil {
+		return apperr.Wrap(errors.Join(err, db.Close()), "check database")
+	}
+	api, _ := httpapi.New(cfg.Version)
+	err = server.Run(ctx,
+		server.New(cfg.HTTPPort, api),
+		server.New(cfg.HealthPort, health.NewHandler(db.DB)))
+	return errors.Join(err, apperr.Wrap(db.Close(), "close database"))
+}
+
+func migrate(ctx context.Context) error {
+	cfg, err := config.LoadPostgres()
+	if err != nil {
+		return apperr.Wrap(err, "load configuration")
+	}
+	db, err := postgres.WaitOpen(ctx, cfg)
+	if err != nil {
+		return apperr.Wrap(err, "open database")
+	}
+	err = postgres.Migrate(ctx, db)
+	if err := errors.Join(err, apperr.Wrap(db.Close(), "close database")); err != nil {
+		return apperr.Wrap(err, "migrate database")
+	}
+	slog.LogAttrs(ctx, slog.LevelInfo, "database migrations applied")
+	return nil
+}

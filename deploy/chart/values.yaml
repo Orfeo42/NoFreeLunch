@@ -1,0 +1,232 @@
+secretName: nofreelunch-secrets
+host: nofreelunch.example.invalid
+image:
+  repository: ghcr.io/orfeo42/nofreelunch
+  tag: ""
+
+global:
+  createDefaultServiceAccount: false
+
+configMaps:
+  initdb:
+    includeChecksumInControllers:
+      - postgres
+
+defaultPodOptions:
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+
+controllers:
+  app:
+    type: deployment
+    replicas: 1
+    strategy: Recreate
+    pod:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+    initContainers:
+      migrate:
+        image: &appImage
+          repository: "{{ .Values.image.repository }}"
+          tag: '{{ .Values.image.tag | default .Chart.AppVersion }}'
+          pullPolicy: IfNotPresent
+        args:
+          - migrate
+        env: &databaseEnv
+          POSTGRES_HOST: '{{ include "bjw-s.common.lib.chart.names.fullname" . }}-postgres'
+          POSTGRES_PORT: "5432"
+          POSTGRES_USER: nofreelunch
+          POSTGRES_DB: nofreelunch
+          POSTGRES_SSLMODE: disable
+          POSTGRES_PASSWORD:
+            valueFrom:
+              secretKeyRef:
+                name: "{{ .Values.secretName }}"
+                key: db-password
+        securityContext: &containerSecurityContext
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+              - ALL
+        resources:
+          requests:
+            cpu: 20m
+            memory: 32Mi
+          limits:
+            memory: 128Mi
+    containers:
+      app:
+        image: *appImage
+        env:
+          <<: *databaseEnv
+          HTTP_PORT: "8080"
+          HEALTH_PORT: "8081"
+        securityContext: *containerSecurityContext
+        probes:
+          startup:
+            enabled: true
+            custom: true
+            spec:
+              httpGet:
+                path: /healthz
+                port: 8081
+              periodSeconds: 5
+              failureThreshold: 30
+          readiness:
+            enabled: true
+            custom: true
+            spec:
+              httpGet:
+                path: /readyz
+                port: 8081
+              timeoutSeconds: 3
+          liveness:
+            enabled: true
+            custom: true
+            spec:
+              httpGet:
+                path: /healthz
+                port: 8081
+        resources:
+          requests:
+            cpu: 20m
+            memory: 32Mi
+          limits:
+            memory: 256Mi
+
+  postgres:
+    type: statefulset
+    replicas: 1
+    statefulset:
+      serviceName:
+        identifier: postgres
+    pod:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
+    containers:
+      app:
+        image:
+          repository: postgres
+          tag: 19.0-alpine3.25
+          pullPolicy: IfNotPresent
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_DB: postgres
+          POSTGRES_PASSWORD_FILE: /secrets/db-password
+          APP_DB_USER: nofreelunch
+          APP_DB_NAME: nofreelunch
+        securityContext: *containerSecurityContext
+        probes:
+          startup:
+            enabled: true
+            custom: true
+            spec:
+              exec:
+                command: [pg_isready, -h, 127.0.0.1, -U, nofreelunch, -d, nofreelunch]
+              timeoutSeconds: 5
+              failureThreshold: 30
+          readiness:
+            enabled: true
+            custom: true
+            spec:
+              exec:
+                command: [pg_isready, -h, 127.0.0.1, -U, nofreelunch, -d, nofreelunch]
+              timeoutSeconds: 5
+          liveness:
+            enabled: true
+            custom: true
+            spec:
+              exec:
+                command: [pg_isready, -h, 127.0.0.1, -U, nofreelunch, -d, nofreelunch]
+              timeoutSeconds: 5
+        resources:
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+
+service:
+  app:
+    controller: app
+    type: ClusterIP
+    ports:
+      http:
+        port: 8080
+  postgres:
+    controller: postgres
+    type: ClusterIP
+    ports:
+      postgres:
+        port: 5432
+
+ingress:
+  main:
+    enabled: false
+    className: traefik
+    annotations:
+      traefik.ingress.kubernetes.io/router.entrypoints: websecure
+      traefik.ingress.kubernetes.io/router.tls: "true"
+    hosts:
+      - host: "{{ .Values.host }}"
+        paths:
+          - path: /
+            pathType: Prefix
+            service:
+              identifier: app
+              port: http
+
+persistence:
+  pgdata:
+    type: persistentVolumeClaim
+    forceRename: '{{ include "bjw-s.common.lib.chart.names.fullname" . }}-postgres-data'
+    accessMode: ReadWriteOnce
+    size: 2Gi
+    storageClass: ""
+    retain: true
+    advancedMounts:
+      postgres:
+        app:
+          - path: /var/lib/postgresql
+  initdb:
+    type: configMap
+    identifier: initdb
+    advancedMounts:
+      postgres:
+        app:
+          - path: /docker-entrypoint-initdb.d
+            readOnly: true
+  tmp:
+    type: emptyDir
+    advancedMounts:
+      postgres:
+        app:
+          - path: /tmp
+  pgrun:
+    type: emptyDir
+    advancedMounts:
+      postgres:
+        app:
+          - path: /var/run/postgresql
+  dbsecret:
+    type: secret
+    name: "{{ .Values.secretName }}"
+    defaultMode: 0440
+    items:
+      - key: db-password
+        path: db-password
+    advancedMounts:
+      postgres:
+        app:
+          - path: /secrets

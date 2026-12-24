@@ -1,0 +1,114 @@
+name: publish
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.value }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "release tag ${TAG} points at a commit that is not on main" >&2
+            exit 1
+          fi
+      - id: version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if ! [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "release tag ${TAG} is not vX.Y.Z" >&2
+            exit 1
+          fi
+          echo "value=${TAG#v}" >> "${GITHUB_OUTPUT}"
+
+  ci:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  image:
+    needs: [version, ci]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: docker/setup-buildx-action@v4.4.1
+      - uses: docker/login-action@v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v6.2.0
+        with:
+          images: ghcr.io/orfeo42/nofreelunch
+          flavor: |
+            latest=false
+          tags: |
+            type=raw,value=${{ needs.version.outputs.version }}
+      - uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          file: build/Dockerfile
+          platforms: linux/amd64
+          push: true
+          build-args: |
+            APP_VERSION=${{ needs.version.outputs.version }}
+          cache-from: type=gha
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+  chart:
+    needs: [version, image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: azure/setup-helm@v5.1.0
+        with:
+          version: v4.3.3
+      - name: Package and push chart
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REGISTRY_USER: ${{ github.actor }}
+          CHART_REGISTRY: oci://ghcr.io/orfeo42/charts
+          PUSH_ATTEMPTS: 4
+          PUSH_RETRY_DELAY_SECONDS: 5
+        run: |
+          helm repo add bjw-s https://bjw-s-labs.github.io/helm-charts/
+          helm dependency build deploy/chart
+          helm lint deploy/chart
+          helm package deploy/chart --version "${VERSION}" --app-version "${VERSION}"
+          echo "${REGISTRY_TOKEN}" | helm registry login ghcr.io --username "${REGISTRY_USER}" --password-stdin
+          for attempt in $(seq 1 "${PUSH_ATTEMPTS}"); do
+            if helm push "nofreelunch-${VERSION}.tgz" "${CHART_REGISTRY}"; then
+              exit 0
+            fi
+            if helm show chart "${CHART_REGISTRY}/nofreelunch" --version "${VERSION}" > /dev/null 2>&1; then
+              echo "chart ${VERSION} is in the registry after attempt ${attempt}"
+              exit 0
+            fi
+            echo "chart push attempt ${attempt} of ${PUSH_ATTEMPTS} failed"
+            if [[ "${attempt}" -lt "${PUSH_ATTEMPTS}" ]]; then
+              sleep $((PUSH_RETRY_DELAY_SECONDS * attempt))
+            fi
+          done
+          exit 1
