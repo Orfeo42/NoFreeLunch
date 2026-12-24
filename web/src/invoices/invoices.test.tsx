@@ -713,6 +713,27 @@ describe("deleting a draft", () => {
     });
   });
 
+  it("leaves the page also after a jump within it", async () => {
+    const user = userEvent.setup();
+    const { router } = testRoutes(routes, "/invoices");
+    await screen.findByRole("table");
+    await act(async () => {
+      await router.navigate("/invoices/7");
+      await router.navigate("/invoices/7#main-content");
+    });
+    await screen.findByRole("form", { name: "Scheda fattura" });
+    await user.click(button("Elimina bozza"));
+    expect(screen.getByRole("dialog")).toHaveTextContent("La bozza non si può recuperare.");
+    expect(screen.getByRole("dialog")).not.toHaveTextContent("ordine");
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Elimina bozza" }),
+    );
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/invoices");
+    });
+  });
+
   it("is not offered with unsaved changes", async () => {
     const user = userEvent.setup();
     await openForm("/invoices/7");

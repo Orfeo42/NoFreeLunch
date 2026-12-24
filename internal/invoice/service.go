@@ -100,6 +100,7 @@ type stored struct {
 	header header
 	keys   map[int64]documentline.Key
 	held   map[int64]amount.Quantity
+	linked map[int64]bool
 }
 
 type prepared struct {
@@ -321,10 +322,12 @@ func readStoredLines(ctx context.Context, tx *sqlx.Tx, current stored) (stored, 
 	}
 	current.keys = make(map[int64]documentline.Key, len(lines))
 	current.held = make(map[int64]amount.Quantity, len(lines))
+	current.linked = make(map[int64]bool, len(lines))
 	for _, line := range lines {
 		current.keys[line.ID] = line.Key
 		if line.OrderLineID != nil {
 			current.held[*line.OrderLineID] = line.Quantity
+			current.linked[line.ID] = true
 		}
 	}
 	return current, nil
@@ -347,6 +350,7 @@ func prepare(ctx context.Context, tx *sqlx.Tx, draft Draft, current stored, sour
 		return prepared{}, err
 	}
 	fields = append(fields, checked.Fields...)
+	fields = append(fields, checkKept(draft.Lines, current.linked)...)
 	if len(fields) > 0 {
 		return prepared{}, apperr.NewValidation("invalid invoice", fields)
 	}
@@ -429,6 +433,17 @@ func toHeader(draft Draft) (header, []apperr.FieldError) {
 		fields = append(fields, apperr.FieldError{Location: dueLocation, Code: apperr.FieldOutOfRange})
 	}
 	return next, fields
+}
+
+func checkKept(lines []LineDraft, linked map[int64]bool) []apperr.FieldError {
+	var fields []apperr.FieldError
+	for index, line := range lines {
+		if line.OrderLineID == nil && line.ID != nil && linked[*line.ID] {
+			fields = append(fields,
+				apperr.FieldError{Location: pricing.LineLocation(index) + ".order_line_id", Code: apperr.FieldInvalid})
+		}
+	}
+	return fields
 }
 
 func grows(records []documentline.Record, source sourceOrder, held map[int64]amount.Quantity) bool {

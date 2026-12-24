@@ -329,6 +329,7 @@ export const italian = {
     restoreOf: "Aggiungi: {{description}}",
     delete: "Elimina bozza",
     deleteTitle: "Eliminare la bozza?",
+    deleteFree: "La bozza non si può recuperare.",
     deleteMessage: "Le quantità tornano disponibili sull'ordine. La bozza non si può recuperare.",
     deleted: "Bozza eliminata.",
     orderNotOpen: "L'ordine non è aperto: non si può fatturare.",

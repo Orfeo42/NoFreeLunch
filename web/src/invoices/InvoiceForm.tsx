@@ -6,7 +6,7 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { api, ApiError } from "../api/client";
 import { CustomerPicker } from "../documents/CustomerPicker";
 import {
@@ -98,11 +98,9 @@ export const InvoiceForm = ({ invoice, query, rates, order, available }: Props):
   const openCreated = useOpenCreated("/invoices");
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const location = useLocation();
   const announce = useContext(AnnounceContext);
   const [params] = useSearchParams();
   const creating = invoice.id === 0;
-  const [entered] = useState(() => location.key === "default");
   const [preselected] = useState(() => {
     const customer = parseWholeNumber(params.get("customer") ?? "") ?? 0;
     return customer > 0 ? String(customer) : "";
@@ -241,20 +239,14 @@ export const InvoiceForm = ({ invoice, query, rates, order, available }: Props):
     await api.DELETE("/api/v1/invoices/{id}", { params: { path: { id: invoice.id } } });
   };
 
+  const orderPath = order === null ? "/invoices" : `/orders/${String(order.id)}`;
   const leave = async (): Promise<void> => {
     announce(t("invoicesPage.deleted"));
-    if (entered) {
-      await navigate(order === null ? "/invoices" : `/orders/${String(order.id)}`, {
-        replace: true,
-      });
-    } else {
-      await navigate(-1);
-    }
+    await navigate(orderPath, { replace: true });
     queryClient.removeQueries({ queryKey: recordKey(INVOICES_KEY, String(invoice.id)) });
     refresh();
   };
 
-  const orderPath = order === null ? "/invoices" : `/orders/${String(order.id)}`;
   const orderLink =
     order === null ? null : (
       <Anchor component={Link} to={orderPath}>
@@ -276,7 +268,9 @@ export const InvoiceForm = ({ invoice, query, rates, order, available }: Props):
                 label: t("invoicesPage.delete"),
                 confirm: {
                   title: t("invoicesPage.deleteTitle"),
-                  message: t("invoicesPage.deleteMessage"),
+                  message: t(
+                    order === null ? "invoicesPage.deleteFree" : "invoicesPage.deleteMessage",
+                  ),
                   danger: true,
                 },
               },

@@ -304,6 +304,7 @@ export const english: typeof italian = {
     restoreOf: "Add: {{description}}",
     delete: "Delete draft",
     deleteTitle: "Delete the draft?",
+    deleteFree: "The draft cannot be recovered.",
     deleteMessage:
       "The quantities become available again on the order. The draft cannot be recovered.",
     deleted: "Draft deleted.",

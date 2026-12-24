@@ -98,8 +98,13 @@ type header struct {
 	Notes                string       `db:"notes"`
 	GrossCents           amount.Money `db:"gross_cents"`
 	Version              int64        `db:"version"`
-	Status               Status       `db:"status"`
-	HasInvoices          bool         `db:"has_invoices"`
+}
+
+type lockedHeader struct {
+	header
+
+	Status      Status `db:"status"`
+	HasInvoices bool   `db:"has_invoices"`
 }
 
 type LineProgress struct {
@@ -118,7 +123,7 @@ type InvoicingState struct {
 }
 
 type stored struct {
-	header header
+	header lockedHeader
 	lines  map[int64]LineProgress
 }
 
@@ -221,7 +226,7 @@ func actions(status Status, hasInvoices bool) []Action {
 	}
 }
 
-func transition(current header, asked Action) (string, error) {
+func transition(current lockedHeader, asked Action) (string, error) {
 	if slices.Contains(actions(current.Status, current.HasInvoices), asked) {
 		statements := map[Action]string{ActionCancel: cancelOrder, ActionClose: closeOrder, ActionReopen: reopenOrder}
 		return statements[asked], nil
@@ -286,29 +291,29 @@ func update(ctx context.Context, tx *sqlx.Tx, id int64, draft Draft, version int
 	return documentline.Write(ctx, tx, statements, id, next.lines)
 }
 
-func lockHeader(ctx context.Context, tx *sqlx.Tx, id int64) (header, error) {
+func lockHeader(ctx context.Context, tx *sqlx.Tx, id int64) (lockedHeader, error) {
 	return readHeader(ctx, tx, lockOrder, id)
 }
 
-func readHeader(ctx context.Context, tx *sqlx.Tx, statement string, id int64) (header, error) {
+func readHeader(ctx context.Context, tx *sqlx.Tx, statement string, id int64) (lockedHeader, error) {
 	query, args, err := tx.BindNamed(statement, header{ID: id})
 	if err != nil {
-		return header{}, apperr.Wrap(err, "bind order")
+		return lockedHeader{}, apperr.Wrap(err, "bind order")
 	}
-	var current header
+	var current lockedHeader
 	err = tx.GetContext(ctx, &current, query, args...)
 	if errors.Is(err, sql.ErrNoRows) {
-		return header{}, apperr.New(apperr.ErrNotFound, "no such order")
+		return lockedHeader{}, apperr.New(apperr.ErrNotFound, "no such order")
 	}
 	if err != nil {
-		return header{}, apperr.Wrap(err, "read order")
+		return lockedHeader{}, apperr.Wrap(err, "read order")
 	}
 	query, args, err = tx.BindNamed(selectState, current)
 	if err != nil {
-		return header{}, apperr.Wrap(err, "bind order state")
+		return lockedHeader{}, apperr.Wrap(err, "bind order state")
 	}
 	if err := tx.GetContext(ctx, &current, query, args...); err != nil {
-		return header{}, apperr.Wrap(err, "read order state")
+		return lockedHeader{}, apperr.Wrap(err, "read order state")
 	}
 	return current, nil
 }
@@ -335,7 +340,7 @@ func lockStored(ctx context.Context, tx *sqlx.Tx, id, version int64) (stored, er
 	return current, nil
 }
 
-func readProgress(ctx context.Context, tx *sqlx.Tx, current header) ([]LineProgress, error) {
+func readProgress(ctx context.Context, tx *sqlx.Tx, current lockedHeader) ([]LineProgress, error) {
 	query, args, err := tx.BindNamed(selectLineKeys, current)
 	if err != nil {
 		return nil, apperr.Wrap(err, "bind order line keys")
@@ -380,7 +385,7 @@ func invoicingState(ctx context.Context, tx *sqlx.Tx, statement string, id int64
 func prepare(ctx context.Context, tx *sqlx.Tx, draft Draft, current stored,
 	fields []apperr.FieldError,
 ) (prepared, error) {
-	next, invalid := toHeader(draft, current.header)
+	next, invalid := toHeader(draft, current.header.header)
 	fields = append(fields, invalid...)
 
 	usable, err := customer.LockUsable(ctx, tx, next.CustomerID, current.header.CustomerID)

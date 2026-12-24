@@ -228,6 +228,18 @@ func TestCreate(t *testing.T) {
 		assert.Equal(t, order.StatusOpen, reread(t, db, source.ID).Status)
 	})
 
+	t.Run("a saved line keeps its link to the order", func(t *testing.T) {
+		service := reset(t, db)
+		source := place(t, db, ordered("10"))
+		made := create(t, service, from(source, linked(source.Lines[0], "6")))
+		unlinked := linked(source.Lines[0], "6")
+		unlinked.ID, unlinked.OrderLineID = &made.Lines[0].ID, nil
+
+		_, err := service.Update(t.Context(), made.ID, from(source, unlinked), 1)
+
+		assertFields(t, err, field("body.lines[0].order_line_id", apperr.FieldInvalid))
+	})
+
 	t.Run("only a free line when nothing is left", func(t *testing.T) {
 		service := reset(t, db)
 		source := place(t, db, ordered("10"))
