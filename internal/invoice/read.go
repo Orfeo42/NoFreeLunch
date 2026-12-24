@@ -5,8 +5,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/jackc/pgx/v5"
 	"github.com/jmoiron/sqlx"
 
@@ -109,6 +111,26 @@ const (
 	KindInvoice    Kind = "invoice"
 )
 
+type CancelBlock string
+
+const (
+	CancelBlockCreditNotes CancelBlock = "credit_notes"
+	CancelBlockCreditUsed  CancelBlock = "credit_used"
+	CancelBlockCredits     CancelBlock = "credits"
+	CancelBlockPayments    CancelBlock = "payments"
+)
+
+func (CancelBlock) Schema(huma.Registry) *huma.Schema {
+	return &huma.Schema{
+		Type:     huma.TypeString,
+		Nullable: true,
+		Enum: []any{
+			string(CancelBlockCreditNotes), string(CancelBlockCreditUsed), string(CancelBlockCredits),
+			string(CancelBlockPayments), nil,
+		},
+	}
+}
+
 type Sort string
 
 const (
@@ -151,6 +173,9 @@ type Invoice struct {
 	CreditNotes     []CreditNoteSummary `json:"credit_notes" db:"-" nullable:"false"`
 	CreditedCents   amount.Money        `json:"credited_cents" db:"credited_cents" minimum:"0"`
 	CreditUses      []CreditUse         `json:"credit_uses" db:"-" nullable:"false"`
+
+	CancelBlock *CancelBlock `json:"cancel_block" db:"-"`
+	CanCredit   bool         `json:"can_credit" db:"-"`
 }
 
 type InvoiceCompany struct {
@@ -327,14 +352,80 @@ func (s *Service) Get(ctx context.Context, id int64) (Invoice, error) {
 	if err != nil {
 		return Invoice{}, err
 	}
+	var shown Invoice
 	if found.IssuedAt != nil {
-		return fromDocument(found)
+		shown, err = fromDocument(found)
+	} else {
+		shown, err = s.fromDraft(ctx, found)
 	}
-	found.Lines, found.Totals, err = readLines(ctx, s.db, id)
 	if err != nil {
 		return Invoice{}, err
 	}
+	shown.CancelBlock, shown.CanCredit = cancelBlock(shown), canCredit(shown)
+	return shown, nil
+}
+
+func (s *Service) fromDraft(ctx context.Context, found record) (Invoice, error) {
+	var err error
+	found.Lines, found.Totals, err = readLines(ctx, s.db, found.ID)
+	if err != nil || found.CreditedInvoiceID == nil {
+		return found.Invoice, err
+	}
+	credited, source, err := s.viewCredited(ctx, *found.CreditedInvoiceID)
+	if err != nil {
+		return Invoice{}, err
+	}
+	if credited.Status == StatusIssued {
+		found.Totals = source.limitVAT(found.Totals)
+	}
 	return found.Invoice, nil
+}
+
+func usedElsewhere(note Invoice) bool {
+	var credited int64
+	if note.CreditedInvoice != nil {
+		credited = note.CreditedInvoice.ID
+	}
+	return slices.ContainsFunc(note.CreditUses, func(use CreditUse) bool {
+		return use.ReversedAt == nil && (use.InvoiceID == nil || *use.InvoiceID != credited)
+	})
+}
+
+func canCredit(shown Invoice) bool {
+	if shown.Status != StatusIssued || shown.Kind != KindInvoice {
+		return false
+	}
+	left := shown.Totals.GrossCents
+	for _, note := range shown.CreditNotes {
+		if note.Status == StatusIssued {
+			left += note.GrossCents
+		}
+	}
+	return left > 0
+}
+
+func cancelBlock(shown Invoice) *CancelBlock {
+	if shown.Status != StatusIssued {
+		return nil
+	}
+	if shown.Kind == KindCreditNote {
+		if usedElsewhere(shown) {
+			return new(CancelBlockCreditUsed)
+		}
+		return nil
+	}
+	credited := slices.ContainsFunc(shown.CreditNotes, func(note CreditNoteSummary) bool {
+		return note.Status == StatusIssued
+	})
+	switch {
+	case credited:
+		return new(CancelBlockCreditNotes)
+	case shown.CreditedCents > 0:
+		return new(CancelBlockCredits)
+	case shown.PaidCents > 0:
+		return new(CancelBlockPayments)
+	}
+	return nil
 }
 
 func fromDocument(found record) (Invoice, error) {

@@ -435,11 +435,15 @@ components:
         invoice_line_id:
           format: int64
           type: integer
+        remaining_net_cents:
+          format: int64
+          type: integer
         returnable_quantity:
           type: string
       required:
         - invoice_line_id
         - returnable_quantity
+        - remaining_net_cents
       type: object
     CreditedInvoice:
       additionalProperties: false
@@ -651,6 +655,18 @@ components:
     Invoice:
       additionalProperties: false
       properties:
+        can_credit:
+          type: boolean
+        cancel_block:
+          enum:
+            - credit_notes
+            - credit_used
+            - credits
+            - payments
+            - null
+          type:
+            - string
+            - "null"
         cancel_reason:
           type: string
         cancelled_at:
@@ -799,6 +815,8 @@ components:
         - credit_notes
         - credited_cents
         - credit_uses
+        - cancel_block
+        - can_credit
       type: object
     InvoiceCompany:
       additionalProperties: false

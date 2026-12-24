@@ -182,7 +182,6 @@ func TestCreditNoteDraft(t *testing.T) {
 			field("body.lines[1].vat_rate_id", apperr.FieldInvalid),
 			field("body.lines[1].quantity", apperr.FieldMoreThanRemaining),
 			field("body.lines[1].net_unit_price", apperr.FieldOutOfRange),
-			field("body.lines[2].credited_line_id", apperr.FieldInvalid),
 			field("body.lines[3].credited_line_id", apperr.FieldRequired),
 			field("body.lines[4].credited_line_id", apperr.FieldInvalid),
 		)
@@ -217,7 +216,7 @@ func TestCreditNoteDraft(t *testing.T) {
 		issuedNote(t, service, noteOf(source, noteLine(source.Lines[0], "1.5")), 2)
 
 		refused(t, service, noteOf(source, noteLine(source.Lines[0], "1")),
-			field("body.lines", apperr.FieldMoreThanRemaining))
+			field("body.lines[0].quantity", apperr.FieldMoreThanRemaining))
 		create(t, service, noteOf(source, noteLine(source.Lines[0], "0.5")))
 	})
 
@@ -290,6 +289,7 @@ func TestCreditNoteDraft(t *testing.T) {
 		created := create(t, service, noteOf(source, noteLine(source.Lines[0], "1")))
 		cancel(t, service, source.ID)
 
+		assert.Equal(t, gross, get(t, service, created.ID).Totals.GrossCents)
 		_, saved := service.Update(t.Context(), created.ID, noteOf(source, noteLine(source.Lines[0], "1")), 1)
 		_, issued := service.Issue(t.Context(), created.ID, 2, 1)
 
@@ -445,7 +445,7 @@ func TestIssueCreditNote(t *testing.T) {
 		)
 
 		require.NoError(t, failures[1])
-		assertFields(t, failures[0], field("lines", apperr.FieldMoreThanRemaining))
+		assertFields(t, failures[0], field("lines[0].quantity", apperr.FieldMoreThanRemaining))
 		assert.Equal(t, tenGross*4/10, get(t, service, source.ID).OwedCents)
 	})
 
@@ -713,5 +713,274 @@ func TestCreditedRecordsAreFinal(t *testing.T) {
 	t.Run("a use has an invoice or a method", func(t *testing.T) {
 		rejected(t, `INSERT INTO credit_uses (credit_note_id, used_on, amount_cents)
 			VALUES (2, DATE '2026-03-10', 1)`, "credit_uses_method_only_when_paid_back")
+	})
+}
+
+func reduced(line invoice.LineDraft) invoice.LineDraft {
+	line.VatRateID = 2
+	return line
+}
+
+func reducedNoteLine(line invoice.InvoiceLine, quantity string) invoice.LineDraft {
+	return reduced(noteLine(line, quantity))
+}
+
+func assertGross(t *testing.T, found invoice.Invoice, vat, gross amount.Money) {
+	t.Helper()
+	assert.Equal(t, vat, found.Totals.VATCents)
+	assert.Equal(t, gross, found.Totals.GrossCents)
+	require.Len(t, found.Totals.VatSummary, 1)
+	assert.Equal(t, vat, found.Totals.VatSummary[0].VATCents)
+}
+
+func TestCreditRounding(t *testing.T) {
+	db := testdb.New(t)
+	billed := func(t *testing.T, price string) (*invoice.Service, invoice.Invoice) {
+		t.Helper()
+		service := ready(t, db)
+		line := priced(free("1"), price)
+		return service, billedInvoice(t, service, 1, line, line)
+	}
+
+	t.Run("VAT rounded up once per note", func(t *testing.T) {
+		service, source := billed(t, "10.03")
+
+		first := issuedNote(t, service, noteOf(source, priced(noteLine(source.Lines[0], "1"), "10.03")), 2)
+		draft := create(t, service, noteOf(source, priced(noteLine(source.Lines[1], "1"), "10.03")))
+		second := issue(t, service, draft.ID, 3)
+
+		assert.Equal(t, amount.Money(2447), source.Totals.GrossCents)
+		assertGross(t, first, 221, 1224)
+		assertGross(t, draft, 220, 1223)
+		assertGross(t, second, 220, 1223)
+		assert.Equal(t, amount.Money(-1223), get(t, service, source.ID).CreditNotes[1].GrossCents)
+		assert.Zero(t, get(t, service, source.ID).OwedCents)
+		assert.False(t, get(t, service, source.ID).CanCredit)
+	})
+
+	t.Run("VAT rounded down once per note", func(t *testing.T) {
+		service, source := billed(t, "10.02")
+
+		first := issuedNote(t, service, noteOf(source, priced(noteLine(source.Lines[0], "1"), "10.02")), 2)
+		second := issuedNote(t, service, noteOf(source, priced(noteLine(source.Lines[1], "1"), "10.02")), 3)
+
+		assertGross(t, first, 220, 1222)
+		assertGross(t, second, 221, 1223)
+		assert.Zero(t, get(t, service, source.ID).OwedCents)
+	})
+
+	t.Run("a saved draft follows what was credited in between", func(t *testing.T) {
+		service, source := billed(t, "10.03")
+		later := create(t, service, noteOf(source, priced(noteLine(source.Lines[1], "1"), "10.03")))
+
+		issuedNote(t, service, noteOf(source, priced(noteLine(source.Lines[0], "1"), "10.03")), 2)
+
+		assertGross(t, later, 221, 1224)
+		assertGross(t, get(t, service, later.ID), 220, 1223)
+		assertGross(t, issue(t, service, later.ID, 3), 220, 1223)
+	})
+
+	t.Run("two at once", func(t *testing.T) {
+		service, source := billed(t, "10.03")
+		first := create(t, service, noteOf(source, priced(noteLine(source.Lines[0], "1"), "10.03")))
+		second := create(t, service, noteOf(source, priced(noteLine(source.Lines[1], "1"), "10.03")))
+
+		failures := together(
+			func() error { _, err := service.Issue(t.Context(), first.ID, 2, 1); return err },
+			func() error { _, err := service.Issue(t.Context(), second.ID, 3, 1); return err },
+		)
+
+		require.NoError(t, failures[0])
+		require.NoError(t, failures[1])
+		found := get(t, service, source.ID)
+		assert.Zero(t, found.OwedCents)
+		assert.Equal(t, found.Totals.GrossCents, found.CreditedCents)
+	})
+
+	t.Run("never above the VAT left", func(t *testing.T) {
+		service := ready(t, db)
+		source := billedInvoice(t, service, 1, priced(free("10"), "0.03"))
+		vat := make([]amount.Money, 0, 10)
+
+		for number := range int64(10) {
+			note := issuedNote(t, service, noteOf(source, priced(noteLine(source.Lines[0], "1"), "0.03")), number+2)
+			vat = append(vat, note.Totals.VATCents)
+		}
+
+		assert.Equal(t, []amount.Money{1, 1, 1, 1, 1, 1, 1, 0, 0, 0}, vat)
+		found := get(t, service, source.ID)
+		assert.Equal(t, amount.Money(37), found.Totals.GrossCents)
+		assert.Zero(t, found.OwedCents)
+		assert.False(t, found.CanCredit)
+	})
+
+	t.Run("each rate on its own", func(t *testing.T) {
+		service := ready(t, db)
+		source := billedInvoice(t, service, 1, priced(free("1"), "20.00"), reduced(priced(free("1"), "40.00")))
+
+		first := issuedNote(t, service, noteOf(source,
+			priced(noteLine(source.Lines[0], "1"), "20.00"), priced(reducedNoteLine(source.Lines[1], "0.5"), "40.00")), 2)
+		second := issuedNote(t, service,
+			noteOf(source, priced(reducedNoteLine(source.Lines[1], "0.5"), "40.00")), 3)
+
+		assert.Equal(t, amount.Money(640), first.Totals.VATCents)
+		assert.Equal(t, amount.Money(200), second.Totals.VATCents)
+		assert.Zero(t, get(t, service, source.ID).OwedCents)
+	})
+}
+
+func TestCreditedNetOfALine(t *testing.T) {
+	db := testdb.New(t)
+	tenPieces := func(t *testing.T) (*invoice.Service, invoice.Invoice) {
+		t.Helper()
+		service := ready(t, db)
+		return service, billedInvoice(t, service, 1, priced(free("10"), "10"))
+	}
+	halfPrice := func(t *testing.T, service *invoice.Service, source invoice.Invoice) {
+		t.Helper()
+		issuedNote(t, service, noteOf(source, priced(noteLine(source.Lines[0], "10"), "5")), 2)
+	}
+
+	t.Run("what a lower price left", func(t *testing.T) {
+		service, source := tenPieces(t)
+		halfPrice(t, service, source)
+
+		refused(t, service, noteOf(source, priced(noteLine(source.Lines[0], "6"), "10")),
+			field("body.lines[0].quantity", apperr.FieldMoreThanRemaining))
+		create(t, service, noteOf(source, priced(noteLine(source.Lines[0], "5"), "10")))
+	})
+
+	t.Run("nothing left of the line", func(t *testing.T) {
+		service, source := tenPieces(t)
+		halfPrice(t, service, source)
+		issuedNote(t, service, noteOf(source, priced(noteLine(source.Lines[0], "10"), "5")), 3)
+
+		refused(t, service, noteOf(source, priced(noteLine(source.Lines[0], "1"), "10")),
+			field("body.lines[0].quantity", apperr.FieldMoreThanRemaining))
+		create(t, service, noteOf(source, priced(noteLine(source.Lines[0], "1"), "0")))
+	})
+
+	t.Run("one line credited twice in a note", func(t *testing.T) {
+		service, source := tenPieces(t)
+		half := priced(noteLine(source.Lines[0], "5"), "10")
+
+		refused(t, service, noteOf(source, half, priced(noteLine(source.Lines[0], "6"), "10")),
+			field("body.lines[1].quantity", apperr.FieldMoreThanRemaining))
+		issuedNote(t, service, noteOf(source, half, half), 2)
+
+		assert.Zero(t, get(t, service, source.ID).OwedCents)
+	})
+
+	t.Run("goods back counted over the lines of a note", func(t *testing.T) {
+		service := ready(t, db)
+		_, source := stockedSale(t, db, service, "3")
+		back := returning(priced(noteLine(source.Lines[0], "2"), "0"))
+
+		refused(t, service, noteOf(source, back, back),
+			field("body.lines[1].quantity", apperr.FieldMoreThanRemaining))
+	})
+
+	t.Run("checked again at issue", func(t *testing.T) {
+		service, source := tenPieces(t)
+		late := create(t, service, noteOf(source, priced(noteLine(source.Lines[0], "6"), "10")))
+		halfPrice(t, service, source)
+
+		_, err := service.Issue(t.Context(), late.ID, 3, 1)
+
+		assertFields(t, err, field("lines[0].quantity", apperr.FieldMoreThanRemaining))
+	})
+
+	t.Run("told by creditable", func(t *testing.T) {
+		service, source := tenPieces(t)
+		issuedNote(t, service, noteOf(source, priced(noteLine(source.Lines[0], "3"), "10")), 2)
+		create(t, service, noteOf(source, priced(noteLine(source.Lines[0], "1"), "10")))
+
+		found, err := service.Creditable(t.Context(), source.ID)
+
+		require.NoError(t, err)
+		assert.Equal(t, amount.Money(7000), found.Lines[0].RemainingNetCents)
+		assert.Equal(t, amount.Money(8540), found.RemainingCents)
+	})
+
+	t.Run("nothing on a cancelled invoice", func(t *testing.T) {
+		service, source := tenPieces(t)
+		cancel(t, service, source.ID)
+
+		found, err := service.Creditable(t.Context(), source.ID)
+
+		require.NoError(t, err)
+		assert.Zero(t, found.RemainingCents)
+		assert.Equal(t, []invoice.CreditableLine{{InvoiceLineID: source.Lines[0].ID}}, found.Lines)
+	})
+}
+
+func TestWhatCanBeDone(t *testing.T) {
+	db := testdb.New(t)
+	blocked := func(t *testing.T, service *invoice.Service, id int64, want invoice.CancelBlock) {
+		t.Helper()
+		assert.Equal(t, &want, get(t, service, id).CancelBlock)
+	}
+
+	t.Run("a draft", func(t *testing.T) {
+		service := ready(t, db)
+
+		created := create(t, service, draft(free("1")))
+
+		assert.Nil(t, created.CancelBlock)
+		assert.False(t, created.CanCredit)
+	})
+
+	t.Run("a new invoice", func(t *testing.T) {
+		service := ready(t, db)
+
+		source := billedInvoice(t, service, 1, free("1"))
+
+		assert.Nil(t, source.CancelBlock)
+		assert.True(t, source.CanCredit)
+		cancelled := cancel(t, service, source.ID)
+		assert.False(t, cancelled.CanCredit)
+		assert.Nil(t, cancelled.CancelBlock)
+	})
+
+	t.Run("payments", func(t *testing.T) {
+		service := ready(t, db)
+		source := billedInvoice(t, service, 1, free("1"))
+		pay(t, service, source.ID, part)
+
+		blocked(t, service, source.ID, invoice.CancelBlockPayments)
+	})
+
+	t.Run("credit used on it, then a credit note", func(t *testing.T) {
+		service := ready(t, db)
+		source := billedInvoice(t, service, 1, free("2"))
+		pay(t, service, source.ID, part)
+		free := issuedNote(t, service, freeNote(free("1")), 2)
+		_, err := service.RecordCreditUse(t.Context(), free.ID, using(source.ID, part))
+		require.NoError(t, err)
+
+		blocked(t, service, source.ID, invoice.CancelBlockCredits)
+		issuedNote(t, service, noteOf(source, noteLine(source.Lines[0], "1")), 3)
+		blocked(t, service, source.ID, invoice.CancelBlockCreditNotes)
+		blocked(t, service, free.ID, invoice.CancelBlockCreditUsed)
+		assert.True(t, get(t, service, source.ID).CanCredit)
+		assert.False(t, get(t, service, free.ID).CanCredit)
+	})
+
+	t.Run("a credit note used on its own invoice", func(t *testing.T) {
+		service := ready(t, db)
+		source := billedInvoice(t, service, 1, free("1"))
+
+		note := issuedNote(t, service, noteOf(source, noteLine(source.Lines[0], "1")), 2)
+
+		assert.Nil(t, note.CancelBlock)
+	})
+
+	t.Run("a credit paid back", func(t *testing.T) {
+		service := ready(t, db)
+		note := issuedNote(t, service, freeNote(free("1")), 1)
+		_, err := service.RecordCreditUse(t.Context(), note.ID, payingBack(part))
+		require.NoError(t, err)
+
+		blocked(t, service, note.ID, invoice.CancelBlockCreditUsed)
 	})
 }

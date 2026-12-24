@@ -177,7 +177,12 @@ describe("overview page", () => {
 
     const invoiced = await screen.findByRole("region", { name: "Fatturato" });
 
-    expect(invoiced).toHaveTextContent("Fatture emesse, per data fattura.");
+    expect(invoiced).toHaveTextContent(
+      "Fatture emesse meno le note di credito, per data del documento.",
+    );
+    expect(screen.getByRole("region", { name: "Incassato" })).toHaveTextContent(
+      "Pagamenti ricevuti meno i soldi resi ai clienti, per data.",
+    );
     expect(
       within(invoiced).getByRole("link", { name: /Fatturato, Questo mese: 1\.234\.567,89/ }),
     ).toBeInTheDocument();

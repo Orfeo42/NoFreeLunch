@@ -445,9 +445,8 @@ func prepare(ctx context.Context, tx *sqlx.Tx, draft Draft, current stored, from
 	if err != nil {
 		return prepared{}, err
 	}
-	if from.credit.Found && totals.GrossCents > from.credit.RemainingCents {
-		return prepared{}, apperr.NewValidation("credit above the invoice",
-			[]apperr.FieldError{{Location: linesLocation, Code: apperr.FieldMoreThanRemaining}})
+	if from.credit.Found {
+		totals = from.credit.limitVAT(totals)
 	}
 	next.GrossCents = totals.GrossCents
 	if next.Kind == KindCreditNote {

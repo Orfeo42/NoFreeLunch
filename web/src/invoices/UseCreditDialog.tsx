@@ -158,7 +158,7 @@ export const UseCreditDialog = ({ invoice, query, onClose, onUsed }: Props): JSX
       sending.current = false;
       const errors = fieldErrors(error, {
         amount_cents: { more_than_remaining: t("creditNotes.moreThanUsable") },
-        date: { out_of_range: t("stockPage.dateOutOfRange") },
+        date: { out_of_range: t("creditNotes.beforeNote") },
       });
       form.setErrors(errors);
       focusFirst(Object.keys(errors));

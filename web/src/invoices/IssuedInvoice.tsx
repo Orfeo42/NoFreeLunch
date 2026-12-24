@@ -26,6 +26,13 @@ import type { Invoice } from "./invoice";
 import { InvoiceStatusBadge } from "./InvoiceStatusBadge";
 import { Payments } from "./Payments";
 
+const BLOCKED_TEXTS = {
+  payments: "payments.reverseFirst",
+  credits: "creditNotes.reverseFirst",
+  credit_notes: "creditNotes.blocksCancel",
+  credit_used: "creditNotes.usedFirst",
+} as const satisfies Record<NonNullable<Invoice["cancel_block"]>, string>;
+
 type Props = {
   invoice: Invoice;
   query: UseQueryResult<Invoice>;
@@ -43,23 +50,8 @@ export const IssuedInvoice = ({ invoice, query, focusActions }: Props): JSX.Elem
   const creditNote = invoice.kind === "credit_note";
   const origin = invoice.credited_invoice;
   const issued = invoice.status === "issued";
-  const credited = invoice.credit_notes.some((note) => note.status === "issued");
-  const cancellable = creditNote
-    ? issued &&
-      invoice.credit_uses.every((use) => use.reversed_at !== null || use.invoice_id === origin?.id)
-    : issued && !credited && invoice.paid_cents === 0 && invoice.credited_cents === 0;
-  let blocked: string | null = null;
-  if (issued && !cancellable) {
-    if (creditNote) {
-      blocked = t("creditNotes.usedFirst");
-    } else if (credited) {
-      blocked = t("creditNotes.blocksCancel");
-    } else {
-      blocked = t(
-        invoice.credited_cents > 0 ? "creditNotes.reverseFirst" : "payments.reverseFirst",
-      );
-    }
-  }
+  const cancellable = issued && invoice.cancel_block === null;
+  const blocked = invoice.cancel_block === null ? null : t(BLOCKED_TEXTS[invoice.cancel_block]);
   const state = `${invoice.status} ${String(cancellable)}`;
   const shownState = useRef(focusActions ? null : state);
 
@@ -130,7 +122,7 @@ export const IssuedInvoice = ({ invoice, query, focusActions }: Props): JSX.Elem
               {t(creditNote ? "creditNotes.cancelAction" : "cancelInvoice.action")}
             </Button>
           ) : null}
-          {!creditNote && issued ? (
+          {invoice.can_credit ? (
             <Button
               component={Link}
               to={`/invoices/${NEW_ID}?credit=${String(invoice.id)}`}

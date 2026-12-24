@@ -144,17 +144,22 @@ export const InvoiceForm = ({
     [creditable],
   );
   const validate = useMemo(() => rules(available, returnable), [available, returnable]);
+  const remainingNet = new Map(
+    creditable?.lines.map((line) => [line.invoice_line_id, line.remaining_net_cents]),
+  );
   const proposable =
     order === null
       ? (credited?.lines ?? []).map((line) => ({
           quantity: line.quantity,
-          values: fromInvoiceLine(line),
+          values: fromInvoiceLine(line, remainingNet.get(line.id) ?? 0),
+          addable: (remainingNet.get(line.id) ?? 0) !== 0,
         }))
       : order.lines
           .filter((line) => Number(available.get(line.id)) > 0)
           .map((line) => ({
             quantity: available.get(line.id) ?? "0",
             values: fromOrderLine(line, available.get(line.id) ?? "0"),
+            addable: true,
           }));
   const errorTexts: FieldTexts = { due_date: { invalid: t("invoicesPage.dueBeforeDate") } };
   if (creditNote) {
@@ -186,7 +191,7 @@ export const InvoiceForm = ({
             lines:
               order === null && credited === null
                 ? [blankLine(rates, FIRST_LINE_KEY)]
-                : proposable.map((item) => item.values),
+                : proposable.filter((item) => item.addable).map((item) => item.values),
           }
         : {
             customer_id: String(record.customer_id),
@@ -294,15 +299,21 @@ export const InvoiceForm = ({
           quantity: formatStockQuantity(original.quantity, original.unit),
           price: formatPrice(original.net_unit_price),
         });
-        const left = line.product_id === null ? undefined : returnable.get(original.id);
-        return [
-          [
-            line.key,
-            left === undefined
-              ? invoiced
-              : `${invoiced} · ${t("creditNotes.lineReturnable", { quantity: formatStockQuantity(left, original.unit) })}`,
-          ],
+        const texts = [
+          invoiced,
+          t("creditNotes.lineCreditable", {
+            amount: formatAmount(remainingNet.get(original.id) ?? 0),
+          }),
         ];
+        const left = line.product_id === null ? undefined : returnable.get(original.id);
+        if (left !== undefined) {
+          texts.push(
+            t("creditNotes.lineReturnable", {
+              quantity: formatStockQuantity(left, original.unit),
+            }),
+          );
+        }
+        return [[line.key, texts.join(" · ")]];
       }
       const source = order?.lines.find((item) => item.id === line.order_line_id);
       if (source === undefined) {
@@ -492,28 +503,35 @@ export const InvoiceForm = ({
           />
           {missing.length === 0 ? null : (
             <TitledCard title={t(order === null ? "creditNotes.missing" : "invoicesPage.missing")}>
-              {missing.map(({ quantity, values }) => (
+              {missing.map(({ quantity, values, addable }) => (
                 <Group key={values.key} justify="space-between">
                   <Text>
                     {values.description} ({formatStockQuantity(quantity, values.unit)})
                   </Text>
-                  <Button
-                    variant="default"
-                    aria-label={t("invoicesPage.restoreOf", { description: values.description })}
-                    disabled={form.values.lines.length >= MAX_LINES}
-                    onClick={() => {
-                      restored.current = form.values.lines.length;
-                      restorations.current += 1;
-                      addLine({ ...values, key: `restored-${String(restorations.current)}` });
-                    }}
-                  >
-                    {t("invoicesPage.restore")}
-                  </Button>
+                  {addable ? (
+                    <Button
+                      variant="default"
+                      aria-label={t("invoicesPage.restoreOf", { description: values.description })}
+                      disabled={form.values.lines.length >= MAX_LINES}
+                      onClick={() => {
+                        restored.current = form.values.lines.length;
+                        restorations.current += 1;
+                        addLine({ ...values, key: `restored-${String(restorations.current)}` });
+                      }}
+                    >
+                      {t("invoicesPage.restore")}
+                    </Button>
+                  ) : null}
                 </Group>
               ))}
             </TitledCard>
           )}
-          <DocumentTotals {...totals} />
+          <DocumentTotals
+            {...totals}
+            {...(creating || state.changed
+              ? {}
+              : { totals: invoice.totals, incomplete: false, updating: false, failure: null })}
+          />
         </RecordForm>
         {issuing ? (
           <IssueDialog

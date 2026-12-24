@@ -32,7 +32,7 @@ const (
 		"vat_summary":[{"vat_rate_id":1,"percentage":"22","description":"Aliquota ordinaria",
 		"taxable_cents":300,"vat_cents":66}]},"number":null,"year":null,"issued_at":null,"cancelled_at":null,
 		"cancel_reason":"","company":null,"customer":null,"paid_cents":0,"owed_cents":0,"payment_status":null,
-		"payments":[],"kind":"invoice","credited_invoice":null,"credit_notes":[],"credited_cents":0,
+		"payments":[],"kind":"invoice","credited_invoice":null,"credit_notes":[],"cancel_block":null,"can_credit":false,"credited_cents":0,
 		"credit_uses":[]}`
 	listedInvoices = `{"total":1,"gross_cents":0,"owed_cents":0,"items":[{"id":1,"order_id":null,"order_number":null,"order_year":null,
 		"customer_id":1,"customer_name":"Acme Example","date":"2026-03-10","due_date":"2026-04-09",
@@ -72,6 +72,9 @@ func TestRegister(t *testing.T) {
 		assert.Equal(t, "create-payment", spec.Paths["/api/v1/invoices/{id}/payments"].Post.OperationID)
 		assert.Equal(t, "reverse-payment", spec.Paths["/api/v1/payments/{id}/reverse"].Post.OperationID)
 		assert.Equal(t, "get-customer-balance", spec.Paths["/api/v1/customers/{id}/balance"].Get.OperationID)
+		block := spec.Components.Schemas.Map()["Invoice"].Properties["cancel_block"]
+		assert.Equal(t, []any{"credit_notes", "credit_used", "credits", "payments", nil}, block.Enum)
+		assert.True(t, block.Nullable)
 		assert.Equal(t, "get-creditable", spec.Paths["/api/v1/invoices/{id}/creditable"].Get.OperationID)
 		assert.Equal(t, "create-credit-use", spec.Paths["/api/v1/invoices/{id}/credit-uses"].Post.OperationID)
 		assert.Equal(t, "reverse-credit-use", spec.Paths["/api/v1/credit-uses/{id}/reverse"].Post.OperationID)
@@ -274,7 +277,8 @@ func TestRegister(t *testing.T) {
 		balance := send(t, handler, http.MethodGet, "/api/v1/customers/1/balance", "")
 		notInvoice := send(t, handler, http.MethodGet, "/api/v1/invoices/2/creditable", "")
 
-		assert.JSONEq(t, `{"remaining_cents":366,"lines":[{"invoice_line_id":1,"returnable_quantity":"2"}]}`,
+		assert.JSONEq(t, `{"remaining_cents":366,"lines":[{"invoice_line_id":1,"returnable_quantity":"2",
+			"remaining_net_cents":300}]}`,
 			creditable.Body.String())
 		assert.Equal(t, http.StatusCreated, created.Code)
 		assert.Contains(t, created.Body.String(),

@@ -151,7 +151,8 @@ func (s *Service) checkCreditUse(ctx context.Context, tx *sqlx.Tx, asked newCred
 	if err != nil {
 		return nil, err
 	}
-	fields := append(checkMoneyDate(asked.Date, today), checkUseMethod(asked)...)
+	fields := checkUseDate(asked.Date, note.Date, today)
+	fields = append(fields, checkUseMethod(asked)...)
 	left := -open.OwedCents
 	switch {
 	case asked.InvoiceID == nil:
@@ -168,6 +169,14 @@ func (s *Service) checkCreditUse(ctx context.Context, tx *sqlx.Tx, asked newCred
 		fields = append(fields, apperr.FieldError{Location: amountLocation, Code: apperr.FieldMoreThanRemaining})
 	}
 	return fields, nil
+}
+
+func checkUseDate(date, noteDate, today string) []apperr.FieldError {
+	fields := checkMoneyDate(date, today)
+	if len(fields) == 0 && date < noteDate {
+		return []apperr.FieldError{{Location: dateLocation, Code: apperr.FieldOutOfRange}}
+	}
+	return fields
 }
 
 func checkUseMethod(asked newCreditUse) []apperr.FieldError {

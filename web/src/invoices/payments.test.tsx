@@ -47,6 +47,7 @@ const invoice = (payments: Payment[] = [], change: Partial<Invoice> = {}): Invoi
     version: 2,
     payments,
     paid_cents: paid,
+    cancel_block: paid === 0 ? null : "payments",
     owed_cents: 122000 - paid,
     payment_status: paid === 122000 ? "paid" : paid === 0 ? "unpaid" : "partly_paid",
     ...change,

@@ -12,6 +12,7 @@ import type { Invoice, InvoiceSummary } from "./invoice";
 
 type CreditUse = components["schemas"]["CreditUse"];
 type InvoiceLine = components["schemas"]["InvoiceLine"];
+type CreditableLine = components["schemas"]["CreditableLine"];
 
 const CREATED = 201;
 const CONFLICT = 409;
@@ -58,6 +59,7 @@ const issuedInvoice = (change: Partial<Invoice> = {}): Invoice => ({
   owed_cents: 1952,
   payment_status: "unpaid",
   version: 2,
+  can_credit: true,
   ...change,
 });
 
@@ -82,6 +84,7 @@ const creditNote = (change: Partial<Invoice> = {}): Invoice => ({
   ...issuedInvoice(),
   id: 9,
   kind: "credit_note",
+  can_credit: false,
   number: 13,
   credited_invoice: { id: 7, number: 12, year: 2026, date: "2026-03-10" },
   lines: [line(11, { credited_line_id: 1, returned: true })],
@@ -111,7 +114,14 @@ const owedSummary = (id: number, owed: number): InvoiceSummary => ({
   payment_status: "unpaid",
 });
 
+const creditableLine = (id: number, remaining: number): CreditableLine => ({
+  invoice_line_id: id,
+  returnable_quantity: "3",
+  remaining_net_cents: remaining,
+});
+
 const server = {
+  creditable: { remaining_cents: 0, lines: [] as CreditableLine[] },
   records: {} as Record<number, Invoice>,
   summaries: [] as InvoiceSummary[],
   credit: 0,
@@ -170,10 +180,7 @@ const respond = async (request: Request): Promise<Response> => {
     return Response.json({ items: server.summaries, total: server.summaries.length });
   }
   if (path === "invoices/7/creditable") {
-    return Response.json({
-      remaining_cents: 1952,
-      lines: [{ invoice_line_id: 1, returnable_quantity: "3" }],
-    });
+    return Response.json(server.creditable);
   }
   const record = /^invoices\/(\d+)$/.exec(path)?.[1];
   if (record !== undefined) {
@@ -218,6 +225,10 @@ const respond = async (request: Request): Promise<Response> => {
 beforeEach(async () => {
   await i18n.changeLanguage("it");
   server.records = { 7: issuedInvoice(), 9: creditNote() };
+  server.creditable = {
+    remaining_cents: 1952,
+    lines: [creditableLine(1, 800), creditableLine(2, 800)],
+  };
   server.summaries = [];
   server.credit = 0;
   server.queries = [];
@@ -441,7 +452,7 @@ describe("issuing and cancelling", () => {
   });
 
   it("hides cancelling once the credit was used elsewhere", async () => {
-    server.records[9] = creditNote({ credit_uses: [creditUse({ invoice_id: 8 })] });
+    server.records[9] = creditNote({ cancel_block: "credit_used" });
     await openPage("/invoices/9", "Nota di credito 13/2026");
 
     expect(
@@ -452,6 +463,7 @@ describe("issuing and cancelling", () => {
 
   it("cannot cancel an invoice with an issued credit note", async () => {
     server.records[7] = issuedInvoice({
+      cancel_block: "credit_notes",
       credit_notes: [
         {
           id: 9,
@@ -597,7 +609,11 @@ describe("page of an issued credit note", () => {
 describe("invoice with credits", () => {
   it("shows the credited amount and reverses a use", async () => {
     const user = userEvent.setup();
-    server.records[7] = issuedInvoice({ credited_cents: 500, credit_uses: [creditUse()] });
+    server.records[7] = issuedInvoice({
+      cancel_block: "credits",
+      credited_cents: 500,
+      credit_uses: [creditUse()],
+    });
     await openPage("/invoices/7", "Fattura 12/2026");
 
     const card = region("Pagamenti");
@@ -614,6 +630,140 @@ describe("invoice with credits", () => {
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Storna" }));
 
     expect(await within(region("Pagamenti")).findByText(/^Stornato il/)).toBeInTheDocument();
+  });
+});
+
+describe("what is left of the invoice", () => {
+  const draft = (change: Partial<Invoice> = {}): Invoice =>
+    creditNote({
+      id: 20,
+      status: "draft",
+      number: null,
+      year: null,
+      owed_cents: 0,
+      payment_status: null,
+      credit_uses: [],
+      credited_cents: 0,
+      ...change,
+    });
+
+  it("proposes only what is left and lists a credited line without adding it", async () => {
+    server.creditable = {
+      remaining_cents: 488,
+      lines: [creditableLine(1, 500), creditableLine(2, 0)],
+    };
+    await openNewCredit();
+
+    expect(field("Quantità, riga 1")).toHaveValue("2,5");
+    expect(field("Prezzo netto, riga 1")).toHaveValue("2,00");
+    expect(screen.queryByRole("textbox", { name: "Quantità, riga 2" })).not.toBeInTheDocument();
+    expect(screen.getByText(/ancora stornabile: 5,00.*netti/)).toBeInTheDocument();
+    expect(screen.getByText("Righe della fattura non incluse")).toBeInTheDocument();
+    expect(screen.getByText("Posa (4 pz)")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Aggiungi: Posa" })).not.toBeInTheDocument();
+  });
+
+  it("lowers the price when no quantity fits what is left", async () => {
+    server.records[7] = issuedInvoice({
+      lines: [line(1, { quantity: "1", net_unit_price: "20000", net_cents: 2000000 })],
+    });
+    server.creditable = { remaining_cents: 1, lines: [creditableLine(1, 1)] };
+    await openNewCredit();
+
+    expect(field("Quantità, riga 1")).toHaveValue("1");
+    expect(field("Prezzo netto, riga 1")).toHaveValue("0,01");
+  });
+
+  it("shows no form for an invoice with nothing left", async () => {
+    server.creditable = {
+      remaining_cents: 0,
+      lines: [creditableLine(1, 0), creditableLine(2, 0)],
+    };
+    testRoutes(routes, "/invoices/new?credit=7");
+
+    expect(
+      await screen.findByText("Sulla fattura non resta nulla da stornare."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Fattura 12/2026" })).toHaveAttribute(
+      "href",
+      "/invoices/7",
+    );
+  });
+
+  it("only deletes a draft whose invoice was cancelled", async () => {
+    const user = userEvent.setup();
+    server.records[7] = issuedInvoice({ status: "cancelled", can_credit: false });
+    server.records[20] = draft();
+    server.creditable = {
+      remaining_cents: 0,
+      lines: [creditableLine(1, 0), creditableLine(2, 0)],
+    };
+    const { router } = testRoutes(routes, "/invoices/20");
+
+    expect(
+      await screen.findByText("La fattura è stata annullata: questa bozza non si può emettere."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Salva" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Emetti nota di credito" }),
+    ).not.toBeInTheDocument();
+    await user.click(button("Elimina bozza"));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Elimina bozza" }),
+    );
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/invoices/7");
+    });
+    expect(server.sent[0]?.path).toBe("invoices/20");
+  });
+
+  it("shows the totals of the server until the draft is changed", async () => {
+    const user = userEvent.setup();
+    server.records[20] = draft({
+      totals: { net_cents: 1003, vat_cents: 220, gross_cents: 1223, vat_summary: [] },
+    });
+    testRoutes(routes, "/invoices/20");
+    await screen.findByRole("form", { name: "Scheda fattura" });
+    const totals = region("Totali");
+
+    expect(totals).toHaveTextContent("12,23");
+    await user.type(field("Note"), "Sconto");
+
+    await waitFor(() => {
+      expect(totals).toHaveTextContent("1,22");
+    });
+    expect(totals).not.toHaveTextContent("12,23");
+  });
+
+  it("offers no credit note when nothing can be credited", async () => {
+    server.records[7] = issuedInvoice({ can_credit: false });
+    await openPage("/invoices/7", "Fattura 12/2026");
+
+    expect(screen.queryByRole("link", { name: "Nota di credito" })).not.toBeInTheDocument();
+  });
+
+  it("says that a credit cannot be used before the date of its note", async () => {
+    const user = userEvent.setup();
+    server.write = () =>
+      problem(UNPROCESSABLE, "validation_failed", [
+        { location: "body.date", code: "out_of_range" },
+      ]);
+    await openPage("/invoices/9", "Nota di credito 13/2026");
+
+    await user.click(button("Usa il credito"));
+    await screen.findByRole("textbox", { name: "Importo" });
+    await user.click(button("Conferma"));
+
+    await waitFor(() => {
+      expect(
+        within(screen.getByRole("dialog")).getByLabelText(/^Data/),
+      ).toHaveAccessibleDescription(
+        "La data non può essere prima di quella della nota di credito.",
+      );
+    });
   });
 });
 

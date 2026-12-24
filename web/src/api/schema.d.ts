@@ -859,6 +859,8 @@ export interface components {
         CreditableLine: {
             /** Format: int64 */
             invoice_line_id: number;
+            /** Format: int64 */
+            remaining_net_cents: number;
             returnable_quantity: string;
         };
         CreditedInvoice: {
@@ -936,6 +938,9 @@ export interface components {
             location: string;
         };
         Invoice: {
+            can_credit: boolean;
+            /** @enum {string|null} */
+            cancel_block: "credit_notes" | "credit_used" | "credits" | "payments" | null;
             cancel_reason: string;
             /** Format: date-time */
             cancelled_at: string | null;

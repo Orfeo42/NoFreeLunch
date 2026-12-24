@@ -185,6 +185,17 @@ func TestRecordCreditUse(t *testing.T) {
 		assertFields(t, err, field("body.date", apperr.FieldOutOfRange))
 	})
 
+	t.Run("a date before the credit note", func(t *testing.T) {
+		service := ready(t, db)
+		note := issuedNote(t, service, freeNote(free("1")), 1)
+		asked := payingBack(part)
+		asked.Date = beforeDate
+
+		_, err := service.RecordCreditUse(t.Context(), note.ID, asked)
+
+		assertFields(t, err, field("body.date", apperr.FieldOutOfRange))
+	})
+
 	t.Run("not a date", func(t *testing.T) {
 		service := ready(t, db)
 		note := issuedNote(t, service, freeNote(free("1")), 1)
