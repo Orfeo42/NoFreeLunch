@@ -25,6 +25,8 @@ const ICON_SIZE = 18;
 
 type StockMovement = components["schemas"]["StockMovement"];
 
+const RETURN_KINDS: ReadonlySet<StockMovement["kind"]> = new Set(["return", "return_cancelled"]);
+
 type Props = {
   productId: number;
   onUnsavedChange: (unsaved: boolean) => void;
@@ -95,7 +97,7 @@ export const StockCard = ({ productId, onUnsavedChange }: Props): JSX.Element =>
           movement.invoice_number === null ||
           movement.invoice_year === null ? null : (
             <Anchor component={Link} to={`/invoices/${String(movement.invoice_id)}`} size="sm">
-              {t("invoicesPage.name", {
+              {t(RETURN_KINDS.has(movement.kind) ? "creditNotes.name" : "invoicesPage.name", {
                 number: orderNumber({
                   number: movement.invoice_number,
                   year: movement.invoice_year,

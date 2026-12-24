@@ -98,7 +98,8 @@ func (s *Service) NextNumber(ctx context.Context, year int64) (NextNumber, error
 }
 
 func (s *Service) issue(ctx context.Context, tx *sqlx.Tx, id, number, version int64) error {
-	if _, err := lockSourceOf(ctx, tx, id); err != nil {
+	from, err := lockSourcesOf(ctx, tx, id)
+	if err != nil {
 		return err
 	}
 	current, err := lockStored(ctx, tx, id, version)
@@ -109,13 +110,19 @@ func (s *Service) issue(ctx context.Context, tx *sqlx.Tx, id, number, version in
 	if err != nil {
 		return apperr.Wrap(err, "parse invoice date")
 	}
-	shown, err := s.checkComplete(ctx, tx, current.header)
+	shown, err := s.checkComplete(ctx, tx, current.header, from.credit)
 	if err != nil {
 		return err
 	}
 	shown.Lines, shown.Totals, err = readLines(ctx, tx, id)
 	if err != nil {
 		return err
+	}
+	if from.credit.Found {
+		shown.Totals = from.credit.limitVAT(shown.Totals)
+	}
+	if fields := checkLimits(shown, from.credit); len(fields) > 0 {
+		return apperr.NewValidation("credit above the invoice", fields)
 	}
 	today, err := s.today()
 	if err != nil {
@@ -125,21 +132,35 @@ func (s *Service) issue(ctx context.Context, tx *sqlx.Tx, id, number, version in
 	if err := storeIssued(ctx, tx, recordKey{ID: id, Today: today}, issued, shown); err != nil {
 		return err
 	}
-	var sold []stock.SaleLine
+	return s.applyIssued(ctx, tx, current.header, date, shown, from.credit)
+}
+
+func (s *Service) applyIssued(ctx context.Context, tx *sqlx.Tx, issued header, date time.Time, shown document,
+	credit creditSource,
+) error {
+	var moved []stock.SaleLine
 	for index, line := range shown.Lines {
-		if line.ProductID == nil {
+		if line.ProductID == nil || (issued.Kind == KindCreditNote && !line.Returned) {
 			continue
 		}
-		sold = append(sold, stock.SaleLine{
+		moved = append(moved, stock.SaleLine{
 			ProductID: *line.ProductID,
 			Quantity:  line.Quantity,
 			Location:  "lines[" + strconv.Itoa(index) + "].quantity",
 		})
 	}
-	return s.stocks.RecordSale(ctx, tx, id, date, sold)
+	if issued.Kind == KindInvoice {
+		return s.stocks.RecordSale(ctx, tx, issued.ID, date, moved)
+	}
+	if err := s.stocks.RecordReturn(ctx, tx, issued.ID, date, moved); err != nil {
+		return err
+	}
+	return useOnCreditedInvoice(ctx, tx, issued, credit, shown.Totals.GrossCents)
 }
 
-func (s *Service) checkComplete(ctx context.Context, tx *sqlx.Tx, draft header) (document, error) {
+func (s *Service) checkComplete(ctx context.Context, tx *sqlx.Tx, draft header,
+	credit creditSource,
+) (document, error) {
 	seller, err := company.Read(ctx, tx)
 	if err != nil {
 		return document{}, err
@@ -155,6 +176,10 @@ func (s *Service) checkComplete(ctx context.Context, tx *sqlx.Tx, draft header) 
 	var fields []apperr.FieldError
 	if draft.Date > today.Format(time.DateOnly) {
 		fields = append(fields, apperr.FieldError{Location: "invoice.date", Code: apperr.FieldOutOfRange})
+	}
+	if draft.CreditedInvoiceID != nil && !credit.Found {
+		fields = append(fields,
+			apperr.FieldError{Location: "invoice.credited_invoice_id", Code: apperr.FieldInvalid})
 	}
 	fields = append(fields, checkParties(seller, buyer)...)
 	if len(fields) > 0 {
@@ -205,11 +230,15 @@ func storeIssued(ctx context.Context, tx *sqlx.Tx, key recordKey, issued issuanc
 		return err
 	}
 	shown.OrderNumber, shown.OrderYear = found.OrderNumber, found.OrderYear
+	shown.CreditedInvoice = found.CreditedInvoice
 	issued.Document, err = json.Marshal(shown)
 	if err != nil {
 		return apperr.Wrap(err, "encode invoice document")
 	}
 	issued.GrossCents = shown.Totals.GrossCents
+	if found.Kind == KindCreditNote {
+		issued.GrossCents = -shown.Totals.GrossCents
+	}
 	_, err = tx.NamedExecContext(ctx, issueInvoice, issued)
 	if postgres.IsUniqueViolation(err, numberConstraint) {
 		return apperr.NewValidation("invoice number taken",
@@ -219,7 +248,7 @@ func storeIssued(ctx context.Context, tx *sqlx.Tx, key recordKey, issued issuanc
 }
 
 func (s *Service) cancel(ctx context.Context, tx *sqlx.Tx, asked cancellation, version int64) error {
-	if _, err := lockSourceOf(ctx, tx, asked.ID); err != nil {
+	if _, err := lockSourcesOf(ctx, tx, asked.ID); err != nil {
 		return err
 	}
 	current, err := lockHeader(ctx, tx, asked.ID)
@@ -236,11 +265,21 @@ func (s *Service) cancel(ctx context.Context, tx *sqlx.Tx, asked cancellation, v
 		return apperr.NewValidation("invalid cancellation",
 			[]apperr.FieldError{{Location: "body.reason", Code: apperr.FieldRequired}})
 	}
+	if current.Kind == KindCreditNote {
+		return s.cancelCreditNote(ctx, tx, current.header, asked)
+	}
+	return s.cancelInvoiceRow(ctx, tx, asked)
+}
+
+func (s *Service) cancelInvoiceRow(ctx context.Context, tx *sqlx.Tx, asked cancellation) error {
+	if err := checkUncredited(ctx, tx, asked.ID); err != nil {
+		return err
+	}
 	open, err := readBalance(ctx, tx, asked.ID)
 	if err != nil {
 		return err
 	}
-	if open.PaidCents > 0 {
+	if open.PaidCents > 0 || open.CreditedCents > 0 {
 		return apperr.New(apperr.ErrInvoiceHasPayments, "invoice has payments")
 	}
 	if _, err := tx.NamedExecContext(ctx, cancelInvoice, asked); err != nil {

@@ -51,7 +51,7 @@ func (s *Service) ProposedDueDate(ctx context.Context, customerID int64, date st
 }
 
 func (s *Service) fillDueDate(ctx context.Context, draft Draft) (Draft, error) {
-	if draft.DueDate != nil {
+	if draft.DueDate != nil || draft.Kind == KindCreditNote {
 		return draft, nil
 	}
 	proposed, err := s.ProposedDueDate(ctx, draft.CustomerID, draft.Date)

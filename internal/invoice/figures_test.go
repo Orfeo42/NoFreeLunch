@@ -28,6 +28,20 @@ func TestMonthlySums(t *testing.T) {
 		}, found)
 	})
 
+	t.Run("a credit note lowers the invoiced amount, money paid back the collected one", func(t *testing.T) {
+		service := seedPaid(t, db)
+		note := issuedNote(t, service, freeNote(free("1")), 6)
+		_, err := service.RecordCreditUse(t.Context(), note.ID, payingBack(part))
+		require.NoError(t, err)
+
+		found, err := service.MonthlySums(t.Context(), "2026-03-01", "2026-03-31")
+
+		require.NoError(t, err)
+		assert.Equal(t, []invoice.MonthlySum{{
+			FirstDay: "2026-03-01", InvoicedCents: 2 * gross, OwedCents: gross + rest, CollectedCents: gross,
+		}}, found)
+	})
+
 	t.Run("nothing in the range", func(t *testing.T) {
 		found, err := seedPaid(t, db).MonthlySums(t.Context(), "2025-01-01", "2025-12-31")
 

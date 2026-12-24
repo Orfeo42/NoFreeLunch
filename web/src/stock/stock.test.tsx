@@ -643,9 +643,18 @@ describe("stock history of invoices", () => {
       movement(2, { ...sold, kind: "sale", quantity: "-4" }),
     ];
 
+    server.movements.push(
+      movement(3, { ...sold, invoice_id: 8, invoice_number: 13, kind: "return", quantity: "1" }),
+    );
+
     testRoutes(routes, "/products/1");
 
     expect(await screen.findByText("Vendita")).toBeInTheDocument();
+    expect(screen.getByText("Reso")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Nota di credito 13/2026" })).toHaveAttribute(
+      "href",
+      "/invoices/8",
+    );
     expect(screen.getByText("Vendita annullata")).toBeInTheDocument();
     const links = screen.getAllByRole("link", { name: "Fattura 12/2026" });
     expect(links).toHaveLength(2);

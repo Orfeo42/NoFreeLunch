@@ -561,6 +561,16 @@ func TestListSums(t *testing.T) {
 		assert.Equal(t, 2*gross+rest, owed)
 	})
 
+	t.Run("a credit note lowers the gross, its open credit not the owed amount", func(t *testing.T) {
+		service := seedPaid(t, db)
+		issuedNote(t, service, freeNote(free("1")), 6)
+
+		billed, owed := sums(t, service, filter())
+
+		assert.Equal(t, 3*gross, billed)
+		assert.Equal(t, 2*gross+rest, owed)
+	})
+
 	t.Run("over every page of the filtered rows", func(t *testing.T) {
 		asked := filter()
 		asked.Paging.PageSize = 1

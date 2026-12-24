@@ -19,8 +19,9 @@ type Props = {
   amounts: ReadonlyMap<string, number>;
   errors: Record<string, ReactNode>;
   notes?: ReadonlyMap<string, string>;
+  withReturn?: boolean;
   onChange: (index: number, patch: Partial<LineValues>) => void;
-  onAdd: (line: LineValues) => void;
+  onAdd?: (line: LineValues) => void;
   onRemove: (index: number) => void;
 };
 
@@ -33,7 +34,9 @@ const lineErrors = (errors: Record<string, ReactNode>, index: number): LineError
   const whole =
     errorText(errors[path]) ??
     errorText(errors[`${path}.id`]) ??
-    errorText(errors[`${path}.order_line_id`]);
+    errorText(errors[`${path}.order_line_id`]) ??
+    errorText(errors[`${path}.credited_line_id`]) ??
+    errorText(errors[`${path}.returned`]);
   if (whole !== undefined) {
     found.line = whole;
   }
@@ -52,6 +55,7 @@ export const DocumentLines = ({
   amounts,
   errors,
   notes,
+  withReturn = false,
   onChange,
   onAdd,
   onRemove,
@@ -92,12 +96,17 @@ export const DocumentLines = ({
     const field = list.current?.querySelector<HTMLElement>(
       `[data-path="lines.${String(next)}.description"]`,
     );
-    (field ?? add.current)?.focus();
+    (field ?? add.current ?? list.current)?.focus();
   }, [lines.length]);
 
   return (
     <TitledCard title={t("documents.lines")}>
-      <div ref={list} className={classes.container}>
+      <div
+        ref={list}
+        className={classes.container}
+        data-path={onAdd === undefined ? "lines" : undefined}
+        tabIndex={onAdd === undefined ? -1 : undefined}
+      >
         <Stack gap="sm">
           {errorText(errors.lines) === undefined ? null : (
             <Text size="sm" c="var(--mantine-color-error)" role="alert">
@@ -127,32 +136,35 @@ export const DocumentLines = ({
                   rates={rates}
                   errors={lineErrors(errors, index)}
                   note={notes?.get(line.key)}
+                  withReturn={withReturn}
                   onChange={onChange}
                   onRemove={remove}
                 />
               );
             })}
           </ul>
-          <Group gap="sm">
-            <Button
-              ref={add}
-              variant="default"
-              data-path="lines"
-              leftSection={<IconPlus size={ICON_SIZE} aria-hidden />}
-              disabled={full}
-              onClick={() => {
-                target.current = lines.length;
-                onAdd(blankLine(rates));
-              }}
-            >
-              {t("documents.addLine")}
-            </Button>
-            {full ? (
-              <Text size="sm" c="dimmed">
-                {t("documents.limit", { max: MAX_LINES })}
-              </Text>
-            ) : null}
-          </Group>
+          {onAdd === undefined ? null : (
+            <Group gap="sm">
+              <Button
+                ref={add}
+                variant="default"
+                data-path="lines"
+                leftSection={<IconPlus size={ICON_SIZE} aria-hidden />}
+                disabled={full}
+                onClick={() => {
+                  target.current = lines.length;
+                  onAdd(blankLine(rates));
+                }}
+              >
+                {t("documents.addLine")}
+              </Button>
+              {full ? (
+                <Text size="sm" c="dimmed">
+                  {t("documents.limit", { max: MAX_LINES })}
+                </Text>
+              ) : null}
+            </Group>
+          )}
         </Stack>
       </div>
     </TitledCard>

@@ -10,6 +10,8 @@ import { IconAlertTriangle } from "@tabler/icons-react";
 import { ConfirmButton } from "../ui/ConfirmButton";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { api, ApiError } from "../api/client";
+import type { FieldTexts } from "../api/fieldErrors";
+import type { components } from "../api/schema";
 import { CustomerPicker } from "../documents/CustomerPicker";
 import {
   blankLine,
@@ -31,7 +33,7 @@ import type { Order } from "../orders/order";
 import { AnnounceContext } from "../ui/announce";
 import { DateInput } from "../ui/DateInput";
 import { parseDecimal } from "../ui/decimal";
-import { formatStockQuantity } from "../ui/format";
+import { formatAmount, formatPrice, formatStockQuantity } from "../ui/format";
 import { HINT_BELOW } from "../ui/hintBelow";
 import { PageHeader } from "../ui/PageHeader";
 import { RecordActions } from "../ui/RecordActions";
@@ -42,7 +44,7 @@ import { today } from "../ui/today";
 import { useOpenCreated } from "../ui/useOpenCreated";
 import { parseWholeNumber } from "../ui/wholeNumber";
 import { VAT_RATE_LIST_KEY } from "../vatRates/queryKeys";
-import { fromOrderLine, INVOICES_KEY, invoiceNumber } from "./invoice";
+import { fromInvoiceLine, fromOrderLine, INVOICES_KEY, invoiceNumber } from "./invoice";
 import type { Invoice, InvoiceInput } from "./invoice";
 import { InvoiceStatusBadge } from "./InvoiceStatusBadge";
 import { IssueDialog } from "./IssueDialog";
@@ -65,10 +67,16 @@ type Props = {
   rates: VatRate[];
   order: Order | null;
   available: ReadonlyMap<number, string>;
+  creditNote: boolean;
+  credited: Invoice | null;
+  creditable: components["schemas"]["Creditable"] | null;
   onUnsavedChange: (unsaved: boolean) => void;
 };
 
-const rules = (available: ReadonlyMap<number, string>): FormValidateInput<InvoiceValues> => ({
+const rules = (
+  available: ReadonlyMap<number, string>,
+  returnable: ReadonlyMap<number, string>,
+): FormValidateInput<InvoiceValues> => ({
   customer_id: (value) => (value === "" ? i18n.t("fieldErrors.required") : null),
   date: (value) => (value === "" ? i18n.t("fieldErrors.required") : null),
   due_date: (value, values) => {
@@ -87,11 +95,20 @@ const rules = (available: ReadonlyMap<number, string>): FormValidateInput<Invoic
       if (invalid !== null) {
         return invalid;
       }
-      const source = values.lines[Number(path.split(".")[1])]?.order_line_id ?? null;
+      const line = values.lines[Number(path.split(".")[1])];
+      const source = line?.order_line_id ?? null;
       const limit = source === null ? undefined : available.get(source);
       const quantity = parseDecimal(value, QUANTITY_DECIMALS, i18n.resolvedLanguage ?? "it");
-      return limit !== undefined && Number(quantity) > Number(limit)
-        ? i18n.t("fieldErrors.more_than_remaining")
+      if (limit !== undefined && Number(quantity) > Number(limit)) {
+        return i18n.t("fieldErrors.more_than_remaining");
+      }
+      const credited = line?.credited_line_id ?? null;
+      const left = credited === null ? undefined : returnable.get(credited);
+      return line?.returned === true &&
+        line.product_id !== null &&
+        left !== undefined &&
+        Number(quantity) > Number(left)
+        ? i18n.t("creditNotes.moreThanReturnable")
         : null;
     },
   },
@@ -103,6 +120,9 @@ export const InvoiceForm = ({
   rates,
   order,
   available,
+  creditNote,
+  credited,
+  creditable,
   onUnsavedChange,
 }: Props): JSX.Element => {
   const { t } = useTranslation();
@@ -118,7 +138,43 @@ export const InvoiceForm = ({
   });
   const refresh = useRefreshDocuments();
 
-  const validate = useMemo(() => rules(available), [available]);
+  const returnable = useMemo(
+    () =>
+      new Map(creditable?.lines.map((line) => [line.invoice_line_id, line.returnable_quantity])),
+    [creditable],
+  );
+  const validate = useMemo(() => rules(available, returnable), [available, returnable]);
+  const creditableLines = new Map(creditable?.lines.map((line) => [line.invoice_line_id, line]));
+  const proposable =
+    order === null
+      ? (credited?.lines ?? []).map((line) => {
+          const proposal = creditableLines.get(line.id)?.proposal ?? null;
+          return {
+            quantity: line.quantity,
+            values: fromInvoiceLine(line, proposal),
+            addable: proposal !== null,
+          };
+        })
+      : order.lines
+          .filter((line) => Number(available.get(line.id)) > 0)
+          .map((line) => ({
+            quantity: available.get(line.id) ?? "0",
+            values: fromOrderLine(line, available.get(line.id) ?? "0"),
+            addable: true,
+          }));
+  const errorTexts: FieldTexts = { due_date: { invalid: t("invoicesPage.dueBeforeDate") } };
+  if (creditNote) {
+    const above = { more_than_remaining: t("creditNotes.aboveRemaining") };
+    errorTexts["lines"] = above;
+    for (let index = 0; index < MAX_LINES; index += 1) {
+      errorTexts[`lines.${String(index)}.quantity`] = above;
+      errorTexts[`lines.${String(index)}.net_unit_price`] =
+        credited === null ? above : { ...above, out_of_range: t("creditNotes.abovePrice") };
+    }
+    if (credited !== null) {
+      errorTexts["date"] = { out_of_range: t("creditNotes.beforeInvoice") };
+    }
+  }
   const [issuing, setIssuing] = useState(false);
   const issueTrigger = useRef<Element | null>(null);
 
@@ -129,29 +185,31 @@ export const InvoiceForm = ({
     toValues: (record, keys) =>
       record.id === 0
         ? {
-            customer_id: order === null ? preselected : String(order.customer_id),
+            customer_id: String(order?.customer_id ?? credited?.customer_id ?? preselected),
             date: today(),
             due_date: null,
             notes: "",
             lines:
-              order === null
+              order === null && credited === null
                 ? [blankLine(rates, FIRST_LINE_KEY)]
-                : order.lines
-                    .filter((line) => Number(available.get(line.id)) > 0)
-                    .map((line) => fromOrderLine(line, available.get(line.id) ?? "0")),
+                : proposable.filter((item) => item.addable).map((item) => item.values),
           }
         : {
             customer_id: String(record.customer_id),
             date: record.date,
-            due_date: record.due_date,
+            due_date: creditNote ? null : record.due_date,
             notes: record.notes,
             lines: record.lines.map((line) => ({
               ...fromDocumentLine(line, keys.get(line.id) ?? `line-${String(line.id)}`),
               order_line_id: line.order_line_id,
+              credited_line_id: line.credited_line_id,
+              returned: line.returned,
             })),
           },
     send: async (values, version) => {
       const body: InvoiceInput = {
+        kind: creditNote ? "credit_note" : "invoice",
+        credited_invoice_id: credited?.id ?? null,
         order_id: order?.id ?? null,
         customer_id: Number(values.customer_id),
         date: values.date,
@@ -160,6 +218,8 @@ export const InvoiceForm = ({
         lines: values.lines.map((line) => ({
           ...toLineInput(line),
           order_line_id: line.order_line_id ?? null,
+          credited_line_id: line.credited_line_id ?? null,
+          returned: line.product_id !== null && (line.returned ?? false),
         })),
         version,
       };
@@ -173,6 +233,7 @@ export const InvoiceForm = ({
         return data;
       } catch (error: unknown) {
         void queryClient.invalidateQueries({ queryKey: VAT_RATE_LIST_KEY });
+        void queryClient.invalidateQueries({ queryKey: [...INVOICES_KEY, "creditable"] });
         refresh();
         throw error;
       }
@@ -184,7 +245,7 @@ export const InvoiceForm = ({
       refresh();
     },
     validate,
-    errorTexts: { due_date: { invalid: t("invoicesPage.dueBeforeDate") } },
+    errorTexts,
   });
   const { form, changeLine, addLine, removeLine } = state;
   const totals = useDocumentTotals(form.values.lines);
@@ -195,7 +256,7 @@ export const InvoiceForm = ({
 
   const customerId = form.values.customer_id === "" ? null : Number(form.values.customer_id);
   const untouchedDue = form.values.due_date === null;
-  const askable = untouchedDue && customerId !== null && form.values.date !== "";
+  const askable = !creditNote && untouchedDue && customerId !== null && form.values.date !== "";
   const proposal = useQuery({
     queryKey: ["proposed-due-date", customerId, form.values.date],
     queryFn: async ({ signal }) => {
@@ -234,6 +295,27 @@ export const InvoiceForm = ({
 
   const notes = new Map(
     form.values.lines.flatMap((line) => {
+      const original = credited?.lines.find((item) => item.id === line.credited_line_id);
+      if (original !== undefined) {
+        const invoiced = t("creditNotes.lineInvoiced", {
+          quantity: formatStockQuantity(original.quantity, original.unit),
+          price: formatPrice(original.net_unit_price),
+        });
+        const texts = [invoiced];
+        const remaining = creditableLines.get(original.id)?.remaining_net_cents;
+        if (remaining !== undefined) {
+          texts.push(t("creditNotes.lineCreditable", { amount: formatAmount(remaining) }));
+        }
+        const left = line.product_id === null ? undefined : returnable.get(original.id);
+        if (left !== undefined) {
+          texts.push(
+            t("creditNotes.lineReturnable", {
+              quantity: formatStockQuantity(left, original.unit),
+            }),
+          );
+        }
+        return [[line.key, texts.join(" · ")]];
+      }
       const source = order?.lines.find((item) => item.id === line.order_line_id);
       if (source === undefined) {
         return [];
@@ -245,42 +327,77 @@ export const InvoiceForm = ({
       return [[line.key, note]];
     }),
   );
-  const missing =
-    order?.lines.filter(
-      (line) =>
-        Number(available.get(line.id)) > 0 &&
-        !form.values.lines.some((item) => item.order_line_id === line.id),
-    ) ?? [];
+  const lineErrors = Object.fromEntries(
+    Object.entries(form.errors).map(([path, error]) => {
+      const line = form.values.lines[Number(path.split(".")[1])];
+      const left = creditableLines.get(line?.credited_line_id ?? 0);
+      if (error !== t("creditNotes.aboveRemaining") || line === undefined || left === undefined) {
+        return [path, error];
+      }
+      const amount = formatAmount(left.remaining_net_cents);
+      return [
+        path,
+        line.returned === true && line.product_id !== null
+          ? t("creditNotes.leftNetAndPieces", {
+              amount,
+              quantity: formatStockQuantity(left.returnable_quantity, line.unit),
+            })
+          : t("creditNotes.leftNet", { amount }),
+      ];
+    }),
+  );
+  const missing = proposable.filter(
+    ({ values }) =>
+      !form.values.lines.some((item) =>
+        order === null
+          ? item.credited_line_id === values.credited_line_id
+          : item.order_line_id === values.order_line_id,
+      ),
+  );
 
   const remove = async (): Promise<void> => {
     await api.DELETE("/api/v1/invoices/{id}", { params: { path: { id: invoice.id } } });
   };
 
-  const orderPath = order === null ? "/invoices" : `/orders/${String(order.id)}`;
+  let originPath = credited === null ? "/invoices" : `/invoices/${String(credited.id)}`;
+  if (order !== null) {
+    originPath = `/orders/${String(order.id)}`;
+  }
   const leave = async (): Promise<void> => {
     announce(t("invoicesPage.deleted"));
-    await navigate(orderPath, { replace: true });
+    await navigate(originPath, { replace: true });
     queryClient.removeQueries({ queryKey: recordKey(INVOICES_KEY, String(invoice.id)) });
     refresh();
   };
 
-  const orderLink =
-    order === null ? null : (
-      <Anchor component={Link} to={orderPath}>
-        {t("ordersPage.name", { number: orderNumber(order) })}
+  let originName: string | null = null;
+  if (order !== null) {
+    originName = t("ordersPage.name", { number: orderNumber(order) });
+  } else if (credited !== null) {
+    originName = t("invoicesPage.name", { number: invoiceNumber(credited) });
+  }
+  const originLink =
+    originName === null ? null : (
+      <Anchor component={Link} to={originPath}>
+        {originName}
       </Anchor>
     );
+  const fixedCustomer = order?.customer_name ?? credited?.customer_name;
+  let title = creating ? t("invoicesPage.newDraft") : t("invoicesPage.draftName");
+  if (creditNote) {
+    title = creating ? t("creditNotes.newTitle") : t("creditNotes.draftName");
+  }
 
   return (
     <>
-      <PageHeader title={creating ? t("invoicesPage.newDraft") : t("invoicesPage.draftName")} />
+      <PageHeader title={title} />
       <Stack gap="lg">
         {creating ? null : (
           <RecordActions
             state={invoice.status}
             badge={<InvoiceStatusBadge status={invoice.status} />}
             open={{
-              label: t("issueInvoice.action"),
+              label: t(creditNote ? "creditNotes.issueAction" : "issueInvoice.action"),
               onOpen: () => {
                 issueTrigger.current = document.activeElement;
                 setIssuing(true);
@@ -308,7 +425,9 @@ export const InvoiceForm = ({
         {invoice.status === "draft" || state.superseded !== null ? null : (
           <Alert color="orange" role="alert" icon={<IconAlertTriangle aria-hidden />}>
             <Stack gap="sm" align="flex-start">
-              <Text size="sm">{t("invoicesPage.noLongerDraft")}</Text>
+              <Text size="sm">
+                {t(creditNote ? "creditNotes.noLongerDraft" : "invoicesPage.noLongerDraft")}
+              </Text>
               <ConfirmButton
                 label={t("common.reload")}
                 title={t("recordForm.reloadTitle")}
@@ -324,14 +443,14 @@ export const InvoiceForm = ({
         <RecordForm
           state={state}
           label={t("invoicesPage.formLabel")}
-          cancelPath={creating ? orderPath : undefined}
-          supersededLink={orderLink}
+          cancelPath={creating ? originPath : undefined}
+          supersededLink={originLink}
           reloadable={!creating}
-          ready={creating && order !== null}
+          ready={creating && originName !== null}
         >
           <TitledCard title={t("documents.details")}>
-            <SimpleGrid cols={{ base: 1, md: 3 }} spacing="md">
-              {order === null ? (
+            <SimpleGrid cols={{ base: 1, md: creditNote ? 2 : 3 }} spacing="md">
+              {fixedCustomer === undefined ? (
                 <CustomerPicker
                   label={t("invoicesPage.customer")}
                   required
@@ -349,8 +468,15 @@ export const InvoiceForm = ({
                   <Text size="sm" fw={500}>
                     {t("invoicesPage.customer")}
                   </Text>
-                  <Text>{order.customer_name}</Text>
-                  {orderLink}
+                  <Text>{fixedCustomer}</Text>
+                  {originLink}
+                  {creditable === null ? null : (
+                    <Text size="sm" c="dimmed">
+                      {t("creditNotes.remaining", {
+                        amount: formatAmount(creditable.remaining_cents),
+                      })}
+                    </Text>
+                  )}
                 </div>
               )}
               <DateInput
@@ -362,18 +488,20 @@ export const InvoiceForm = ({
                 }}
                 required
               />
-              <DateInput
-                {...form.getInputProps("due_date")}
-                label={t("invoicesPage.dueDate")}
-                description={hint}
-                inputWrapperOrder={HINT_BELOW}
-                value={form.values.due_date ?? proposed?.due_date ?? ""}
-                onChange={(value) => {
-                  form.setFieldValue("due_date", value);
-                }}
-                min={form.values.date}
-                required
-              />
+              {creditNote ? null : (
+                <DateInput
+                  {...form.getInputProps("due_date")}
+                  label={t("invoicesPage.dueDate")}
+                  description={hint}
+                  inputWrapperOrder={HINT_BELOW}
+                  value={form.values.due_date ?? proposed?.due_date ?? ""}
+                  onChange={(value) => {
+                    form.setFieldValue("due_date", value);
+                  }}
+                  min={form.values.date}
+                  required
+                />
+              )}
             </SimpleGrid>
             <Textarea
               {...form.getInputProps("notes")}
@@ -386,40 +514,44 @@ export const InvoiceForm = ({
             lines={form.values.lines}
             rates={rates}
             amounts={totals.amounts}
-            errors={form.errors}
+            errors={lineErrors}
             notes={notes}
+            withReturn={creditNote}
             onChange={changeLine}
-            onAdd={addLine}
+            {...(credited === null ? { onAdd: addLine } : {})}
             onRemove={removeLine}
           />
           {missing.length === 0 ? null : (
-            <TitledCard title={t("invoicesPage.missing")}>
-              {missing.map((line) => (
-                <Group key={line.id} justify="space-between">
+            <TitledCard title={t(order === null ? "creditNotes.missing" : "invoicesPage.missing")}>
+              {missing.map(({ quantity, values, addable }) => (
+                <Group key={values.key} justify="space-between">
                   <Text>
-                    {line.description} (
-                    {formatStockQuantity(available.get(line.id) ?? "0", line.unit)})
+                    {values.description} ({formatStockQuantity(quantity, values.unit)})
                   </Text>
-                  <Button
-                    variant="default"
-                    aria-label={t("invoicesPage.restoreOf", { description: line.description })}
-                    disabled={form.values.lines.length >= MAX_LINES}
-                    onClick={() => {
-                      restored.current = form.values.lines.length;
-                      restorations.current += 1;
-                      addLine({
-                        ...fromOrderLine(line, available.get(line.id) ?? "0"),
-                        key: `restored-${String(restorations.current)}`,
-                      });
-                    }}
-                  >
-                    {t("invoicesPage.restore")}
-                  </Button>
+                  {addable ? (
+                    <Button
+                      variant="default"
+                      aria-label={t("invoicesPage.restoreOf", { description: values.description })}
+                      disabled={form.values.lines.length >= MAX_LINES}
+                      onClick={() => {
+                        restored.current = form.values.lines.length;
+                        restorations.current += 1;
+                        addLine({ ...values, key: `restored-${String(restorations.current)}` });
+                      }}
+                    >
+                      {t("invoicesPage.restore")}
+                    </Button>
+                  ) : null}
                 </Group>
               ))}
             </TitledCard>
           )}
-          <DocumentTotals {...totals} />
+          <DocumentTotals
+            {...totals}
+            {...(creating || state.changed
+              ? {}
+              : { totals: invoice.totals, incomplete: false, updating: false, failure: null })}
+          />
         </RecordForm>
         {issuing ? (
           <IssueDialog
@@ -434,7 +566,11 @@ export const InvoiceForm = ({
             onIssued={async (issued) => {
               await state.adopt(issued);
               refresh();
-              announce(t("issueInvoice.done", { number: invoiceNumber(issued) }));
+              announce(
+                t(creditNote ? "creditNotes.issueDone" : "issueInvoice.done", {
+                  number: invoiceNumber(issued),
+                }),
+              );
             }}
           />
         ) : null}

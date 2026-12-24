@@ -5,8 +5,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/jackc/pgx/v5"
 	"github.com/jmoiron/sqlx"
 
@@ -28,10 +30,11 @@ const (
 	orderYear    = `coalesce(i.document_order_year, o.year)`
 
 	paymentStatusColumn = `CASE WHEN b.invoice_id IS NULL THEN NULL WHEN b.owed_cents = 0 THEN 'paid'
-			WHEN i.due_date < CAST(:today AS date) THEN 'overdue' WHEN b.paid_cents > 0 THEN 'partly_paid'
+			WHEN i.kind = 'credit_note' THEN 'credit_left'
+			WHEN i.due_date < CAST(:today AS date) THEN 'overdue' WHEN b.owed_cents < i.gross_cents THEN 'partly_paid'
 			ELSE 'unpaid' END`
 
-	invoiceColumns = `i.id, i.order_id, ` + orderNumber + ` AS order_number, ` + orderYear + ` AS order_year,
+	invoiceColumns = `i.id, i.kind, i.order_id, ` + orderNumber + ` AS order_number, ` + orderYear + ` AS order_year,
 			i.customer_id, ` + customerName + ` AS customer_name,
 			to_char(i.invoice_date, 'YYYY-MM-DD') AS invoice_date, to_char(i.due_date, 'YYYY-MM-DD') AS due_date,
 			` + statusColumn + ` AS status, i.number, i.year, coalesce(b.owed_cents, 0) AS owed_cents,
@@ -41,13 +44,16 @@ const (
 		LEFT JOIN orders AS o ON o.id = i.order_id
 		LEFT JOIN invoice_balances AS b ON b.invoice_id = i.id`
 	selectInvoice = "SELECT " + invoiceColumns + `, i.notes, i.version, i.issued_at, i.cancelled_at,
-			i.cancel_reason, i.document, coalesce(b.paid_cents, 0) AS paid_cents` + invoiceTables + `
+			i.cancel_reason, i.document, coalesce(b.paid_cents, 0) AS paid_cents,
+			coalesce(b.credited_cents, 0) AS credited_cents, i.credited_invoice_id, cr.number AS credited_number,
+			cr.year AS credited_year, to_char(cr.invoice_date, 'YYYY-MM-DD') AS credited_date` + invoiceTables + `
+		LEFT JOIN invoices AS cr ON cr.id = i.credited_invoice_id
 		WHERE i.id = :id`
 	selectLines = `SELECT l.id, l.order_line_id, l.product_id, coalesce(p.code, '') AS product_code,
 			l.description, l.quantity, l.unit, l.net_unit_price,
 			r.id AS "vat_rate.id", r.percentage AS "vat_rate.percentage", r.description AS "vat_rate.description",
 			r.exemption_reason AS "vat_rate.exemption_reason", r.archived_at IS NOT NULL AS "vat_rate.archived",
-			r.version AS "vat_rate.version"
+			r.version AS "vat_rate.version", l.credited_line_id, l.returned
 		FROM invoice_lines AS l
 		JOIN vat_rates AS r ON r.id = l.vat_rate_id
 		LEFT JOIN products AS p ON p.id = l.product_id
@@ -57,6 +63,7 @@ const (
 	listedInvoices = invoiceTables + `
 		WHERE (CAST(:customer_id AS bigint) = 0 OR i.customer_id = :customer_id)
 			AND (CAST(:order_id AS bigint) = 0 OR i.order_id = :order_id)
+			AND (:kind IN ('', 'all') OR i.kind = :kind)
 			AND (:status = 'all' OR :status = ` + statusColumn + `)
 			AND (:payment_status = 'all' OR (:payment_status = 'owed' AND b.owed_cents > 0)
 				OR :payment_status = ` + paymentStatusColumn + `)
@@ -67,7 +74,7 @@ const (
 	countInvoices = `SELECT count(*) AS total,
 			CAST(coalesce(sum(i.gross_cents) FILTER (WHERE ` + statusColumn + ` = 'issued'), 0) AS bigint)
 				AS gross_cents,
-			CAST(coalesce(sum(b.owed_cents), 0) AS bigint) AS owed_cents` + listedInvoices
+			CAST(coalesce(sum(b.owed_cents) FILTER (WHERE i.kind = 'invoice'), 0) AS bigint) AS owed_cents` + listedInvoices
 	selectInvoices = "SELECT " + invoiceColumns + ", i.gross_cents" + listedInvoices + `
 		ORDER BY
 			CASE WHEN :sort = 'date' AND :direction = 'asc' THEN i.invoice_date END ASC,
@@ -95,6 +102,34 @@ const (
 	StatusDraft     Status = "draft"
 	StatusIssued    Status = "issued"
 )
+
+type Kind string
+
+const (
+	KindAll        Kind = "all"
+	KindCreditNote Kind = "credit_note"
+	KindInvoice    Kind = "invoice"
+)
+
+type CancelBlock string
+
+const (
+	CancelBlockCreditNotes CancelBlock = "credit_notes"
+	CancelBlockCreditUsed  CancelBlock = "credit_used"
+	CancelBlockCredits     CancelBlock = "credits"
+	CancelBlockPayments    CancelBlock = "payments"
+)
+
+func (CancelBlock) Schema(huma.Registry) *huma.Schema {
+	return &huma.Schema{
+		Type:     huma.TypeString,
+		Nullable: true,
+		Enum: []any{
+			string(CancelBlockCreditNotes), string(CancelBlockCreditUsed), string(CancelBlockCredits),
+			string(CancelBlockPayments), nil,
+		},
+	}
+}
 
 type Sort string
 
@@ -132,6 +167,15 @@ type Invoice struct {
 
 	PaymentStatus *PaymentStatus `json:"payment_status" db:"payment_status"`
 	Payments      []Payment      `json:"payments" db:"-" nullable:"false"`
+
+	Kind            Kind                `json:"kind" db:"kind" enum:"invoice,credit_note"`
+	CreditedInvoice *CreditedInvoice    `json:"credited_invoice" db:"-"`
+	CreditNotes     []CreditNoteSummary `json:"credit_notes" db:"-" nullable:"false"`
+	CreditedCents   amount.Money        `json:"credited_cents" db:"credited_cents" minimum:"0"`
+	CreditUses      []CreditUse         `json:"credit_uses" db:"-" nullable:"false"`
+
+	CancelBlock *CancelBlock `json:"cancel_block" db:"-"`
+	CanCredit   bool         `json:"can_credit" db:"-"`
 }
 
 type InvoiceCompany struct {
@@ -158,18 +202,27 @@ type document struct {
 	OrderYear     *int64                 `json:"order_year"`
 	Lines         []InvoiceLine          `json:"lines"`
 	Totals        pricing.DocumentTotals `json:"totals"`
+
+	CreditedInvoice *CreditedInvoice `json:"credited_invoice"`
 }
 
 type record struct {
 	Invoice
 
 	Document []byte `db:"document"`
+
+	CreditedInvoiceID *int64  `db:"credited_invoice_id"`
+	CreditedNumber    *int64  `db:"credited_number"`
+	CreditedYear      *int64  `db:"credited_year"`
+	CreditedDate      *string `db:"credited_date"`
 }
 
 type InvoiceLine struct {
 	documentline.Line
 
-	OrderLineID *int64 `json:"order_line_id" db:"order_line_id"`
+	OrderLineID    *int64 `json:"order_line_id" db:"order_line_id"`
+	CreditedLineID *int64 `json:"credited_line_id" db:"credited_line_id"`
+	Returned       bool   `json:"returned" db:"returned"`
 }
 
 type Summary struct {
@@ -188,6 +241,8 @@ type Summary struct {
 	OwedCents    amount.Money `json:"owed_cents" db:"owed_cents"`
 
 	PaymentStatus *PaymentStatus `json:"payment_status" db:"payment_status"`
+
+	Kind Kind `json:"kind" db:"kind" enum:"invoice,credit_note"`
 }
 
 type Filter struct {
@@ -202,6 +257,7 @@ type Filter struct {
 	Paging     httpapi.Paging
 
 	PaymentStatus PaymentStatus
+	Kind          Kind
 }
 
 type Page struct {
@@ -225,6 +281,7 @@ type listQuery struct {
 
 	PaymentStatus PaymentStatus `db:"payment_status"`
 	Today         string        `db:"today"`
+	Kind          Kind          `db:"kind"`
 }
 
 type recordKey struct {
@@ -252,6 +309,7 @@ func (s *Service) List(ctx context.Context, filter Filter) (Page, error) {
 
 		PaymentStatus: filter.PaymentStatus,
 		Today:         today,
+		Kind:          filter.Kind,
 	}
 	query, args, err := s.db.BindNamed(countInvoices, bound)
 	if err != nil {
@@ -286,14 +344,92 @@ func (s *Service) Get(ctx context.Context, id int64) (Invoice, error) {
 	if err != nil {
 		return Invoice{}, err
 	}
-	if found.IssuedAt != nil {
-		return fromDocument(found)
-	}
-	found.Lines, found.Totals, err = readLines(ctx, s.db, id)
+	found.CreditNotes, err = readCreditNotes(ctx, s.db, id)
 	if err != nil {
 		return Invoice{}, err
 	}
+	found.CreditUses, err = readCreditUses(ctx, s.db, id)
+	if err != nil {
+		return Invoice{}, err
+	}
+	var shown Invoice
+	if found.IssuedAt != nil {
+		shown, err = fromDocument(found)
+	} else {
+		shown, err = s.fromDraft(ctx, found)
+	}
+	if err != nil {
+		return Invoice{}, err
+	}
+	shown.CancelBlock = cancelBlock(shown)
+	shown.CanCredit, err = s.canCredit(ctx, shown)
+	if err != nil {
+		return Invoice{}, err
+	}
+	return shown, nil
+}
+
+func (s *Service) canCredit(ctx context.Context, shown Invoice) (bool, error) {
+	if shown.Status != StatusIssued || shown.Kind != KindInvoice {
+		return false, nil
+	}
+	_, source, err := s.viewCredited(ctx, shown.ID)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(source.lines, func(line creditedLine) bool {
+		return line.proposal() != nil
+	}), nil
+}
+
+func (s *Service) fromDraft(ctx context.Context, found record) (Invoice, error) {
+	var err error
+	found.Lines, found.Totals, err = readLines(ctx, s.db, found.ID)
+	if err != nil || found.CreditedInvoiceID == nil {
+		return found.Invoice, err
+	}
+	credited, source, err := s.viewCredited(ctx, *found.CreditedInvoiceID)
+	if err != nil {
+		return Invoice{}, err
+	}
+	if credited.Status == StatusIssued {
+		found.Totals = source.limitVAT(found.Totals)
+	}
 	return found.Invoice, nil
+}
+
+func usedElsewhere(note Invoice) bool {
+	var credited int64
+	if note.CreditedInvoice != nil {
+		credited = note.CreditedInvoice.ID
+	}
+	return slices.ContainsFunc(note.CreditUses, func(use CreditUse) bool {
+		return use.ReversedAt == nil && (use.InvoiceID == nil || *use.InvoiceID != credited)
+	})
+}
+
+func cancelBlock(shown Invoice) *CancelBlock {
+	if shown.Status != StatusIssued {
+		return nil
+	}
+	if shown.Kind == KindCreditNote {
+		if usedElsewhere(shown) {
+			return new(CancelBlockCreditUsed)
+		}
+		return nil
+	}
+	credited := slices.ContainsFunc(shown.CreditNotes, func(note CreditNoteSummary) bool {
+		return note.Status == StatusIssued
+	})
+	switch {
+	case credited:
+		return new(CancelBlockCreditNotes)
+	case shown.CreditedCents > 0:
+		return new(CancelBlockCredits)
+	case shown.PaidCents > 0:
+		return new(CancelBlockPayments)
+	}
+	return nil
 }
 
 func fromDocument(found record) (Invoice, error) {
@@ -310,6 +446,7 @@ func fromDocument(found record) (Invoice, error) {
 	issued.CustomerName = shown.Customer.Name
 	issued.OrderNumber, issued.OrderYear = shown.OrderNumber, shown.OrderYear
 	issued.Lines, issued.Totals = shown.Lines, shown.Totals
+	issued.CreditedInvoice = shown.CreditedInvoice
 	return issued, nil
 }
 
@@ -325,6 +462,14 @@ func readRecord(ctx context.Context, queryer sqlx.QueryerContext, key recordKey)
 	}
 	if err != nil {
 		return record{}, apperr.Wrap(err, "read invoice")
+	}
+	if found.CreditedInvoiceID != nil {
+		found.CreditedInvoice = &CreditedInvoice{
+			ID:     *found.CreditedInvoiceID,
+			Number: *found.CreditedNumber,
+			Year:   *found.CreditedYear,
+			Date:   *found.CreditedDate,
+		}
 	}
 	return found, nil
 }

@@ -166,3 +166,49 @@ func TestSummarise(t *testing.T) {
 		assertOverflow(t, amount.Line{RateKey: "a", Percentage: standard, Taxable: math.MaxInt64})
 	})
 }
+
+func TestExactQuantity(t *testing.T) {
+	t.Run("whole", func(t *testing.T) {
+		quantity, exact := amount.ExactQuantity(2000, 100_000)
+
+		assert.True(t, exact)
+		assert.Equal(t, amount.Quantity(2000), quantity)
+	})
+
+	t.Run("not exact", func(t *testing.T) {
+		_, exact := amount.ExactQuantity(1000, 30_000)
+
+		assert.False(t, exact)
+	})
+
+	t.Run("no price", func(t *testing.T) {
+		_, exact := amount.ExactQuantity(1000, 0)
+
+		assert.False(t, exact)
+	})
+
+	t.Run("beyond the largest quantity", func(t *testing.T) {
+		_, exact := amount.ExactQuantity(math.MaxInt64, 1)
+
+		assert.False(t, exact)
+	})
+}
+
+func TestHighestUnitPrice(t *testing.T) {
+	t.Run("exact", func(t *testing.T) {
+		assert.Equal(t, amount.UnitPrice(333_300), amount.HighestUnitPrice(3333, 1000))
+	})
+
+	t.Run("fills the amount when it cannot be exact", func(t *testing.T) {
+		price := amount.HighestUnitPrice(2500, 3000)
+
+		assert.Equal(t, amount.UnitPrice(83_349), price)
+		assertLine(t, 3000, price, 2500)
+		assertLine(t, 3000, price+1, 2501)
+	})
+
+	t.Run("never above the largest price", func(t *testing.T) {
+		assert.Equal(t, amount.UnitPrice(99_999_999_999), amount.HighestUnitPrice(math.MaxInt64, 1))
+		assert.Equal(t, amount.UnitPrice(99_999_999_999), amount.HighestUnitPrice(1_000_000_000_000, 1000))
+	})
+}

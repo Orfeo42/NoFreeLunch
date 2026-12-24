@@ -21,6 +21,7 @@ const (
 	beforeLogoOutside    = 7
 	beforeIssuing        = 10
 	paymentsVersion      = 12
+	beforeCreditNotes    = 13
 )
 
 func emptyDatabase(t *testing.T) *sqlx.DB {
@@ -70,6 +71,10 @@ const (
 		"AND to_regclass('invoice_balances') IS NOT NULL"
 	cashReceiptsQuery = "SELECT to_regclass('cash_receipts') IS NOT NULL " +
 		"AND to_regclass('cash_receipts_date') IS NOT NULL AND to_regclass('cash_receipts_vat_rate') IS NOT NULL"
+	creditNotesQuery = "SELECT to_regclass('credit_uses') IS NOT NULL " +
+		"AND to_regclass('credit_uses_credit_note') IS NOT NULL AND to_regclass('credit_uses_invoice') IS NOT NULL " +
+		"AND to_regclass('invoices_credited_invoice') IS NOT NULL " +
+		"AND to_regclass('invoice_lines_credited_line') IS NOT NULL"
 )
 
 func TestMigrate(t *testing.T) {
@@ -88,6 +93,7 @@ func TestMigrate(t *testing.T) {
 		assert.True(t, exists(t, db, invoicesQuery))
 		assert.True(t, exists(t, db, paymentsQuery))
 		assert.True(t, exists(t, db, cashReceiptsQuery))
+		assert.True(t, exists(t, db, creditNotesQuery))
 
 		provider, err := newProvider(db)
 		require.NoError(t, err)
@@ -104,6 +110,7 @@ func TestMigrate(t *testing.T) {
 		assert.False(t, exists(t, db, invoicesQuery))
 		assert.False(t, exists(t, db, paymentsQuery))
 		assert.False(t, exists(t, db, cashReceiptsQuery))
+		assert.False(t, exists(t, db, creditNotesQuery))
 
 		require.NoError(t, Migrate(t.Context(), db))
 		assert.True(t, exists(t, db, collationQuery))
@@ -117,6 +124,44 @@ func TestMigrate(t *testing.T) {
 		assert.True(t, exists(t, db, invoicesQuery))
 		assert.True(t, exists(t, db, paymentsQuery))
 		assert.True(t, exists(t, db, cashReceiptsQuery))
+		assert.True(t, exists(t, db, creditNotesQuery))
+	})
+
+	t.Run("down and up again with an issued credit note", func(t *testing.T) {
+		db := emptyDatabase(t)
+		require.NoError(t, Migrate(t.Context(), db))
+		_, err := db.ExecContext(t.Context(), `
+			INSERT INTO customers (kind, name) VALUES ('business', 'Acme Example');
+			INSERT INTO products (code, name, net_unit_price, vat_rate_id, kind, track_stock)
+				VALUES ('A', 'Alpha', 1, 1, 'goods', true);
+			INSERT INTO invoices (customer_id, invoice_date, due_date, gross_cents, number, year, issued_at, document)
+				VALUES (1, DATE '2026-03-10', DATE '2026-03-10', 10, 1, 2026, now(), '{}');
+			INSERT INTO invoices (kind, credited_invoice_id, customer_id, invoice_date, due_date, gross_cents)
+				VALUES ('credit_note', 1, 1, DATE '2026-03-10', DATE '2026-03-10', -10);
+			INSERT INTO invoice_lines (invoice_id, position, description, quantity, net_unit_price, vat_rate_id,
+					returned)
+				VALUES (2, 0, 'Widget', 1000, 1, 1, true);
+			UPDATE invoices SET number = 2, year = 2026, issued_at = now(), document = '{}' WHERE id = 2;
+			INSERT INTO credit_uses (credit_note_id, invoice_id, used_on, amount_cents)
+				VALUES (2, 1, DATE '2026-03-10', 10);
+			INSERT INTO stock_movements (product_id, kind, movement_date, quantity, invoice_id)
+				VALUES (1, 'return', DATE '2026-03-10', 1000, 2),
+					(1, 'return_cancelled', DATE '2026-03-10', -1000, 2);`)
+		require.NoError(t, err)
+		provider, err := newProvider(db)
+		require.NoError(t, err)
+
+		_, err = provider.DownTo(t.Context(), beforeCreditNotes)
+		require.NoError(t, err)
+
+		assert.False(t, exists(t, db, creditNotesQuery))
+		assert.True(t, exists(t, db, "SELECT count(*) = 1 FROM invoices"))
+		assert.True(t, exists(t, db, "SELECT owed_cents = 10 FROM invoice_balances"))
+		_, err = db.ExecContext(t.Context(), "DELETE FROM invoices")
+		require.ErrorContains(t, err, "issued invoices cannot be changed")
+		require.NoError(t, Migrate(t.Context(), db))
+		assert.True(t, exists(t, db, creditNotesQuery))
+		assert.True(t, exists(t, db, "SELECT kind = 'invoice' AND credited_invoice_id IS NULL FROM invoices"))
 	})
 
 	t.Run("down and up again with an issued invoice", func(t *testing.T) {

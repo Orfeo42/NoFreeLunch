@@ -1,4 +1,4 @@
-import { ActionIcon, NativeSelect, Text, Textarea, TextInput } from "@mantine/core";
+import { ActionIcon, Checkbox, NativeSelect, Text, Textarea, TextInput } from "@mantine/core";
 import { IconTrash } from "@tabler/icons-react";
 import { memo } from "react";
 import type { JSX } from "react";
@@ -22,6 +22,7 @@ type Props = {
   rates: VatRate[];
   errors: LineErrors;
   note: string | undefined;
+  withReturn: boolean;
   onChange: (index: number, patch: Partial<LineValues>) => void;
   onRemove: (index: number) => void;
 };
@@ -42,6 +43,7 @@ const Row = ({
   rates,
   errors,
   note,
+  withReturn,
   onChange,
   onRemove,
 }: Props): JSX.Element => {
@@ -57,7 +59,9 @@ const Row = ({
   );
   const offered = [...rates, ...carried].filter(
     (rate) =>
-      !rate.archived || String(rate.id) === line.vat_rate_id || rate.id === line.kept_rate?.id,
+      String(rate.id) === line.vat_rate_id ||
+      ((line.credited_line_id ?? null) === null &&
+        (!rate.archived || rate.id === line.kept_rate?.id)),
   );
   const options = offered.map((rate) => ({
     value: String(rate.id),
@@ -76,7 +80,7 @@ const Row = ({
         </Text>
       )}
       <div className={classes.product}>
-        {(line.order_line_id ?? null) !== null ? (
+        {(line.order_line_id ?? line.credited_line_id ?? null) !== null ? (
           <TextInput
             size={SIZE}
             label={t("documents.product")}
@@ -202,6 +206,19 @@ const Row = ({
       >
         <IconTrash size={ICON_SIZE} aria-hidden />
       </ActionIcon>
+      {!withReturn || line.product_id === null ? null : (
+        <Checkbox
+          className={classes.returned}
+          size={SIZE}
+          label={t("creditNotes.returned")}
+          aria-label={named(t("creditNotes.returned"))}
+          data-path={`${path}.returned`}
+          checked={line.returned ?? false}
+          onChange={(event) => {
+            onChange(index, { returned: event.currentTarget.checked });
+          }}
+        />
+      )}
       {note === undefined ? null : (
         <Text className={classes.note} size="sm" c="dimmed">
           {note}
@@ -221,6 +238,7 @@ export const LineRow = memo(
     previous.index === next.index &&
     previous.amount === next.amount &&
     previous.note === next.note &&
+    previous.withReturn === next.withReturn &&
     previous.rates === next.rates &&
     previous.onChange === next.onChange &&
     previous.onRemove === next.onRemove &&

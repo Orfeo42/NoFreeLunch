@@ -35,7 +35,12 @@ export const CustomerInvoices = ({ customerId, archived }: Props): JSX.Element =
       rows: data.items.map((invoice) => ({
         id: invoice.id,
         to: `/invoices/${String(invoice.id)}`,
-        name: invoiceNumber(invoice) ?? t("invoicesPage.draft"),
+        name:
+          invoice.kind === "credit_note"
+            ? t("creditNotes.listName", {
+                number: invoiceNumber(invoice) ?? t("invoicesPage.draft"),
+              })
+            : (invoiceNumber(invoice) ?? t("invoicesPage.draft")),
         date: invoice.date,
         badge: <InvoiceStatusBadge status={invoice.status} />,
         cents: invoice.gross_cents,
@@ -55,10 +60,16 @@ export const CustomerInvoices = ({ customerId, archived }: Props): JSX.Element =
       create={
         archived
           ? undefined
-          : {
-              to: `/invoices/${NEW_ID}?customer=${String(customerId)}`,
-              label: t("invoicesPage.newInvoice"),
-            }
+          : [
+              {
+                to: `/invoices/${NEW_ID}?customer=${String(customerId)}`,
+                label: t("invoicesPage.newInvoice"),
+              },
+              {
+                to: `/invoices/${NEW_ID}?kind=credit_note&customer=${String(customerId)}`,
+                label: t("creditNotes.newTitle"),
+              },
+            ]
       }
     />
   );

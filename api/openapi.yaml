@@ -269,6 +269,208 @@ components:
         - iban
         - version
       type: object
+    CreditNoteSummary:
+      additionalProperties: false
+      properties:
+        date:
+          format: date
+          type: string
+        gross_cents:
+          format: int64
+          type: integer
+        id:
+          format: int64
+          type: integer
+        number:
+          format: int64
+          type:
+            - integer
+            - "null"
+        status:
+          enum:
+            - cancelled
+            - draft
+            - issued
+          type: string
+        year:
+          format: int64
+          type:
+            - integer
+            - "null"
+      required:
+        - id
+        - number
+        - year
+        - date
+        - status
+        - gross_cents
+      type: object
+    CreditUse:
+      additionalProperties: false
+      properties:
+        amount_cents:
+          format: int64
+          type: integer
+        credit_note_id:
+          format: int64
+          type: integer
+        credit_note_number:
+          format: int64
+          type: integer
+        credit_note_year:
+          format: int64
+          type: integer
+        date:
+          format: date
+          type: string
+        id:
+          format: int64
+          type: integer
+        invoice_id:
+          format: int64
+          type:
+            - integer
+            - "null"
+        invoice_number:
+          format: int64
+          type:
+            - integer
+            - "null"
+        invoice_year:
+          format: int64
+          type:
+            - integer
+            - "null"
+        method:
+          enum:
+            - bank_transfer
+            - bank_receipt
+            - card
+            - cash
+            - check
+            - other
+            - null
+          type:
+            - string
+            - "null"
+        note:
+          type: string
+        recorded_at:
+          format: date-time
+          type: string
+        reversed_at:
+          format: date-time
+          type:
+            - string
+            - "null"
+      required:
+        - id
+        - credit_note_id
+        - credit_note_number
+        - credit_note_year
+        - invoice_id
+        - invoice_number
+        - invoice_year
+        - date
+        - amount_cents
+        - method
+        - note
+        - recorded_at
+        - reversed_at
+      type: object
+    CreditUseInput:
+      additionalProperties: false
+      properties:
+        amount_cents:
+          format: int64
+          minimum: 1
+          type: integer
+        date:
+          format: date
+          type: string
+        invoice_id:
+          format: int64
+          type:
+            - integer
+            - "null"
+        method:
+          enum:
+            - bank_transfer
+            - bank_receipt
+            - card
+            - cash
+            - check
+            - other
+            - null
+          type:
+            - string
+            - "null"
+        note:
+          maxLength: 500
+          type: string
+      required:
+        - invoice_id
+        - date
+        - amount_cents
+        - method
+        - note
+      type: object
+    Creditable:
+      additionalProperties: false
+      properties:
+        lines:
+          items:
+            $ref: "#/components/schemas/CreditableLine"
+          type: array
+        remaining_cents:
+          format: int64
+          type: integer
+      required:
+        - remaining_cents
+        - lines
+      type: object
+    CreditableLine:
+      additionalProperties: false
+      properties:
+        invoice_line_id:
+          format: int64
+          type: integer
+        proposal:
+          anyOf:
+            - $ref: "#/components/schemas/Proposal"
+            - type: "null"
+        remaining_net_cents:
+          format: int64
+          type: integer
+        returnable_quantity:
+          type: string
+      required:
+        - invoice_line_id
+        - returnable_quantity
+        - remaining_net_cents
+        - proposal
+      type: object
+    CreditedInvoice:
+      additionalProperties: false
+      properties:
+        date:
+          format: date
+          type: string
+        id:
+          format: int64
+          type: integer
+        number:
+          format: int64
+          type: integer
+        year:
+          format: int64
+          type: integer
+      required:
+        - id
+        - number
+        - year
+        - date
+      type: object
     Customer:
       additionalProperties: false
       properties:
@@ -321,6 +523,10 @@ components:
     CustomerBalance:
       additionalProperties: false
       properties:
+        credit_cents:
+          format: int64
+          minimum: 0
+          type: integer
         invoiced_cents:
           format: int64
           type: integer
@@ -338,6 +544,7 @@ components:
         - paid_cents
         - owed_cents
         - overdue_cents
+        - credit_cents
       type: object
     CustomerInput:
       additionalProperties: false
@@ -453,6 +660,18 @@ components:
     Invoice:
       additionalProperties: false
       properties:
+        can_credit:
+          type: boolean
+        cancel_block:
+          enum:
+            - credit_notes
+            - credit_used
+            - credits
+            - payments
+            - null
+          type:
+            - string
+            - "null"
         cancel_reason:
           type: string
         cancelled_at:
@@ -463,6 +682,22 @@ components:
         company:
           anyOf:
             - $ref: "#/components/schemas/InvoiceCompany"
+            - type: "null"
+        credit_notes:
+          items:
+            $ref: "#/components/schemas/CreditNoteSummary"
+          type: array
+        credit_uses:
+          items:
+            $ref: "#/components/schemas/CreditUse"
+          type: array
+        credited_cents:
+          format: int64
+          minimum: 0
+          type: integer
+        credited_invoice:
+          anyOf:
+            - $ref: "#/components/schemas/CreditedInvoice"
             - type: "null"
         customer:
           anyOf:
@@ -487,6 +722,11 @@ components:
           type:
             - string
             - "null"
+        kind:
+          enum:
+            - invoice
+            - credit_note
+          type: string
         lines:
           items:
             $ref: "#/components/schemas/InvoiceLine"
@@ -525,6 +765,7 @@ components:
             - paid
             - partly_paid
             - unpaid
+            - credit_left
             - null
           type:
             - string
@@ -574,6 +815,13 @@ components:
         - owed_cents
         - payment_status
         - payments
+        - kind
+        - credited_invoice
+        - credit_notes
+        - credited_cents
+        - credit_uses
+        - cancel_block
+        - can_credit
       type: object
     InvoiceCompany:
       additionalProperties: false
@@ -645,6 +893,11 @@ components:
     InvoiceInput:
       additionalProperties: false
       properties:
+        credited_invoice_id:
+          format: int64
+          type:
+            - integer
+            - "null"
         customer_id:
           format: int64
           minimum: 1
@@ -657,6 +910,11 @@ components:
           type:
             - string
             - "null"
+        kind:
+          enum:
+            - invoice
+            - credit_note
+          type: string
         lines:
           items:
             $ref: "#/components/schemas/InvoiceLineInput"
@@ -683,10 +941,17 @@ components:
         - notes
         - lines
         - version
+        - kind
+        - credited_invoice_id
       type: object
     InvoiceLine:
       additionalProperties: false
       properties:
+        credited_line_id:
+          format: int64
+          type:
+            - integer
+            - "null"
         description:
           type: string
         id:
@@ -711,12 +976,16 @@ components:
             - "null"
         quantity:
           type: string
+        returned:
+          type: boolean
         unit:
           type: string
         vat_rate:
           $ref: "#/components/schemas/VatRate"
       required:
         - order_line_id
+        - credited_line_id
+        - returned
         - id
         - product_id
         - product_code
@@ -730,6 +999,11 @@ components:
     InvoiceLineInput:
       additionalProperties: false
       properties:
+        credited_line_id:
+          format: int64
+          type:
+            - integer
+            - "null"
         description:
           maxLength: 500
           minLength: 1
@@ -755,6 +1029,8 @@ components:
         quantity:
           maxLength: 30
           type: string
+        returned:
+          type: boolean
         unit:
           maxLength: 20
           type: string
@@ -771,6 +1047,8 @@ components:
         - unit
         - net_unit_price
         - vat_rate_id
+        - credited_line_id
+        - returned
       type: object
     InvoicePage:
       additionalProperties: false
@@ -814,6 +1092,11 @@ components:
         id:
           format: int64
           type: integer
+        kind:
+          enum:
+            - invoice
+            - credit_note
+          type: string
         number:
           format: int64
           type:
@@ -843,6 +1126,7 @@ components:
             - paid
             - partly_paid
             - unpaid
+            - credit_left
             - null
           type:
             - string
@@ -873,6 +1157,7 @@ components:
         - year
         - owed_cents
         - payment_status
+        - kind
       type: object
     InvoiceableLine:
       additionalProperties: false
@@ -1348,12 +1633,16 @@ components:
           enum:
             - bad_request
             - conflict
+            - credit_used
             - forbidden
             - internal_error
+            - invoice_credited
             - invoice_has_payments
             - invoice_not_draft
             - invoice_not_issued
+            - not_a_credit_note
             - not_acceptable
+            - not_an_invoice
             - not_found
             - order_invoiced
             - order_not_open
@@ -1496,6 +1785,17 @@ components:
       required:
         - items
         - total
+      type: object
+    Proposal:
+      additionalProperties: false
+      properties:
+        net_unit_price:
+          type: string
+        quantity:
+          type: string
+      required:
+        - quantity
+        - net_unit_price
       type: object
     ProposedDueDate:
       additionalProperties: false
@@ -1698,6 +1998,8 @@ components:
           enum:
             - correction
             - load
+            - return
+            - return_cancelled
             - sale
             - sale_cancelled
             - unload
@@ -2185,6 +2487,30 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
           description: Error
+  /api/v1/credit-uses/{id}/reverse:
+    post:
+      operationId: reverse-credit-use
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invoice"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
   /api/v1/customers:
     get:
       operationId: list-customers
@@ -2508,6 +2834,16 @@ paths:
             type: string
         - explode: false
           in: query
+          name: kind
+          schema:
+            default: all
+            enum:
+              - all
+              - invoice
+              - credit_note
+            type: string
+        - explode: false
+          in: query
           name: payment_status
           schema:
             default: all
@@ -2518,6 +2854,7 @@ paths:
               - paid
               - partly_paid
               - unpaid
+              - credit_left
             type: string
       responses:
         "200":
@@ -2648,6 +2985,60 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Invoice"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+  /api/v1/invoices/{id}/credit-uses:
+    post:
+      operationId: create-credit-use
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreditUseInput"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invoice"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+  /api/v1/invoices/{id}/creditable:
+    get:
+      operationId: get-creditable
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Creditable"
           description: OK
         default:
           content:

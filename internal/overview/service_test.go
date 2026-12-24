@@ -27,7 +27,7 @@ import (
 const (
 	today    = "2026-03-10"
 	listed   = 5
-	truncate = `TRUNCATE payments, cash_receipts, invoice_lines, invoices, order_lines, orders, document_numbers,
+	truncate = `TRUNCATE credit_uses, payments, cash_receipts, invoice_lines, invoices, order_lines, orders, document_numbers,
 		stock_movements, products, customers, company_profile RESTART IDENTITY`
 
 	insertInvoice = `INSERT INTO invoices (customer_id, invoice_date, due_date, gross_cents,
@@ -304,7 +304,7 @@ func placed(t *testing.T, wired services, date string) order.Order {
 func bill(t *testing.T, wired services, source order.Order, quantity string) {
 	t.Helper()
 	_, err := wired.invoices.Create(t.Context(), invoice.Draft{
-		OrderID: &source.ID, CustomerID: source.CustomerID, Date: today, DueDate: new(today),
+		Kind: invoice.KindInvoice, OrderID: &source.ID, CustomerID: source.CustomerID, Date: today, DueDate: new(today),
 		Lines: []invoice.LineDraft{{
 			OrderLineID: &source.Lines[0].ID,
 			Draft:       documentline.Draft{Description: "Widget", Quantity: quantity, NetUnitPrice: "1", VatRateID: 1},

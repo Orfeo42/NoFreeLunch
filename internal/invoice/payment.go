@@ -19,7 +19,7 @@ import (
 const (
 	amountLocation = "body.amount_cents"
 
-	selectBalance  = `SELECT paid_cents, owed_cents FROM invoice_balances WHERE invoice_id = :id`
+	selectBalance  = `SELECT paid_cents, owed_cents, credited_cents FROM invoice_balances WHERE invoice_id = :id`
 	selectPayments = `SELECT p.id, to_char(p.paid_on, 'YYYY-MM-DD') AS paid_on, p.amount_cents, p.method, p.note,
 			p.recorded_at, p.reversed_at
 		FROM payments AS p WHERE p.invoice_id = :id
@@ -30,8 +30,13 @@ const (
 	reversePayment       = `UPDATE payments SET reversed_at = clock_timestamp()
 		WHERE id = :id AND reversed_at IS NULL`
 	selectCustomerBalance = `SELECT CAST(coalesce(sum(i.gross_cents), 0) AS bigint) AS invoiced_cents,
-			CAST(coalesce(sum(b.paid_cents), 0) AS bigint) AS paid_cents,
-			CAST(coalesce(sum(b.owed_cents), 0) AS bigint) AS owed_cents,
+			CAST(coalesce(sum(b.paid_cents), 0) - (
+				SELECT coalesce(sum(u.amount_cents), 0) FROM invoices AS n
+				JOIN credit_uses AS u ON u.credit_note_id = n.id
+				WHERE n.customer_id = :customer_id AND u.invoice_id IS NULL AND u.reversed_at IS NULL
+			) AS bigint) AS paid_cents,
+			CAST(coalesce(sum(b.owed_cents) FILTER (WHERE i.kind = 'invoice'), 0) AS bigint) AS owed_cents,
+			CAST(-coalesce(sum(b.owed_cents) FILTER (WHERE i.kind = 'credit_note'), 0) AS bigint) AS credit_cents,
 			CAST(coalesce(sum(b.owed_cents) FILTER (WHERE ` + paymentStatusColumn + ` = 'overdue'), 0) AS bigint)
 				AS overdue_cents
 		FROM invoices AS i
@@ -43,6 +48,7 @@ type PaymentStatus string
 
 const (
 	PaymentStatusAll        PaymentStatus = "all"
+	PaymentStatusCreditLeft PaymentStatus = "credit_left"
 	PaymentStatusOverdue    PaymentStatus = "overdue"
 	PaymentStatusOwed       PaymentStatus = "owed"
 	PaymentStatusPaid       PaymentStatus = "paid"
@@ -56,7 +62,7 @@ func (PaymentStatus) Schema(huma.Registry) *huma.Schema {
 		Nullable: true,
 		Enum: []any{
 			string(PaymentStatusOverdue), string(PaymentStatusPaid), string(PaymentStatusPartlyPaid),
-			string(PaymentStatusUnpaid), nil,
+			string(PaymentStatusUnpaid), string(PaymentStatusCreditLeft), nil,
 		},
 	}
 }
@@ -104,6 +110,7 @@ type CustomerBalance struct {
 	PaidCents     amount.Money `json:"paid_cents" db:"paid_cents"`
 	OwedCents     amount.Money `json:"owed_cents" db:"owed_cents"`
 	OverdueCents  amount.Money `json:"overdue_cents" db:"overdue_cents"`
+	CreditCents   amount.Money `json:"credit_cents" db:"credit_cents" minimum:"0"`
 }
 
 type newPayment struct {
@@ -113,8 +120,9 @@ type newPayment struct {
 }
 
 type balance struct {
-	PaidCents amount.Money `db:"paid_cents"`
-	OwedCents amount.Money `db:"owed_cents"`
+	PaidCents     amount.Money `db:"paid_cents"`
+	OwedCents     amount.Money `db:"owed_cents"`
+	CreditedCents amount.Money `db:"credited_cents"`
 }
 
 type balanceQuery struct {
@@ -184,6 +192,9 @@ func (s *Service) recordPayment(ctx context.Context, tx *sqlx.Tx, asked newPayme
 	if err != nil {
 		return err
 	}
+	if current.Kind != KindInvoice {
+		return apperr.New(apperr.ErrNotAnInvoice, "payment on a credit note")
+	}
 	if current.Status != StatusIssued {
 		return apperr.New(apperr.ErrInvoiceNotIssued, "invoice is not issued")
 	}
@@ -195,14 +206,7 @@ func (s *Service) recordPayment(ctx context.Context, tx *sqlx.Tx, asked newPayme
 	if err != nil {
 		return err
 	}
-	var fields []apperr.FieldError
-	_, err = time.Parse(time.DateOnly, asked.Date)
-	switch {
-	case err != nil:
-		fields = append(fields, apperr.FieldError{Location: dateLocation, Code: apperr.FieldInvalid})
-	case asked.Date < documentline.FirstDate || asked.Date > today:
-		fields = append(fields, apperr.FieldError{Location: dateLocation, Code: apperr.FieldOutOfRange})
-	}
+	fields := checkMoneyDate(asked.Date, today)
 	if asked.AmountCents > open.OwedCents {
 		fields = append(fields, apperr.FieldError{Location: amountLocation, Code: apperr.FieldMoreThanRemaining})
 	}
@@ -211,6 +215,17 @@ func (s *Service) recordPayment(ctx context.Context, tx *sqlx.Tx, asked newPayme
 	}
 	_, err = tx.NamedExecContext(ctx, insertPayment, asked)
 	return apperr.Wrap(err, "store payment")
+}
+
+func checkMoneyDate(date, today string) []apperr.FieldError {
+	_, err := time.Parse(time.DateOnly, date)
+	switch {
+	case err != nil:
+		return []apperr.FieldError{{Location: dateLocation, Code: apperr.FieldInvalid}}
+	case date < documentline.FirstDate || date > today:
+		return []apperr.FieldError{{Location: dateLocation, Code: apperr.FieldOutOfRange}}
+	}
+	return nil
 }
 
 func reverse(ctx context.Context, tx *sqlx.Tx, id int64) (int64, error) {

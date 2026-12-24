@@ -70,6 +70,7 @@ const overview = (change: Partial<Overview> = {}): Overview => ({
         due_date: "2026-02-01",
         gross_cents: 90000,
         payment_status: "overdue",
+        kind: "invoice",
         owed_cents: 50000,
       },
     ],
@@ -176,7 +177,12 @@ describe("overview page", () => {
 
     const invoiced = await screen.findByRole("region", { name: "Fatturato" });
 
-    expect(invoiced).toHaveTextContent("Fatture emesse, per data fattura.");
+    expect(invoiced).toHaveTextContent(
+      "Fatture emesse meno le note di credito, per data del documento.",
+    );
+    expect(screen.getByRole("region", { name: "Incassato" })).toHaveTextContent(
+      "Pagamenti ricevuti meno i soldi resi ai clienti, per data.",
+    );
     expect(
       within(invoiced).getByRole("link", { name: /Fatturato, Questo mese: 1\.234\.567,89/ }),
     ).toBeInTheDocument();

@@ -11,10 +11,18 @@ const TONES: Record<PaymentStatus, StatusTone> = {
   partly_paid: "warning",
   paid: "success",
   overdue: "danger",
+  credit_left: "info",
 };
 
-export const PaymentStatusBadge = ({ status }: { status: PaymentStatus }): JSX.Element => {
-  const { t } = useTranslation();
+type Props = {
+  status: PaymentStatus;
+  kind: Invoice["kind"];
+};
 
-  return <StatusBadge tone={TONES[status]} label={t(`payments.${status}`)} />;
+export const PaymentStatusBadge = ({ status, kind }: Props): JSX.Element => {
+  const { t } = useTranslation();
+  const label =
+    kind === "credit_note" && status === "paid" ? t("creditNotes.used") : t(`payments.${status}`);
+
+  return <StatusBadge tone={TONES[status]} label={label} />;
 };

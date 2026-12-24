@@ -83,6 +83,22 @@ export const CustomerBalance = ({ customerId }: { customerId: number }): JSX.Ele
                 <Amount cents={data.overdue_cents} />
               </dd>
             </div>
+            {data.credit_cents > 0 ? (
+              <div>
+                <dt>{t("creditNotes.available")}</dt>
+                <dd>
+                  <Amount cents={data.credit_cents} />
+                </dd>
+                <dd>
+                  <Anchor
+                    component={Link}
+                    to={`/invoices?customer_id=${String(customerId)}&kind=credit_note&payment_status=credit_left`}
+                  >
+                    {t("creditNotes.openCredits")}
+                  </Anchor>
+                </dd>
+              </div>
+            ) : null}
           </dl>
         )}
       </QueryState>
@@ -102,7 +118,7 @@ export const CustomerBalance = ({ customerId }: { customerId: number }): JSX.Ele
                       {t("invoicesPage.dueDate")}: <DateText value={invoice.due_date} />
                     </span>
                     {invoice.payment_status === null ? null : (
-                      <PaymentStatusBadge status={invoice.payment_status} />
+                      <PaymentStatusBadge status={invoice.payment_status} kind={invoice.kind} />
                     )}
                     <span className={cardClasses.total}>
                       <Amount cents={invoice.owed_cents} />

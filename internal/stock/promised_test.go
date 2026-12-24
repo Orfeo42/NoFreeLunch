@@ -143,7 +143,7 @@ func TestPromisedIssued(t *testing.T) {
 
 func billed(customerID int64, orderID, orderLineID *int64, productID int64) invoice.Draft {
 	return invoice.Draft{
-		OrderID: orderID, CustomerID: customerID, Date: today, DueDate: new(today),
+		Kind: invoice.KindInvoice, OrderID: orderID, CustomerID: customerID, Date: today, DueDate: new(today),
 		Lines: []invoice.LineDraft{{OrderLineID: orderLineID, Draft: documentline.Draft{
 			ProductID: &productID, Description: "Widget", Quantity: "4", NetUnitPrice: "1", VatRateID: 1,
 		}}},

@@ -12,7 +12,7 @@ const selectShortages = `SELECT * FROM (
 		SELECT p.id, p.code, p.name, p.unit, CAST(sum(l.quantity) AS bigint) AS needed,
 			` + stock.OnHandSum + ` AS on_hand
 		FROM invoice_lines AS l
-		JOIN invoices AS i ON i.id = l.invoice_id AND i.issued_at IS NULL
+		JOIN invoices AS i ON i.id = l.invoice_id AND i.issued_at IS NULL AND i.kind = 'invoice'
 		JOIN products AS p ON p.id = l.product_id AND p.track_stock
 		WHERE l.invoice_id = :id
 		GROUP BY p.id

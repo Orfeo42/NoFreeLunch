@@ -20,11 +20,13 @@ import { recordKey } from "../ui/recordState";
 import { StatusBadge } from "../ui/StatusBadge";
 import { TitledCard } from "../ui/TitledCard";
 import { businessDay } from "../ui/today";
+import { CreditUses } from "./CreditUses";
 import { INVOICES_KEY } from "./invoice";
 import type { Invoice } from "./invoice";
 import { PaymentDialog } from "./PaymentDialog";
 import classes from "./Payments.module.css";
 import { PaymentStatusBadge } from "./PaymentStatusBadge";
+import { UseCreditDialog } from "./UseCreditDialog";
 
 const ICON_SIZE = 18;
 
@@ -39,6 +41,9 @@ export const Payments = ({ invoice, query }: Props): JSX.Element => {
   const refresh = useRefreshDocuments();
   const announce = use(AnnounceContext);
   const [recording, setRecording] = useState(false);
+  const [using, setUsing] = useState(false);
+  const creditNote = invoice.kind === "credit_note";
+  const issued = invoice.status === "issued";
   const element = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const acted = useRef(false);
@@ -82,10 +87,34 @@ export const Payments = ({ invoice, query }: Props): JSX.Element => {
     },
   });
 
+  const reverseUse = useMutation({
+    mutationFn: async (id: number) => {
+      const { data, response } = await api.POST("/api/v1/credit-uses/{id}/reverse", {
+        params: { path: { id } },
+      });
+      if (data === undefined) {
+        throw new ApiError(response.status, null);
+      }
+      return data;
+    },
+    onSuccess: async (changed) => {
+      await store(changed);
+      if (changed.id !== invoice.id) {
+        await query.refetch();
+      }
+      announce(t("creditNotes.reversedDone"));
+    },
+    onError: () => {
+      refresh();
+      void query.refetch();
+    },
+  });
+  const failure = reverse.error ?? reverseUse.error;
+
   return (
     <div ref={element} tabIndex={-1}>
-      <TitledCard title={t("payments.title")}>
-        {invoice.status === "issued" ? (
+      <TitledCard title={t(creditNote ? "creditNotes.credit" : "payments.title")}>
+        {issued ? (
           <Group gap="xl" align="flex-end">
             <dl className={clsx(viewClasses.details, classes.summary)}>
               <div>
@@ -94,25 +123,52 @@ export const Payments = ({ invoice, query }: Props): JSX.Element => {
                   <Amount cents={invoice.totals.gross_cents} />
                 </dd>
               </div>
-              <div>
-                <dt>{t("payments.paidAmount")}</dt>
-                <dd>
-                  <Amount cents={invoice.paid_cents} />
-                </dd>
-              </div>
-              <div>
-                <dt>{t("payments.owed")}</dt>
-                <dd>
-                  <Amount cents={invoice.owed_cents} />
-                </dd>
-              </div>
+              {creditNote ? (
+                <>
+                  <div>
+                    <dt>{t("creditNotes.usedAmount")}</dt>
+                    <dd>
+                      <Amount cents={invoice.credited_cents} />
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{t("creditNotes.leftAmount")}</dt>
+                    <dd>
+                      <Amount cents={-invoice.owed_cents} />
+                    </dd>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div>
+                    <dt>{t("payments.paidAmount")}</dt>
+                    <dd>
+                      <Amount cents={invoice.paid_cents} />
+                    </dd>
+                  </div>
+                  {invoice.credit_uses.length === 0 ? null : (
+                    <div>
+                      <dt>{t("creditNotes.creditedAmount")}</dt>
+                      <dd>
+                        <Amount cents={invoice.credited_cents} />
+                      </dd>
+                    </div>
+                  )}
+                  <div>
+                    <dt>{t("payments.owed")}</dt>
+                    <dd>
+                      <Amount cents={invoice.owed_cents} />
+                    </dd>
+                  </div>
+                </>
+              )}
             </dl>
             {invoice.payment_status === null ? null : (
-              <PaymentStatusBadge status={invoice.payment_status} />
+              <PaymentStatusBadge status={invoice.payment_status} kind={invoice.kind} />
             )}
           </Group>
         ) : null}
-        {invoice.payments.length === 0 ? (
+        {creditNote ? null : invoice.payments.length === 0 ? (
           <Text c="dimmed">{t("payments.none")}</Text>
         ) : (
           <ul className={cardClasses.list}>
@@ -159,12 +215,35 @@ export const Payments = ({ invoice, query }: Props): JSX.Element => {
             ))}
           </ul>
         )}
-        {reverse.isError ? (
-          <Alert color="red" role="alert" icon={<IconAlertCircle aria-hidden />}>
-            {errorMessage(reverse.error)}
-          </Alert>
+        {invoice.credit_uses.length > 0 ? (
+          <CreditUses
+            invoice={invoice}
+            reversing={reverseUse.isPending}
+            onReverse={(id) => {
+              reverseUse.mutate(id);
+            }}
+          />
+        ) : creditNote ? (
+          <Text c="dimmed">{t("creditNotes.noUses")}</Text>
         ) : null}
-        {invoice.status === "issued" && invoice.owed_cents > 0 ? (
+        {failure === null ? null : (
+          <Alert color="red" role="alert" icon={<IconAlertCircle aria-hidden />}>
+            {errorMessage(failure)}
+          </Alert>
+        )}
+        {creditNote && issued && invoice.owed_cents < 0 ? (
+          <Group>
+            <Button
+              ref={trigger}
+              onClick={() => {
+                setUsing(true);
+              }}
+            >
+              {t("creditNotes.useAction")}
+            </Button>
+          </Group>
+        ) : null}
+        {!creditNote && issued && invoice.owed_cents > 0 ? (
           <Group>
             <Button
               ref={trigger}
@@ -190,6 +269,21 @@ export const Payments = ({ invoice, query }: Props): JSX.Element => {
             setRecording(false);
             await store(changed);
             announce(t("payments.recorded"));
+          }}
+        />
+      ) : null}
+      {using ? (
+        <UseCreditDialog
+          invoice={invoice}
+          query={query}
+          onClose={() => {
+            setUsing(false);
+            focusBack();
+          }}
+          onUsed={async (changed) => {
+            setUsing(false);
+            await store(changed);
+            announce(t("creditNotes.useDone"));
           }}
         />
       ) : null}

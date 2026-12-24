@@ -21,7 +21,9 @@ import { useVatRates } from "../vatRates/useVatRates";
 import { INVOICES_KEY, invoiceNumber, NEW_INVOICE } from "./invoice";
 import type { Invoice } from "./invoice";
 import { InvoiceForm } from "./InvoiceForm";
+import { loadCreditable } from "./loadCreditable";
 import { IssuedInvoice } from "./IssuedInvoice";
+import { OrphanCreditDraft } from "./OrphanCreditDraft";
 
 const ICON_SIZE = 28;
 const NOTHING_AVAILABLE: ReadonlyMap<number, string> = new Map();
@@ -106,7 +108,16 @@ const OrderDraft = ({ orderId, ...props }: Props & { orderId: number }): JSX.Ele
           </>
         ) : (
           <QueryState query={invoiceable} fallback={known}>
-            {(available) => <InvoiceForm {...props} order={data} available={available} />}
+            {(available) => (
+              <InvoiceForm
+                {...props}
+                order={data}
+                available={available}
+                creditNote={false}
+                credited={null}
+                creditable={null}
+              />
+            )}
           </QueryState>
         )
       }
@@ -114,15 +125,94 @@ const OrderDraft = ({ orderId, ...props }: Props & { orderId: number }): JSX.Ele
   );
 };
 
+const CreditDraft = ({ creditedId, ...props }: Props & { creditedId: number }): JSX.Element => {
+  const { t } = useTranslation();
+  const credited = useQuery({
+    queryKey: recordKey(INVOICES_KEY, String(creditedId)),
+    queryFn: ({ signal }) => loadInvoice(creditedId, signal),
+    refetchOnMount: "always",
+  });
+  const creditable = useQuery({
+    queryKey: [...INVOICES_KEY, "creditable", creditedId],
+    queryFn: ({ signal }) => loadCreditable(creditedId, signal),
+    refetchOnMount: "always",
+  });
+  const [entry, setEntry] = useState<{ nothingLeft: boolean } | null>(null);
+  if (entry === null && credited.isFetchedAfterMount && creditable.isFetchedAfterMount) {
+    setEntry({
+      nothingLeft:
+        props.invoice.id === 0 &&
+        creditable.data?.lines.every((line) => line.proposal === null) === true,
+    });
+  }
+
+  if (entry === null && !credited.isError && !creditable.isError) {
+    return <Loading />;
+  }
+
+  return (
+    <QueryState query={credited}>
+      {(invoice) => {
+        if (entry?.nothingLeft === true) {
+          return (
+            <>
+              <PageHeader title={t("creditNotes.newTitle")} />
+              <Stack gap="sm" align="flex-start">
+                <Text role="status">{t("creditNotes.nothingLeft")}</Text>
+                <Anchor component={Link} to={`/invoices/${String(invoice.id)}`}>
+                  {t("invoicesPage.name", { number: invoiceNumber(invoice) })}
+                </Anchor>
+              </Stack>
+            </>
+          );
+        }
+        if (props.invoice.id !== 0 && invoice.status === "cancelled") {
+          return <OrphanCreditDraft invoice={props.invoice} credited={invoice} />;
+        }
+        return (
+          <QueryState query={creditable}>
+            {(left) => (
+              <InvoiceForm
+                {...props}
+                order={null}
+                available={NOTHING_AVAILABLE}
+                creditNote
+                credited={invoice}
+                creditable={left}
+              />
+            )}
+          </QueryState>
+        );
+      }}
+    </QueryState>
+  );
+};
+
 const Draft = (props: Props): JSX.Element => {
   const [params] = useSearchParams();
-  const asked = parseWholeNumber(params.get("order") ?? "") ?? 0;
-  const orderId = props.invoice.id === 0 ? asked : (props.invoice.order_id ?? 0);
+  const creating = props.invoice.id === 0;
+  const askedOrder = parseWholeNumber(params.get("order") ?? "") ?? 0;
+  const askedCredit = parseWholeNumber(params.get("credit") ?? "") ?? 0;
+  const orderId = creating ? askedOrder : (props.invoice.order_id ?? 0);
+  const creditedId = creating ? askedCredit : (props.invoice.credited_invoice?.id ?? 0);
+  const creditNote = creating
+    ? params.get("kind") === "credit_note"
+    : props.invoice.kind === "credit_note";
 
-  return orderId > 0 ? (
-    <OrderDraft {...props} orderId={orderId} />
+  if (orderId > 0) {
+    return <OrderDraft {...props} orderId={orderId} />;
+  }
+  return creditedId > 0 ? (
+    <CreditDraft {...props} creditedId={creditedId} />
   ) : (
-    <InvoiceForm {...props} order={null} available={NOTHING_AVAILABLE} />
+    <InvoiceForm
+      {...props}
+      order={null}
+      available={NOTHING_AVAILABLE}
+      creditNote={creditNote}
+      credited={null}
+      creditable={null}
+    />
   );
 };
 
@@ -152,17 +242,23 @@ const InvoiceRecord = ({
 export const InvoicePage = (): JSX.Element => {
   const { t } = useTranslation();
   const rates = useVatRates("all");
+  const [params] = useSearchParams();
+  const newCreditNote = params.has("credit") || params.get("kind") === "credit_note";
+  const newTitle = newCreditNote ? t("creditNotes.newTitle") : t("invoicesPage.newDraft");
 
   return (
     <RecordPage
       listKey={INVOICES_KEY}
       listPath="/invoices"
       listTitle={t("invoicesPage.title")}
-      newTitle={t("invoicesPage.newDraft")}
+      newTitle={newTitle}
       newRecord={NEW_INVOICE}
       load={loadInvoice}
       nameOf={(invoice) => {
         const number = invoiceNumber(invoice);
+        if (invoice.kind === "credit_note") {
+          return number === null ? t("creditNotes.draftName") : t("creditNotes.name", { number });
+        }
         return number === null ? t("invoicesPage.draftName") : t("invoicesPage.name", { number });
       }}
       notFoundIcon={<IconFileOff size={ICON_SIZE} />}

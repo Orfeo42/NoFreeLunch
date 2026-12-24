@@ -30,6 +30,7 @@
 .number,
 .problem,
 .note,
+.returned,
 .product,
 .description {
   grid-column: 1 / -1;
@@ -86,8 +87,18 @@
   }
 
   .problem,
-  .note {
+  .note,
+  .returned {
     grid-column: 1 / -1;
+  }
+
+  .row .returned label {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    white-space: normal;
   }
 
   .product,

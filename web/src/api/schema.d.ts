@@ -84,6 +84,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/credit-uses/{id}/reverse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reverse-credit-use"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/customers": {
         parameters: {
             query?: never;
@@ -222,6 +238,38 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["cancel-invoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invoices/{id}/credit-uses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["create-credit-use"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invoices/{id}/creditable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get-creditable"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -751,6 +799,81 @@ export interface components {
             version: number;
             website: string;
         };
+        CreditNoteSummary: {
+            /** Format: date */
+            date: string;
+            /** Format: int64 */
+            gross_cents: number;
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            number: number | null;
+            /** @enum {string} */
+            status: "cancelled" | "draft" | "issued";
+            /** Format: int64 */
+            year: number | null;
+        };
+        CreditUse: {
+            /** Format: int64 */
+            amount_cents: number;
+            /** Format: int64 */
+            credit_note_id: number;
+            /** Format: int64 */
+            credit_note_number: number;
+            /** Format: int64 */
+            credit_note_year: number;
+            /** Format: date */
+            date: string;
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            invoice_id: number | null;
+            /** Format: int64 */
+            invoice_number: number | null;
+            /** Format: int64 */
+            invoice_year: number | null;
+            /** @enum {string|null} */
+            method: "bank_transfer" | "bank_receipt" | "card" | "cash" | "check" | "other" | null;
+            note: string;
+            /** Format: date-time */
+            recorded_at: string;
+            /** Format: date-time */
+            reversed_at: string | null;
+        };
+        CreditUseInput: {
+            /** Format: int64 */
+            amount_cents: number;
+            /** Format: date */
+            date: string;
+            /** Format: int64 */
+            invoice_id: number | null;
+            /** @enum {string|null} */
+            method: "bank_transfer" | "bank_receipt" | "card" | "cash" | "check" | "other" | null;
+            note: string;
+        };
+        Creditable: {
+            lines: components["schemas"]["CreditableLine"][];
+            /** Format: int64 */
+            remaining_cents: number;
+        };
+        CreditableLine: {
+            /** Format: int64 */
+            invoice_line_id: number;
+            proposal: components["schemas"]["Proposal"] | null;
+            /** Format: int64 */
+            remaining_net_cents: number;
+            returnable_quantity: string;
+        };
+        CreditedInvoice: {
+            /** Format: date */
+            date: string;
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            number: number;
+            /** Format: int64 */
+            year: number;
+        };
         Customer: {
             address: components["schemas"]["Address"];
             archived: boolean;
@@ -770,6 +893,8 @@ export interface components {
             version: number;
         };
         CustomerBalance: {
+            /** Format: int64 */
+            credit_cents: number;
             /** Format: int64 */
             invoiced_cents: number;
             /** Format: int64 */
@@ -814,10 +939,18 @@ export interface components {
             location: string;
         };
         Invoice: {
+            can_credit: boolean;
+            /** @enum {string|null} */
+            cancel_block: "credit_notes" | "credit_used" | "credits" | "payments" | null;
             cancel_reason: string;
             /** Format: date-time */
             cancelled_at: string | null;
             company: components["schemas"]["InvoiceCompany"] | null;
+            credit_notes: components["schemas"]["CreditNoteSummary"][];
+            credit_uses: components["schemas"]["CreditUse"][];
+            /** Format: int64 */
+            credited_cents: number;
+            credited_invoice: components["schemas"]["CreditedInvoice"] | null;
             customer: components["schemas"]["InvoiceCustomer"] | null;
             /** Format: int64 */
             customer_id: number;
@@ -830,6 +963,8 @@ export interface components {
             id: number;
             /** Format: date-time */
             issued_at: string | null;
+            /** @enum {string} */
+            kind: "invoice" | "credit_note";
             lines: components["schemas"]["InvoiceLine"][];
             notes: string;
             /** Format: int64 */
@@ -845,7 +980,7 @@ export interface components {
             /** Format: int64 */
             paid_cents: number;
             /** @enum {string|null} */
-            payment_status: "overdue" | "paid" | "partly_paid" | "unpaid" | null;
+            payment_status: "overdue" | "paid" | "partly_paid" | "unpaid" | "credit_left" | null;
             payments: components["schemas"]["Payment"][];
             /** @enum {string} */
             status: "cancelled" | "draft" | "issued";
@@ -880,11 +1015,15 @@ export interface components {
         };
         InvoiceInput: {
             /** Format: int64 */
+            credited_invoice_id: number | null;
+            /** Format: int64 */
             customer_id: number;
             /** Format: date */
             date: string;
             /** Format: date */
             due_date: string | null;
+            /** @enum {string} */
+            kind: "invoice" | "credit_note";
             lines: components["schemas"]["InvoiceLineInput"][];
             notes: string;
             /** Format: int64 */
@@ -893,6 +1032,8 @@ export interface components {
             version: number;
         };
         InvoiceLine: {
+            /** Format: int64 */
+            credited_line_id: number | null;
             description: string;
             /** Format: int64 */
             id: number;
@@ -905,10 +1046,13 @@ export interface components {
             /** Format: int64 */
             product_id: number | null;
             quantity: string;
+            returned: boolean;
             unit: string;
             vat_rate: components["schemas"]["VatRate"];
         };
         InvoiceLineInput: {
+            /** Format: int64 */
+            credited_line_id: number | null;
             description: string;
             /** Format: int64 */
             id: number | null;
@@ -918,6 +1062,7 @@ export interface components {
             /** Format: int64 */
             product_id: number | null;
             quantity: string;
+            returned: boolean;
             unit: string;
             /** Format: int64 */
             vat_rate_id: number;
@@ -943,6 +1088,8 @@ export interface components {
             gross_cents: number;
             /** Format: int64 */
             id: number;
+            /** @enum {string} */
+            kind: "invoice" | "credit_note";
             /** Format: int64 */
             number: number | null;
             /** Format: int64 */
@@ -954,7 +1101,7 @@ export interface components {
             /** Format: int64 */
             owed_cents: number;
             /** @enum {string|null} */
-            payment_status: "overdue" | "paid" | "partly_paid" | "unpaid" | null;
+            payment_status: "overdue" | "paid" | "partly_paid" | "unpaid" | "credit_left" | null;
             /** @enum {string} */
             status: "cancelled" | "draft" | "issued";
             /** Format: int64 */
@@ -1132,7 +1279,7 @@ export interface components {
         };
         Problem: {
             /** @enum {string} */
-            code: "bad_request" | "conflict" | "forbidden" | "internal_error" | "invoice_has_payments" | "invoice_not_draft" | "invoice_not_issued" | "not_acceptable" | "not_found" | "order_invoiced" | "order_not_open" | "outdated" | "payload_too_large" | "receipt_cancelled" | "request_timeout" | "storage_unavailable" | "unauthorized" | "unsupported_media_type" | "validation_failed" | "vat_number_in_use";
+            code: "bad_request" | "conflict" | "credit_used" | "forbidden" | "internal_error" | "invoice_credited" | "invoice_has_payments" | "invoice_not_draft" | "invoice_not_issued" | "not_a_credit_note" | "not_acceptable" | "not_an_invoice" | "not_found" | "order_invoiced" | "order_not_open" | "outdated" | "payload_too_large" | "receipt_cancelled" | "request_timeout" | "storage_unavailable" | "unauthorized" | "unsupported_media_type" | "validation_failed" | "vat_number_in_use";
             errors?: components["schemas"]["FieldError"][] | null;
             /** Format: int64 */
             status: number;
@@ -1174,6 +1321,10 @@ export interface components {
             items: components["schemas"]["Product"][];
             /** Format: int64 */
             total: number;
+        };
+        Proposal: {
+            net_unit_price: string;
+            quantity: string;
         };
         ProposedDueDate: {
             /** Format: int64 */
@@ -1251,7 +1402,7 @@ export interface components {
             /** Format: int64 */
             invoice_year: number | null;
             /** @enum {string} */
-            kind: "correction" | "load" | "sale" | "sale_cancelled" | "unload";
+            kind: "correction" | "load" | "return" | "return_cancelled" | "sale" | "sale_cancelled" | "unload";
             quantity: string;
             reason: string;
             /** Format: date-time */
@@ -1628,6 +1779,37 @@ export interface operations {
             };
         };
     };
+    "reverse-credit-use": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invoice"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     "list-customers": {
         parameters: {
             query?: {
@@ -1902,7 +2084,8 @@ export interface operations {
                 to?: string;
                 sort?: "customer" | "date" | "due_date" | "gross" | "number";
                 direction?: "asc" | "desc";
-                payment_status?: "all" | "overdue" | "owed" | "paid" | "partly_paid" | "unpaid";
+                kind?: "all" | "invoice" | "credit_note";
+                payment_status?: "all" | "overdue" | "owed" | "paid" | "partly_paid" | "unpaid" | "credit_left";
             };
             header?: never;
             path?: never;
@@ -2080,6 +2263,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Invoice"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "create-credit-use": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreditUseInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invoice"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-creditable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Creditable"];
                 };
             };
             /** @description Error */

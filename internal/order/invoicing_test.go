@@ -31,7 +31,7 @@ func bill(t *testing.T, db *sqlx.DB, source order.Order, position int, quantity 
 	}}
 	made.OrderLineID = &source.Lines[position].ID
 	_, err := newInvoices(db).Create(t.Context(), invoice.Draft{
-		OrderID: &source.ID, CustomerID: source.CustomerID, Date: today, DueDate: new(today),
+		Kind: invoice.KindInvoice, OrderID: &source.ID, CustomerID: source.CustomerID, Date: today, DueDate: new(today),
 		Lines: []invoice.LineDraft{made},
 	}, 0)
 	require.NoError(t, err)
@@ -40,7 +40,7 @@ func bill(t *testing.T, db *sqlx.DB, source order.Order, position int, quantity 
 func billFreely(t *testing.T, db *sqlx.DB, source order.Order) {
 	t.Helper()
 	_, err := newInvoices(db).Create(t.Context(), invoice.Draft{
-		OrderID: &source.ID, CustomerID: source.CustomerID, Date: today, DueDate: new(today),
+		Kind: invoice.KindInvoice, OrderID: &source.ID, CustomerID: source.CustomerID, Date: today, DueDate: new(today),
 		Lines: []invoice.LineDraft{{Draft: documentline.Draft{
 			Description: "Transport", Quantity: "1", NetUnitPrice: "1", VatRateID: 1,
 		}}},

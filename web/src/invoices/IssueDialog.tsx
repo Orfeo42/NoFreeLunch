@@ -11,12 +11,13 @@ import { errorMessage } from "../api/errorMessage";
 import classes from "../documents/DocumentView.module.css";
 import { Amount } from "../ui/Amount";
 import { DateText } from "../ui/DateText";
-import { formatStockQuantity } from "../ui/format";
+import { formatAmount, formatStockQuantity } from "../ui/format";
 import { GuardedDialog } from "../ui/GuardedDialog";
 import { parseWholeNumber } from "../ui/wholeNumber";
 import { WholeNumberInput } from "../ui/WholeNumberInput";
-import { INVOICES_KEY } from "./invoice";
+import { INVOICES_KEY, invoiceNumber } from "./invoice";
 import type { Invoice } from "./invoice";
+import { loadCreditable } from "./loadCreditable";
 
 const MAX_NUMBER = 999999999;
 const YEAR_LENGTH = 4;
@@ -43,6 +44,7 @@ const CUSTOMER_TEXTS = {
 
 const DATE_LOCATION = "invoice.date";
 const STOCK_LOCATION = /^lines\[(\d+)\]\.quantity$/;
+const LINE_LOCATION = /^lines\[(\d+)\]\./;
 
 type Props = {
   invoice: Invoice;
@@ -53,6 +55,7 @@ type Props = {
 
 export const IssueDialog = ({ invoice, query, onClose, onIssued }: Props): JSX.Element => {
   const { t } = useTranslation();
+  const creditNote = invoice.kind === "credit_note";
   const year = Number(invoice.date.slice(0, YEAR_LENGTH));
   const [typed, setTyped] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -85,6 +88,7 @@ export const IssueDialog = ({ invoice, query, onClose, onIssued }: Props): JSX.E
       }
       return data;
     },
+    enabled: !creditNote,
     gcTime: 0,
   });
   const text = typed ?? (proposal.data === undefined ? "" : String(proposal.data.number));
@@ -146,23 +150,58 @@ export const IssueDialog = ({ invoice, query, onClose, onIssued }: Props): JSX.E
       ? []
       : [{ line, position: Number(index) + 1 }];
   });
+  const above = creditNote ? missing.filter((item) => item.code === "more_than_remaining") : [];
+  const creditable = useQuery({
+    queryKey: [...INVOICES_KEY, "creditable", invoice.credited_invoice?.id ?? null],
+    queryFn: ({ signal }) => loadCreditable(invoice.credited_invoice?.id ?? 0, signal),
+    enabled: above.length > 0 && invoice.credited_invoice !== null,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const aboveLines = above.flatMap(({ location }) => {
+    const index = LINE_LOCATION.exec(location)?.[1];
+    const line = index === undefined ? undefined : invoice.lines[Number(index)];
+    const left = creditable.data?.lines.find(
+      (item) => item.invoice_line_id === line?.credited_line_id,
+    );
+    if (line === undefined || left === undefined) {
+      return [];
+    }
+    const amount = formatAmount(left.remaining_net_cents);
+    const message = line.returned
+      ? t("creditNotes.leftNetAndPieces", {
+          amount,
+          quantity: formatStockQuantity(left.returnable_quantity, line.unit),
+        })
+      : t("creditNotes.leftNet", { amount });
+    return [
+      { id: line.id, text: t("documents.lineProblem", { line: Number(index) + 1, message }) },
+    ];
+  });
   const unknown =
-    missing.length > company.length + customer.length + short.length + (lateDate ? 1 : 0);
+    missing.length >
+    company.length + customer.length + short.length + above.length + (lateDate ? 1 : 0);
   const general = issue.isError && !reloading && refusals.length === 0;
 
+  const title = t(creditNote ? "creditNotes.issueTitle" : "issueInvoice.title");
+  const action = t(creditNote ? "creditNotes.issueAction" : "issueInvoice.action");
+  const origin = invoice.credited_invoice;
+  let warning = t("issueInvoice.warning");
+  if (creditNote) {
+    warning =
+      origin === null
+        ? t("creditNotes.issueWarningFree")
+        : t("creditNotes.issueWarning", { number: invoiceNumber(origin) });
+  }
+
   return (
-    <GuardedDialog
-      title={t("issueInvoice.title")}
-      changed={typed !== null}
-      busy={issue.isPending}
-      onClose={onClose}
-    >
+    <GuardedDialog title={title} changed={typed !== null} busy={issue.isPending} onClose={onClose}>
       <form
         noValidate
-        aria-label={t("issueInvoice.title")}
+        aria-label={title}
         onSubmit={(event) => {
           event.preventDefault();
-          if (sending.current || shortages.isPending) {
+          if (sending.current || shortages.isLoading) {
             return;
           }
           issue.reset();
@@ -181,7 +220,7 @@ export const IssueDialog = ({ invoice, query, onClose, onIssued }: Props): JSX.E
         }}
       >
         <Stack>
-          <Text size="sm">{t("issueInvoice.warning")}</Text>
+          <Text size="sm">{warning}</Text>
           <div>
             <WholeNumberInput
               ref={numberInput}
@@ -199,7 +238,7 @@ export const IssueDialog = ({ invoice, query, onClose, onIssued }: Props): JSX.E
             <div role="status">
               {ahead ? (
                 <Alert color="orange" mt="xs" icon={<IconAlertTriangle aria-hidden />}>
-                  {t("issueInvoice.numberAhead")}
+                  {t(creditNote ? "creditNotes.numberAhead" : "issueInvoice.numberAhead")}
                 </Alert>
               ) : null}
             </div>
@@ -237,7 +276,7 @@ export const IssueDialog = ({ invoice, query, onClose, onIssued }: Props): JSX.E
               </dd>
             </div>
           </dl>
-          {short.length > 0 ? null : shortages.data === undefined ||
+          {creditNote || short.length > 0 ? null : shortages.data === undefined ||
             shortages.data.items.length === 0 ? (
             <Text role="status" size="sm" c="dimmed">
               {shortages.isPending
@@ -273,7 +312,7 @@ export const IssueDialog = ({ invoice, query, onClose, onIssued }: Props): JSX.E
             <Alert
               color="red"
               role="alert"
-              title={t("issueInvoice.missingTitle")}
+              title={t(creditNote ? "creditNotes.missingTitle" : "issueInvoice.missingTitle")}
               icon={<IconAlertCircle aria-hidden />}
             >
               <Stack gap="sm">
@@ -305,7 +344,19 @@ export const IssueDialog = ({ invoice, query, onClose, onIssued }: Props): JSX.E
                     </List>
                   </div>
                 )}
-                {lateDate ? <Text size="sm">{t("issueInvoice.lateDate")}</Text> : null}
+                {lateDate ? (
+                  <Text size="sm">
+                    {t(creditNote ? "creditNotes.lateDate" : "issueInvoice.lateDate")}
+                  </Text>
+                ) : null}
+                {above.length === 0 ? null : (
+                  <Text size="sm">{t("creditNotes.aboveRemaining")}</Text>
+                )}
+                {aboveLines.map((item) => (
+                  <Text key={item.id} size="sm">
+                    {item.text}
+                  </Text>
+                ))}
                 {short.length === 0 ? null : (
                   <div>
                     <Text size="sm">{t("issueInvoice.stockGroup")}</Text>
@@ -335,7 +386,11 @@ export const IssueDialog = ({ invoice, query, onClose, onIssued }: Props): JSX.E
           {reloading ? (
             <Alert color="orange" role="alert" icon={<IconAlertTriangle aria-hidden />}>
               <Stack gap="sm" align="flex-start">
-                <Text size="sm">{errorMessage(issue.error)}</Text>
+                <Text size="sm">
+                  {creditNote && failure?.code === "invoice_not_draft"
+                    ? t("creditNotes.noLongerDraft")
+                    : errorMessage(issue.error)}
+                </Text>
                 <Button
                   variant="default"
                   loading={query.isFetching}
@@ -361,8 +416,8 @@ export const IssueDialog = ({ invoice, query, onClose, onIssued }: Props): JSX.E
             <Button variant="default" disabled={issue.isPending} onClick={onClose}>
               {t("common.cancel")}
             </Button>
-            <Button type="submit" loading={issue.isPending} disabled={shortages.isPending}>
-              {t("issueInvoice.action")}
+            <Button type="submit" loading={issue.isPending} disabled={shortages.isLoading}>
+              {action}
             </Button>
           </Group>
         </Stack>
