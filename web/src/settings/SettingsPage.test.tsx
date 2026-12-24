@@ -56,6 +56,9 @@ const respond = async (request: Request): Promise<Response> => {
   if (url.pathname === "/api/v1/version") {
     return Response.json({ version: "1.2.3" });
   }
+  if (url.pathname === "/api/v1/overview") {
+    return new Promise<Response>(() => undefined);
+  }
   if (url.pathname === "/api/v1/settings/changes") {
     await server.changesGate;
     if (server.changesStatus !== OK) {

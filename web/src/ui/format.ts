@@ -41,14 +41,30 @@ const formatDecimal = (text: string, options: Intl.NumberFormatOptions): string 
   return formatter.format(text);
 };
 
-export const formatAmount = (cents: number): string => {
+const decimalOfCents = (cents: number): string => {
   const digits = String(Math.abs(cents)).padStart(CENTS_DECIMALS + 1, "0");
   const sign = cents < 0 ? "-" : "";
-  return formatDecimal(
-    `${sign}${digits.slice(0, -CENTS_DECIMALS)}.${digits.slice(-CENTS_DECIMALS)}`,
-    { style: "currency", currency: "EUR" },
-  );
+  return `${sign}${digits.slice(0, -CENTS_DECIMALS)}.${digits.slice(-CENTS_DECIMALS)}`;
 };
+
+export const formatAmount = (cents: number): string =>
+  formatDecimal(decimalOfCents(cents), { style: "currency", currency: "EUR" });
+
+export const formatCompactAmount = (cents: number): string =>
+  formatDecimal(decimalOfCents(cents), {
+    style: "currency",
+    currency: "EUR",
+    notation: "compact",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 1,
+  });
+
+export const formatMonth = (month: string, style: "short" | "long"): string =>
+  new Intl.DateTimeFormat(locale(), {
+    month: style,
+    year: style === "short" ? "2-digit" : "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${month}-01T00:00:00Z`));
 
 export const formatPrice = (value: string): string =>
   formatDecimal(value, {

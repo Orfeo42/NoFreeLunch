@@ -38,7 +38,7 @@ const (
 		"to_invoice": {"items":[],"total":0},
 		"below_minimum": {"items":[],"total":0},
 		"setup": {
-			"company":false,"customers":false,"products":false,"orders":false,"invoices":false,"cash_receipts":false
+			"company":false,"customers":false,"products":false,"orders":false,"invoices":false,"figures":false
 		}
 	}`
 )

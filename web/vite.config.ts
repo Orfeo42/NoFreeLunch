@@ -18,7 +18,7 @@ export default defineConfig({
       output: {
         codeSplitting: {
           groups: [
-            { name: "mantine", test: /node_modules\/@mantine\// },
+            { name: "mantine", test: /node_modules\/@mantine\/(?!charts\/)/ },
             { name: "react", test: /node_modules\/(react|react-dom|react-router|scheduler)\// },
           ],
         },

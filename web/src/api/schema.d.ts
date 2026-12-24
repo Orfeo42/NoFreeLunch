@@ -1096,9 +1096,9 @@ export interface components {
             receipts_cents: number;
         };
         OverviewSetup: {
-            cash_receipts: boolean;
             company: boolean;
             customers: boolean;
+            figures: boolean;
             invoices: boolean;
             orders: boolean;
             products: boolean;

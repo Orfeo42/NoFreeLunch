@@ -55,7 +55,8 @@ const (
 			EXISTS (SELECT 1 FROM products) AS products,
 			EXISTS (SELECT 1 FROM orders) AS orders,
 			EXISTS (SELECT 1 FROM invoices) AS invoices,
-			EXISTS (SELECT 1 FROM cash_receipts) AS cash_receipts`
+			EXISTS (SELECT 1 FROM invoices WHERE issued_at IS NOT NULL AND cancelled_at IS NULL)
+				OR EXISTS (SELECT 1 FROM cash_receipts WHERE cancelled_at IS NULL) AS figures`
 )
 
 type invoiceSource interface {
@@ -99,12 +100,12 @@ type OverviewMonth struct {
 }
 
 type OverviewSetup struct {
-	Company      bool `json:"company" db:"company"`
-	Customers    bool `json:"customers" db:"customers"`
-	Products     bool `json:"products" db:"products"`
-	Orders       bool `json:"orders" db:"orders"`
-	Invoices     bool `json:"invoices" db:"invoices"`
-	CashReceipts bool `json:"cash_receipts" db:"cash_receipts"`
+	Company   bool `json:"company" db:"company"`
+	Customers bool `json:"customers" db:"customers"`
+	Products  bool `json:"products" db:"products"`
+	Orders    bool `json:"orders" db:"orders"`
+	Invoices  bool `json:"invoices" db:"invoices"`
+	Figures   bool `json:"figures" db:"figures"`
 }
 
 type monthFigures struct {

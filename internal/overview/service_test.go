@@ -423,7 +423,7 @@ func TestGetSetup(t *testing.T) {
 		assert.NotNil(t, found.BelowMinimum.Items)
 	})
 
-	t.Run("drafts, archived and cancelled records count", func(t *testing.T) {
+	t.Run("drafts, archived and cancelled records count as steps, not as figures", func(t *testing.T) {
 		wired := reset(t, db)
 		require.NoError(t, company.NewService(db, nil).Update(t.Context(), company.Profile{
 			Name: "Example Seller", Address: check.Address{Country: "IT"},
@@ -441,8 +441,18 @@ func TestGetSetup(t *testing.T) {
 		found := get(t, wired.overview)
 
 		assert.Equal(t, overview.OverviewSetup{
-			Company: true, Customers: true, Products: true, Orders: true, Invoices: true, CashReceipts: true,
+			Company: true, Customers: true, Products: true, Orders: true, Invoices: true,
 		}, found.Setup)
+	})
+
+	t.Run("figures need an issued invoice or an active receipt", func(t *testing.T) {
+		reset(t, db)
+		addInvoice(t, db, invoiceRow{Date: today, Due: today, Gross: 1, State: issuedState})
+		assert.True(t, get(t, wire(db, clock).overview).Setup.Figures)
+
+		reset(t, db)
+		addReceipt(t, db, receiptRow{Date: today, Gross: 1})
+		assert.True(t, get(t, wire(db, clock).overview).Setup.Figures)
 	})
 
 	t.Run("fails without a database", func(t *testing.T) {

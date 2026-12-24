@@ -1,0 +1,8 @@
+.apart {
+  border-style: dashed;
+}
+
+.value {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
