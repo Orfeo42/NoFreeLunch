@@ -100,6 +100,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/document-totals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["calculate-document-totals"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list-orders"];
+        put?: never;
+        post: operations["create-order"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get-order"];
+        put: operations["update-order"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["cancel-order"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/products": {
         parameters: {
             query?: never;
@@ -335,6 +399,10 @@ export interface components {
             province: string;
             street: string;
         };
+        CalculatedTotals: {
+            line_net_cents: number[];
+            totals: components["schemas"]["DocumentTotals"];
+        };
         Company: {
             address: components["schemas"]["Address"];
             bank_name: string;
@@ -402,14 +470,107 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        DocumentTotals: {
+            /** Format: int64 */
+            gross_cents: number;
+            /** Format: int64 */
+            net_cents: number;
+            /** Format: int64 */
+            vat_cents: number;
+            vat_summary: components["schemas"]["VatSummary"][];
+        };
         FieldError: {
             /** @enum {string} */
-            code: "already_used" | "in_use" | "invalid" | "out_of_range" | "required" | "stock_too_low" | "too_long" | "wrong_check_digit";
+            code: "already_used" | "in_use" | "invalid" | "other_year" | "out_of_range" | "required" | "stock_too_low" | "too_long" | "wrong_check_digit";
             location: string;
+        };
+        Order: {
+            /** Format: int64 */
+            customer_id: number;
+            customer_name: string;
+            /** Format: date */
+            date: string;
+            /** Format: date */
+            expected_delivery_date: string | null;
+            /** Format: int64 */
+            id: number;
+            lines: components["schemas"]["OrderLine"][];
+            notes: string;
+            /** Format: int64 */
+            number: number;
+            /** @enum {string} */
+            status: "cancelled" | "open";
+            totals: components["schemas"]["DocumentTotals"];
+            /** Format: int64 */
+            version: number;
+            /** Format: int64 */
+            year: number;
+        };
+        OrderInput: {
+            /** Format: int64 */
+            customer_id: number;
+            /** Format: date */
+            date: string;
+            /** Format: date */
+            expected_delivery_date: string | null;
+            lines: components["schemas"]["OrderLineInput"][];
+            notes: string;
+            /** Format: int64 */
+            version: number;
+        };
+        OrderLine: {
+            description: string;
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            net_cents: number;
+            net_unit_price: string;
+            product_code: string;
+            /** Format: int64 */
+            product_id: number | null;
+            quantity: string;
+            unit: string;
+            vat_rate: components["schemas"]["VatRate"];
+        };
+        OrderLineInput: {
+            description: string;
+            /** Format: int64 */
+            id: number | null;
+            net_unit_price: string;
+            /** Format: int64 */
+            product_id: number | null;
+            quantity: string;
+            unit: string;
+            /** Format: int64 */
+            vat_rate_id: number;
+        };
+        OrderPage: {
+            items: components["schemas"]["OrderSummary"][];
+            /** Format: int64 */
+            total: number;
+        };
+        OrderSummary: {
+            /** Format: int64 */
+            customer_id: number;
+            customer_name: string;
+            /** Format: date */
+            date: string;
+            /** Format: date */
+            expected_delivery_date: string | null;
+            /** Format: int64 */
+            gross_cents: number;
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            number: number;
+            /** @enum {string} */
+            status: "cancelled" | "open";
+            /** Format: int64 */
+            year: number;
         };
         Problem: {
             /** @enum {string} */
-            code: "bad_request" | "conflict" | "forbidden" | "internal_error" | "not_acceptable" | "not_found" | "outdated" | "payload_too_large" | "request_timeout" | "storage_unavailable" | "unauthorized" | "unsupported_media_type" | "validation_failed" | "vat_number_in_use";
+            code: "bad_request" | "conflict" | "forbidden" | "internal_error" | "not_acceptable" | "not_found" | "order_not_open" | "outdated" | "payload_too_large" | "request_timeout" | "storage_unavailable" | "unauthorized" | "unsupported_media_type" | "validation_failed" | "vat_number_in_use";
             errors?: components["schemas"]["FieldError"][] | null;
             /** Format: int64 */
             status: number;
@@ -491,6 +652,7 @@ export interface components {
         SettingValue: number | boolean;
         StockLevel: {
             archived: boolean;
+            available: string;
             below_minimum: boolean;
             below_zero: boolean;
             code: string;
@@ -499,6 +661,7 @@ export interface components {
             minimum_quantity: string | null;
             name: string;
             on_hand: string;
+            promised: string;
             unit: string;
         };
         StockLevelPage: {
@@ -531,6 +694,15 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        TotalsInput: {
+            lines: components["schemas"]["TotalsLineInput"][];
+        };
+        TotalsLineInput: {
+            net_unit_price: string;
+            quantity: string;
+            /** Format: int64 */
+            vat_rate_id: number;
+        };
         UpdateSettingsBody: {
             values: components["schemas"]["SettingUpdate"][];
         };
@@ -553,6 +725,16 @@ export interface components {
         };
         VatRateList: {
             items: components["schemas"]["VatRate"][];
+        };
+        VatSummary: {
+            description: string;
+            percentage: string;
+            /** Format: int64 */
+            taxable_cents: number;
+            /** Format: int64 */
+            vat_cents: number;
+            /** Format: int64 */
+            vat_rate_id: number;
         };
         VersionBody: {
             version: string;
@@ -905,6 +1087,208 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Customer"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "calculate-document-totals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TotalsInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalculatedTotals"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-orders": {
+        parameters: {
+            query?: {
+                page?: number;
+                page_size?: number;
+                search?: string;
+                customer_id?: number;
+                status?: "all" | "cancelled" | "open";
+                from?: string;
+                to?: string;
+                sort?: "customer" | "date" | "gross" | "number";
+                direction?: "asc" | "desc";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderPage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "create-order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "update-order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "cancel-order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
                 };
             };
             /** @description Error */

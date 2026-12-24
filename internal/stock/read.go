@@ -17,9 +17,12 @@ const (
 	levels = `(SELECT p.id, p.code, p.name, p.description, p.unit, p.minimum_quantity, p.track_stock,
 			p.archived_at IS NOT NULL AS archived,
 			CAST(coalesce((SELECT sum(m.quantity) FROM stock_movements AS m WHERE m.product_id = p.id), 0)
-				AS bigint) AS on_hand
-		FROM products AS p) AS l`
-	selectLevel = `SELECT id, code, name, unit, minimum_quantity, archived, on_hand,
+				AS bigint) AS on_hand,
+			coalesce(q.quantity, 0) AS promised
+		FROM products AS p
+		LEFT JOIN promised_quantities AS q ON q.product_id = p.id) AS l`
+	selectLevel = `SELECT id, code, name, unit, minimum_quantity, archived, on_hand, promised,
+			on_hand - promised AS available,
 			coalesce(on_hand < minimum_quantity, false) AS below_minimum, on_hand < 0 AS below_zero`
 	selectByID = selectLevel + ", track_stock FROM " + levels + " WHERE id = :id"
 
@@ -64,6 +67,8 @@ type Level struct {
 	Name            string           `json:"name" db:"name"`
 	Unit            string           `json:"unit" db:"unit"`
 	OnHand          amount.Quantity  `json:"on_hand" db:"on_hand"`
+	Promised        amount.Quantity  `json:"promised" db:"promised"`
+	Available       amount.Quantity  `json:"available" db:"available"`
 	MinimumQuantity *amount.Quantity `json:"minimum_quantity" db:"minimum_quantity"`
 	BelowMinimum    bool             `json:"below_minimum" db:"below_minimum"`
 	BelowZero       bool             `json:"below_zero" db:"below_zero"`

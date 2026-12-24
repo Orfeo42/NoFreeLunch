@@ -21,8 +21,8 @@ const (
 	movementsPath = "/api/v1/products/1/stock-movements"
 
 	newLoad     = `{"kind":"load","date":"2026-03-10","quantity":"2.5","reason":""}`
-	loadedLevel = `{"id":1,"code":"A","name":"Alpha","unit":"pz","on_hand":"2.5","minimum_quantity":"3",` +
-		`"below_minimum":true,"below_zero":false,"archived":false}`
+	loadedLevel = `{"id":1,"code":"A","name":"Alpha","unit":"pz","on_hand":"2.5","promised":"0",` +
+		`"available":"2.5","minimum_quantity":"3","below_minimum":true,"below_zero":false,"archived":false}`
 )
 
 func send(t *testing.T, handler http.Handler, method, path, body string) *httptest.ResponseRecorder {

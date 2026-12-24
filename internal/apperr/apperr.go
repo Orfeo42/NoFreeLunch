@@ -25,6 +25,7 @@ const (
 	ErrConflict             CodeError = "conflict"
 	ErrOutdated             CodeError = "outdated"
 	ErrVATNumberInUse       CodeError = "vat_number_in_use"
+	ErrOrderNotOpen         CodeError = "order_not_open"
 	ErrPayloadTooLarge      CodeError = "payload_too_large"
 	ErrUnsupportedMediaType CodeError = "unsupported_media_type"
 	ErrValidation           CodeError = "validation_failed"
@@ -43,6 +44,7 @@ func Codes() []CodeError {
 		ErrConflict,
 		ErrOutdated,
 		ErrVATNumberInUse,
+		ErrOrderNotOpen,
 		ErrPayloadTooLarge,
 		ErrUnsupportedMediaType,
 		ErrValidation,
@@ -59,6 +61,7 @@ const (
 	FieldAlreadyUsed     FieldCode = "already_used"
 	FieldInUse           FieldCode = "in_use"
 	FieldInvalid         FieldCode = "invalid"
+	FieldOtherYear       FieldCode = "other_year"
 	FieldOutOfRange      FieldCode = "out_of_range"
 	FieldRequired        FieldCode = "required"
 	FieldStockTooLow     FieldCode = "stock_too_low"
@@ -71,6 +74,7 @@ func FieldCodes() []FieldCode {
 		FieldAlreadyUsed,
 		FieldInUse,
 		FieldInvalid,
+		FieldOtherYear,
 		FieldOutOfRange,
 		FieldRequired,
 		FieldStockTooLow,
