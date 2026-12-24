@@ -14,6 +14,14 @@ export const INVOICES_KEY = ["invoices"] as const;
 export const INVOICE_LIST_KEY = [...INVOICES_KEY, "list"] as const;
 
 export const INVOICE_STATUSES = ["all", "draft", "issued", "cancelled"] as const;
+export const PAYMENT_STATUSES = [
+  "all",
+  "owed",
+  "unpaid",
+  "partly_paid",
+  "overdue",
+  "paid",
+] as const;
 
 export const NEW_INVOICE: Invoice = {
   id: 0,
@@ -36,6 +44,10 @@ export const NEW_INVOICE: Invoice = {
   cancel_reason: "",
   company: null,
   customer: null,
+  paid_cents: 0,
+  owed_cents: 0,
+  payment_status: null,
+  payments: [],
 };
 
 export const invoiceNumber = ({ number, year }: Pick<Invoice, "number" | "year">): string | null =>

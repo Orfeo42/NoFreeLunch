@@ -39,7 +39,7 @@ const (
 
 func reset(t *testing.T, db *sqlx.DB) *vatrate.Service {
 	t.Helper()
-	_, err := db.ExecContext(t.Context(), "TRUNCATE invoice_lines, invoices, order_lines, orders, stock_movements, products, vat_rates RESTART IDENTITY")
+	_, err := db.ExecContext(t.Context(), "TRUNCATE payments, invoice_lines, invoices, order_lines, orders, stock_movements, products, vat_rates RESTART IDENTITY")
 	require.NoError(t, err)
 	return vatrate.NewService(db)
 }

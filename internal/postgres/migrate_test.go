@@ -65,6 +65,8 @@ const (
 		"AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'closed_at')"
 	issuingQuery = "SELECT EXISTS (SELECT 1 FROM information_schema.columns " +
 		"WHERE table_name = 'stock_movements' AND column_name = 'invoice_id')"
+	paymentsQuery = "SELECT to_regclass('payments') IS NOT NULL AND to_regclass('payments_invoice') IS NOT NULL " +
+		"AND to_regclass('invoice_balances') IS NOT NULL"
 )
 
 func TestMigrate(t *testing.T) {
@@ -81,6 +83,7 @@ func TestMigrate(t *testing.T) {
 		assert.True(t, exists(t, db, stockQuery))
 		assert.True(t, exists(t, db, ordersQuery))
 		assert.True(t, exists(t, db, invoicesQuery))
+		assert.True(t, exists(t, db, paymentsQuery))
 
 		provider, err := newProvider(db)
 		require.NoError(t, err)
@@ -95,6 +98,7 @@ func TestMigrate(t *testing.T) {
 		assert.False(t, exists(t, db, stockQuery))
 		assert.False(t, exists(t, db, ordersQuery))
 		assert.False(t, exists(t, db, invoicesQuery))
+		assert.False(t, exists(t, db, paymentsQuery))
 
 		require.NoError(t, Migrate(t.Context(), db))
 		assert.True(t, exists(t, db, collationQuery))
@@ -106,6 +110,7 @@ func TestMigrate(t *testing.T) {
 		assert.True(t, exists(t, db, stockQuery))
 		assert.True(t, exists(t, db, ordersQuery))
 		assert.True(t, exists(t, db, invoicesQuery))
+		assert.True(t, exists(t, db, paymentsQuery))
 	})
 
 	t.Run("down and up again with an issued invoice", func(t *testing.T) {
@@ -124,7 +129,7 @@ func TestMigrate(t *testing.T) {
 		provider, err := newProvider(db)
 		require.NoError(t, err)
 
-		_, err = provider.Down(t.Context())
+		_, err = provider.DownTo(t.Context(), beforeIssuing)
 		require.NoError(t, err)
 
 		assert.False(t, exists(t, db, issuingQuery))

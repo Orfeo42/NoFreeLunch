@@ -24,7 +24,7 @@ const (
 	writers   = 8
 	today     = "2026-03-10"
 
-	truncate = `TRUNCATE invoice_lines, invoices, order_lines, orders, document_numbers, stock_movements, products, customers
+	truncate = `TRUNCATE payments, invoice_lines, invoices, order_lines, orders, document_numbers, stock_movements, products, customers
 		RESTART IDENTITY`
 	restoreRates = "UPDATE vat_rates SET archived_at = NULL, percentage = 2200 WHERE id = 1"
 	breakLines   = `CREATE FUNCTION refuse_line() RETURNS trigger LANGUAGE plpgsql

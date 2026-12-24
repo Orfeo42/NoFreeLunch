@@ -3,7 +3,7 @@ import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
 import { DocumentFilters } from "../documents/DocumentFilters";
 import type { ListState } from "../ui/useListParams";
-import { INVOICE_STATUSES } from "./invoice";
+import { INVOICE_STATUSES, PAYMENT_STATUSES } from "./invoice";
 
 type Props = {
   list: ListState;
@@ -11,10 +11,13 @@ type Props = {
 
 export const InvoiceFilters = ({ list }: Props): JSX.Element => {
   const { t } = useTranslation();
-  const { status = "all" } = list.filters;
+  const { status = "all", payment_status: payment = "all" } = list.filters;
 
   return (
-    <DocumentFilters list={list} otherActive={status === "all" ? 0 : 1}>
+    <DocumentFilters
+      list={list}
+      otherActive={[status, payment].filter((value) => value !== "all").length}
+    >
       <NativeSelect
         label={t("invoicesPage.status")}
         data={INVOICE_STATUSES.map((value) => ({
@@ -24,6 +27,17 @@ export const InvoiceFilters = ({ list }: Props): JSX.Element => {
         value={status}
         onChange={(event) => {
           list.setFilter("status", event.currentTarget.value);
+        }}
+      />
+      <NativeSelect
+        label={t("payments.status")}
+        data={PAYMENT_STATUSES.map((value) => ({
+          value,
+          label: t(value === "all" ? "list.all" : `payments.${value}Filter`),
+        }))}
+        value={payment}
+        onChange={(event) => {
+          list.setFilter("payment_status", event.currentTarget.value);
         }}
       />
     </DocumentFilters>

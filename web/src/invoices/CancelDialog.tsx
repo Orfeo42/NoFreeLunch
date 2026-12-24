@@ -13,7 +13,7 @@ import type { Invoice } from "./invoice";
 
 const REASON_LENGTH = 500;
 const REASON_ROWS = 3;
-const RELOADING_CODES = ["outdated", "invoice_not_issued"] as const;
+const RELOADING_CODES = ["outdated", "invoice_not_issued", "invoice_has_payments"] as const;
 
 type Props = {
   invoice: Invoice;

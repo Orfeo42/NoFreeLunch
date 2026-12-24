@@ -28,10 +28,11 @@ const (
 		"archived":false,"version":1}}],"totals":{"net_cents":300,"vat_cents":66,"gross_cents":366,
 		"vat_summary":[{"vat_rate_id":1,"percentage":"22","description":"Aliquota ordinaria",
 		"taxable_cents":300,"vat_cents":66}]},"number":null,"year":null,"issued_at":null,"cancelled_at":null,
-		"cancel_reason":"","company":null,"customer":null}`
+		"cancel_reason":"","company":null,"customer":null,"paid_cents":0,"owed_cents":0,"payment_status":null,
+		"payments":[]}`
 	listedInvoices = `{"total":1,"items":[{"id":1,"order_id":null,"order_number":null,"order_year":null,
 		"customer_id":1,"customer_name":"Acme Example","date":"2026-03-10","due_date":"2026-04-09",
-		"status":"draft","gross_cents":366,"number":null,"year":null}]}`
+		"status":"draft","gross_cents":366,"number":null,"year":null,"owed_cents":0,"payment_status":null}]}`
 )
 
 func send(t *testing.T, handler http.Handler, method, path, body string) *httptest.ResponseRecorder {
@@ -63,6 +64,14 @@ func TestRegister(t *testing.T) {
 		company := spec.Components.Schemas.Map()["Invoice"].Properties["company"]
 		assert.Equal(t, "#/components/schemas/InvoiceCompany", company.AnyOf[0].Ref)
 		assert.Equal(t, "null", company.AnyOf[1].Type)
+		assert.Equal(t, "create-payment", spec.Paths["/api/v1/invoices/{id}/payments"].Post.OperationID)
+		assert.Equal(t, "reverse-payment", spec.Paths["/api/v1/payments/{id}/reverse"].Post.OperationID)
+		assert.Equal(t, "get-customer-balance", spec.Paths["/api/v1/customers/{id}/balance"].Get.OperationID)
+		for _, name := range []string{"Invoice", "InvoiceSummary"} {
+			status := spec.Components.Schemas.Map()[name].Properties["payment_status"]
+			assert.True(t, status.Nullable)
+			assert.Equal(t, []any{"overdue", "paid", "partly_paid", "unpaid", nil}, status.Enum)
+		}
 	})
 
 	t.Run("creates, reads, lists, saves and deletes", func(t *testing.T) {
@@ -176,5 +185,68 @@ func TestRegister(t *testing.T) {
 
 		assert.Equal(t, http.StatusUnprocessableEntity, response.Code)
 		assert.Contains(t, response.Body.String(), `{"location":"body.lines[0].quantity","code":"out_of_range"}`)
+	})
+	t.Run("records and reverses payments", func(t *testing.T) {
+		ready(t, db)
+		testutil.CaptureLogs(t)
+		send(t, handler, http.MethodPost, invoicesPath, newInvoice)
+		send(t, handler, http.MethodPost, invoicePath+"/issue", `{"number":1,"version":1}`)
+		payment := `{"date":"2026-03-10","amount_cents":100,"method":"cash","note":""}`
+
+		paid := send(t, handler, http.MethodPost, invoicePath+"/payments", payment)
+		above := send(t, handler, http.MethodPost, invoicePath+"/payments",
+			strings.Replace(payment, `100`, `267`, 1))
+		refused := send(t, handler, http.MethodPost, invoicePath+"/cancel", `{"reason":"no","version":2}`)
+		listed := send(t, handler, http.MethodGet, invoicesPath+"?payment_status=owed", "")
+		balance := send(t, handler, http.MethodGet, "/api/v1/customers/1/balance", "")
+		reversed := send(t, handler, http.MethodPost, "/api/v1/payments/1/reverse", "")
+		unknown := send(t, handler, http.MethodPost, "/api/v1/payments/999/reverse", "")
+		missing := send(t, handler, http.MethodGet, "/api/v1/customers/999/balance", "")
+
+		assert.Equal(t, http.StatusCreated, paid.Code)
+		assert.Contains(t, paid.Body.String(), `"paid_cents":100,"owed_cents":266,"payment_status":"partly_paid"`)
+		assert.Contains(t, paid.Body.String(), `"payments":[{"id":1,"date":"2026-03-10","amount_cents":100,`+
+			`"method":"cash","note":"","recorded_at":"`)
+		assert.Contains(t, paid.Body.String(), `"reversed_at":null}]`)
+		assert.Contains(t, above.Body.String(), `{"location":"body.amount_cents","code":"more_than_remaining"}`)
+		assert.Equal(t, http.StatusConflict, refused.Code)
+		assert.Contains(t, refused.Body.String(), `"code":"invoice_has_payments"`)
+		assert.Contains(t, listed.Body.String(), `"owed_cents":266,"payment_status":"partly_paid"`)
+		assert.JSONEq(t, `{"invoiced_cents":366,"paid_cents":100,"owed_cents":266,"overdue_cents":0}`,
+			balance.Body.String())
+		assert.Equal(t, http.StatusOK, reversed.Code)
+		assert.Contains(t, reversed.Body.String(), `"paid_cents":0,"owed_cents":366,"payment_status":"unpaid"`)
+		assert.Equal(t, http.StatusNotFound, unknown.Code)
+		assert.Equal(t, http.StatusNotFound, missing.Code)
+	})
+
+	t.Run("records the whole rest of a very large invoice", func(t *testing.T) {
+		ready(t, db)
+		testutil.CaptureLogs(t)
+		send(t, handler, http.MethodPost, invoicesPath, strings.NewReplacer(
+			`"quantity":"2"`, `"quantity":"1000000"`,
+			`"net_unit_price":"1.5"`, `"net_unit_price":"1000"`,
+		).Replace(newInvoice))
+		send(t, handler, http.MethodPost, invoicePath+"/issue", `{"number":1,"version":1}`)
+
+		paid := send(t, handler, http.MethodPost, invoicePath+"/payments",
+			`{"date":"2026-03-10","amount_cents":122000000000,"method":"bank_receipt","note":""}`)
+
+		assert.Equal(t, http.StatusCreated, paid.Code)
+		assert.Contains(t, paid.Body.String(), `"paid_cents":122000000000,"owed_cents":0,"payment_status":"paid"`)
+		assert.Contains(t, paid.Body.String(), `"method":"bank_receipt"`)
+	})
+
+	t.Run("refused payment inputs", func(t *testing.T) {
+		testutil.CaptureLogs(t)
+
+		response := send(t, handler, http.MethodPost, invoicePath+"/payments",
+			`{"date":"soon","amount_cents":0,"method":"gold","note":""}`)
+		filtered := send(t, handler, http.MethodGet, invoicesPath+"?payment_status=none", "")
+
+		assert.Contains(t, response.Body.String(), `{"location":"body.date","code":"invalid"}`)
+		assert.Contains(t, response.Body.String(), `{"location":"body.amount_cents","code":"out_of_range"}`)
+		assert.Contains(t, response.Body.String(), `{"location":"body.method","code":"invalid"}`)
+		assert.Equal(t, http.StatusUnprocessableEntity, filtered.Code)
 	})
 }

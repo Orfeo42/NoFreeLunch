@@ -109,6 +109,8 @@ const summary = (change: Partial<InvoiceSummary> = {}): InvoiceSummary => ({
   gross_cents: 976,
   number: null,
   year: null,
+  owed_cents: 0,
+  payment_status: null,
   ...change,
 });
 

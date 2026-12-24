@@ -30,7 +30,7 @@ const (
 	dueDay      = "2026-04-09"
 	productCode = "W-1"
 
-	truncate = `TRUNCATE invoice_lines, invoices, order_lines, orders, document_numbers, stock_movements, products,
+	truncate = `TRUNCATE payments, invoice_lines, invoices, order_lines, orders, document_numbers, stock_movements, products,
 		customers RESTART IDENTITY`
 	restoreRates = "UPDATE vat_rates SET archived_at = NULL, percentage = 2200 WHERE id = 1"
 )

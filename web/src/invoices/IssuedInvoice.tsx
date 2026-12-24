@@ -23,6 +23,7 @@ import { CancelDialog } from "./CancelDialog";
 import { INVOICES_KEY, invoiceNumber } from "./invoice";
 import type { Invoice } from "./invoice";
 import { InvoiceStatusBadge } from "./InvoiceStatusBadge";
+import { Payments } from "./Payments";
 
 type Props = {
   invoice: Invoice;
@@ -37,15 +38,22 @@ export const IssuedInvoice = ({ invoice, query, focusActions }: Props): JSX.Elem
   const announce = use(AnnounceContext);
   const [cancelling, setCancelling] = useState(false);
   const actions = useRef<HTMLDivElement>(null);
-  const acted = useRef(focusActions);
   const number = invoiceNumber(invoice) ?? "";
+  const cancellable = invoice.status === "issued" && invoice.paid_cents === 0;
+  const state = `${invoice.status} ${String(cancellable)}`;
+  const shownState = useRef(focusActions ? null : state);
 
   useEffect(() => {
-    if (acted.current) {
-      acted.current = false;
-      (actions.current?.querySelector<HTMLElement>("button") ?? actions.current)?.focus();
+    if (shownState.current === state) {
+      return;
     }
-  }, [invoice.status]);
+    shownState.current = state;
+    if (document.activeElement === document.body) {
+      (actions.current?.querySelector<HTMLElement>("button") ?? actions.current)?.focus({
+        preventScroll: true,
+      });
+    }
+  }, [state]);
 
   const addressLines = (address: NonNullable<Invoice["customer"]>["address"]): string =>
     [
@@ -92,7 +100,7 @@ export const IssuedInvoice = ({ invoice, query, focusActions }: Props): JSX.Elem
       <Stack gap="lg">
         <Group ref={actions} gap="sm" tabIndex={-1}>
           <InvoiceStatusBadge status={invoice.status} />
-          {invoice.status === "issued" ? (
+          {cancellable ? (
             <Button
               variant="default"
               onClick={() => {
@@ -101,6 +109,11 @@ export const IssuedInvoice = ({ invoice, query, focusActions }: Props): JSX.Elem
             >
               {t("cancelInvoice.action")}
             </Button>
+          ) : null}
+          {invoice.status === "issued" && invoice.paid_cents > 0 ? (
+            <Text size="sm" c="dimmed">
+              {t("payments.reverseFirst")}
+            </Text>
           ) : null}
         </Group>
         {invoice.cancelled_at === null ? null : (
@@ -116,6 +129,9 @@ export const IssuedInvoice = ({ invoice, query, focusActions }: Props): JSX.Elem
             </Text>
           </Alert>
         )}
+        {invoice.status === "issued" || invoice.payments.length > 0 ? (
+          <Payments invoice={invoice} query={query} />
+        ) : null}
         <DocumentView
           details={[
             { label: t("invoicesPage.customer"), value: invoice.customer_name },
@@ -161,12 +177,10 @@ export const IssuedInvoice = ({ invoice, query, focusActions }: Props): JSX.Elem
           query={query}
           onClose={() => {
             setCancelling(false);
-            acted.current = true;
             (actions.current?.querySelector<HTMLElement>("button") ?? actions.current)?.focus();
           }}
           onCancelled={async (cancelled) => {
             setCancelling(false);
-            acted.current = true;
             await queryClient.cancelQueries({
               queryKey: recordKey(INVOICES_KEY, String(cancelled.id)),
             });
