@@ -1,0 +1,13 @@
+.note {
+  overflow-wrap: anywhere;
+  color: var(--mantine-color-dimmed);
+}
+
+.reversed {
+  color: var(--mantine-color-dimmed);
+  text-decoration: line-through;
+}
+
+.summary dd > span {
+  text-align: left;
+}

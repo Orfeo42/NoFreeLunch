@@ -1,0 +1,3 @@
+.badge > div {
+  padding-inline: calc(var(--mantine-spacing-xs) / 2);
+}

@@ -195,6 +195,27 @@ components:
         - notes
         - payment_terms_days
       type: object
+    CustomerBalance:
+      additionalProperties: false
+      properties:
+        invoiced_cents:
+          format: int64
+          type: integer
+        overdue_cents:
+          format: int64
+          type: integer
+        owed_cents:
+          format: int64
+          type: integer
+        paid_cents:
+          format: int64
+          type: integer
+      required:
+        - invoiced_cents
+        - paid_cents
+        - owed_cents
+        - overdue_cents
+      type: object
     CustomerInput:
       additionalProperties: false
       properties:
@@ -369,6 +390,26 @@ components:
           type:
             - integer
             - "null"
+        owed_cents:
+          format: int64
+          type: integer
+        paid_cents:
+          format: int64
+          type: integer
+        payment_status:
+          enum:
+            - overdue
+            - paid
+            - partly_paid
+            - unpaid
+            - null
+          type:
+            - string
+            - "null"
+        payments:
+          items:
+            $ref: "#/components/schemas/Payment"
+          type: array
         status:
           enum:
             - cancelled
@@ -406,6 +447,10 @@ components:
         - cancel_reason
         - company
         - customer
+        - paid_cents
+        - owed_cents
+        - payment_status
+        - payments
       type: object
     InvoiceCompany:
       additionalProperties: false
@@ -658,6 +703,19 @@ components:
           type:
             - integer
             - "null"
+        owed_cents:
+          format: int64
+          type: integer
+        payment_status:
+          enum:
+            - overdue
+            - paid
+            - partly_paid
+            - unpaid
+            - null
+          type:
+            - string
+            - "null"
         status:
           enum:
             - cancelled
@@ -682,6 +740,8 @@ components:
         - gross_cents
         - number
         - year
+        - owed_cents
+        - payment_status
       type: object
     InvoiceableLine:
       additionalProperties: false
@@ -982,6 +1042,73 @@ components:
         - status
         - gross_cents
       type: object
+    Payment:
+      additionalProperties: false
+      properties:
+        amount_cents:
+          format: int64
+          type: integer
+        date:
+          format: date
+          type: string
+        id:
+          format: int64
+          type: integer
+        method:
+          enum:
+            - bank_transfer
+            - card
+            - cash
+            - check
+            - other
+          type: string
+        note:
+          type: string
+        recorded_at:
+          format: date-time
+          type: string
+        reversed_at:
+          format: date-time
+          type:
+            - string
+            - "null"
+      required:
+        - id
+        - date
+        - amount_cents
+        - method
+        - note
+        - recorded_at
+        - reversed_at
+      type: object
+    PaymentInput:
+      additionalProperties: false
+      properties:
+        amount_cents:
+          format: int64
+          maximum: 99999999999
+          minimum: 1
+          type: integer
+        date:
+          format: date
+          type: string
+        method:
+          enum:
+            - bank_transfer
+            - card
+            - cash
+            - check
+            - other
+          type: string
+        note:
+          maxLength: 500
+          type: string
+      required:
+        - date
+        - amount_cents
+        - method
+        - note
+      type: object
     Problem:
       additionalProperties: false
       properties:
@@ -991,6 +1118,7 @@ components:
             - conflict
             - forbidden
             - internal_error
+            - invoice_has_payments
             - invoice_not_draft
             - invoice_not_issued
             - not_acceptable
@@ -1835,6 +1963,30 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
           description: Error
+  /api/v1/customers/{id}/balance:
+    get:
+      operationId: get-customer-balance
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerBalance"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
   /api/v1/customers/{id}/restore:
     post:
       operationId: restore-customer
@@ -1965,6 +2117,19 @@ paths:
             enum:
               - asc
               - desc
+            type: string
+        - explode: false
+          in: query
+          name: payment_status
+          schema:
+            default: all
+            enum:
+              - all
+              - overdue
+              - owed
+              - paid
+              - partly_paid
+              - unpaid
             type: string
       responses:
         "200":
@@ -2126,6 +2291,36 @@ paths:
               schema:
                 $ref: "#/components/schemas/Invoice"
           description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+  /api/v1/invoices/{id}/payments:
+    post:
+      operationId: create-payment
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentInput"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invoice"
+          description: Created
         default:
           content:
             application/problem+json:
@@ -2444,6 +2639,30 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Order"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+  /api/v1/payments/{id}/reverse:
+    post:
+      operationId: reverse-payment
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invoice"
           description: OK
         default:
           content:

@@ -84,6 +84,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/customers/{id}/balance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get-customer-balance"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/customers/{id}/restore": {
         parameters: {
             query?: never;
@@ -174,6 +190,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["issue-invoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invoices/{id}/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["create-payment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -302,6 +334,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["reopen-order"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payments/{id}/reverse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reverse-payment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -615,6 +663,16 @@ export interface components {
             /** Format: int64 */
             version: number;
         };
+        CustomerBalance: {
+            /** Format: int64 */
+            invoiced_cents: number;
+            /** Format: int64 */
+            overdue_cents: number;
+            /** Format: int64 */
+            owed_cents: number;
+            /** Format: int64 */
+            paid_cents: number;
+        };
         CustomerInput: {
             address: components["schemas"]["Address"];
             email: string;
@@ -676,6 +734,13 @@ export interface components {
             order_number: number | null;
             /** Format: int64 */
             order_year: number | null;
+            /** Format: int64 */
+            owed_cents: number;
+            /** Format: int64 */
+            paid_cents: number;
+            /** @enum {string|null} */
+            payment_status: "overdue" | "paid" | "partly_paid" | "unpaid" | null;
+            payments: components["schemas"]["Payment"][];
             /** @enum {string} */
             status: "cancelled" | "draft" | "issued";
             totals: components["schemas"]["DocumentTotals"];
@@ -776,6 +841,10 @@ export interface components {
             order_number: number | null;
             /** Format: int64 */
             order_year: number | null;
+            /** Format: int64 */
+            owed_cents: number;
+            /** @enum {string|null} */
+            payment_status: "overdue" | "paid" | "partly_paid" | "unpaid" | null;
             /** @enum {string} */
             status: "cancelled" | "draft" | "issued";
             /** Format: int64 */
@@ -888,9 +957,33 @@ export interface components {
             /** Format: int64 */
             year: number;
         };
+        Payment: {
+            /** Format: int64 */
+            amount_cents: number;
+            /** Format: date */
+            date: string;
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            method: "bank_transfer" | "card" | "cash" | "check" | "other";
+            note: string;
+            /** Format: date-time */
+            recorded_at: string;
+            /** Format: date-time */
+            reversed_at: string | null;
+        };
+        PaymentInput: {
+            /** Format: int64 */
+            amount_cents: number;
+            /** Format: date */
+            date: string;
+            /** @enum {string} */
+            method: "bank_transfer" | "card" | "cash" | "check" | "other";
+            note: string;
+        };
         Problem: {
             /** @enum {string} */
-            code: "bad_request" | "conflict" | "forbidden" | "internal_error" | "invoice_not_draft" | "invoice_not_issued" | "not_acceptable" | "not_found" | "order_invoiced" | "order_not_open" | "outdated" | "payload_too_large" | "request_timeout" | "storage_unavailable" | "unauthorized" | "unsupported_media_type" | "validation_failed" | "vat_number_in_use";
+            code: "bad_request" | "conflict" | "forbidden" | "internal_error" | "invoice_has_payments" | "invoice_not_draft" | "invoice_not_issued" | "not_acceptable" | "not_found" | "order_invoiced" | "order_not_open" | "outdated" | "payload_too_large" | "request_timeout" | "storage_unavailable" | "unauthorized" | "unsupported_media_type" | "validation_failed" | "vat_number_in_use";
             errors?: components["schemas"]["FieldError"][] | null;
             /** Format: int64 */
             status: number;
@@ -1415,6 +1508,37 @@ export interface operations {
             };
         };
     };
+    "get-customer-balance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerBalance"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     "restore-customer": {
         parameters: {
             query?: never;
@@ -1492,6 +1616,7 @@ export interface operations {
                 to?: string;
                 sort?: "customer" | "date" | "due_date" | "gross" | "number";
                 direction?: "asc" | "desc";
+                payment_status?: "all" | "overdue" | "owed" | "paid" | "partly_paid" | "unpaid";
             };
             header?: never;
             path?: never;
@@ -1699,6 +1824,41 @@ export interface operations {
         responses: {
             /** @description OK */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invoice"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "create-payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2030,6 +2190,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Order"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "reverse-payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invoice"];
                 };
             };
             /** @description Error */

@@ -17,7 +17,7 @@ const pageSize = 20
 func filter() invoice.Filter {
 	return invoice.Filter{
 		Status: invoice.StatusAll, Sort: invoice.SortDate, Direction: httpapi.Descending,
-		Paging: httpapi.Paging{Page: 1, PageSize: pageSize},
+		Paging: httpapi.Paging{Page: 1, PageSize: pageSize}, PaymentStatus: invoice.PaymentStatusAll,
 	}
 }
 

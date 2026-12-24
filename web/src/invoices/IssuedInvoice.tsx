@@ -23,6 +23,7 @@ import { CancelDialog } from "./CancelDialog";
 import { INVOICES_KEY, invoiceNumber } from "./invoice";
 import type { Invoice } from "./invoice";
 import { InvoiceStatusBadge } from "./InvoiceStatusBadge";
+import { Payments } from "./Payments";
 
 type Props = {
   invoice: Invoice;
@@ -92,7 +93,7 @@ export const IssuedInvoice = ({ invoice, query, focusActions }: Props): JSX.Elem
       <Stack gap="lg">
         <Group ref={actions} gap="sm" tabIndex={-1}>
           <InvoiceStatusBadge status={invoice.status} />
-          {invoice.status === "issued" ? (
+          {invoice.status === "issued" && invoice.paid_cents === 0 ? (
             <Button
               variant="default"
               onClick={() => {
@@ -101,6 +102,11 @@ export const IssuedInvoice = ({ invoice, query, focusActions }: Props): JSX.Elem
             >
               {t("cancelInvoice.action")}
             </Button>
+          ) : null}
+          {invoice.status === "issued" && invoice.paid_cents > 0 ? (
+            <Text size="sm" c="dimmed">
+              {t("payments.reverseFirst")}
+            </Text>
           ) : null}
         </Group>
         {invoice.cancelled_at === null ? null : (
@@ -116,6 +122,9 @@ export const IssuedInvoice = ({ invoice, query, focusActions }: Props): JSX.Elem
             </Text>
           </Alert>
         )}
+        {invoice.status === "issued" || invoice.payments.length > 0 ? (
+          <Payments invoice={invoice} query={query} />
+        ) : null}
         <DocumentView
           details={[
             { label: t("invoicesPage.customer"), value: invoice.customer_name },

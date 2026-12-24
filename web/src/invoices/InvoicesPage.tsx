@@ -17,10 +17,12 @@ import { ListPage } from "../ui/ListPage";
 import { NEW_ID } from "../ui/recordState";
 import { LIST_PAGE_SIZE, useListParams } from "../ui/useListParams";
 import { wideScreen } from "../ui/wideScreen";
-import { INVOICE_LIST_KEY, INVOICE_STATUSES, invoiceNumber } from "./invoice";
+import { INVOICE_LIST_KEY, INVOICE_STATUSES, invoiceNumber, PAYMENT_STATUSES } from "./invoice";
 import type { InvoiceSummary } from "./invoice";
 import { InvoiceFilters } from "./InvoiceFilters";
+import phone from "./InvoicesPage.module.css";
 import { InvoiceStatusBadge } from "./InvoiceStatusBadge";
+import { PaymentStatusBadge } from "./PaymentStatusBadge";
 
 const ICON_SIZE = 28;
 
@@ -30,7 +32,7 @@ export const InvoicesPage = (): JSX.Element => {
   const list = useListParams({
     sorts: ["date", "number", "due_date", "customer", "gross"],
     direction: "desc",
-    filters: { ...DOCUMENT_FILTERS, status: INVOICE_STATUSES },
+    filters: { ...DOCUMENT_FILTERS, status: INVOICE_STATUSES, payment_status: PAYMENT_STATUSES },
   });
   const { search, sort, direction, page, filters } = list;
   const invoices = useQuery({
@@ -41,6 +43,7 @@ export const InvoicesPage = (): JSX.Element => {
           query: {
             search: search === "" ? undefined : search,
             status: filters.status === "all" ? undefined : filters.status,
+            payment_status: filters.payment_status === "all" ? undefined : filters.payment_status,
             customer_id: filters.customer_id === "" ? undefined : Number(filters.customer_id),
             from: filters.from === "" ? undefined : filters.from,
             to: filters.to === "" ? undefined : filters.to,
@@ -105,8 +108,12 @@ export const InvoicesPage = (): JSX.Element => {
             {orderLink(invoice, (number) => t("ordersPage.name", { number }))}
           </Text>
           {invoice.status === "draft" ? null : (
-            <Text component="div" hiddenFrom="md">
-              <InvoiceStatusBadge status={invoice.status} />
+            <Text component="div" className={phone.badge} hiddenFrom="md">
+              {invoice.payment_status === null ? (
+                <InvoiceStatusBadge status={invoice.status} />
+              ) : (
+                <PaymentStatusBadge status={invoice.payment_status} />
+              )}
             </Text>
           )}
         </Stack>
@@ -140,12 +147,30 @@ export const InvoicesPage = (): JSX.Element => {
       render: (invoice) => <InvoiceStatusBadge status={invoice.status} />,
     },
     {
+      accessor: "payment_status",
+      title: t("payments.status"),
+      visibleMediaQuery: wideScreen,
+      render: (invoice) =>
+        invoice.payment_status === null ? null : (
+          <PaymentStatusBadge status={invoice.payment_status} />
+        ),
+    },
+    {
       accessor: "gross",
       title: t("invoicesPage.total"),
       sortable: true,
       textAlign: "right",
       noWrap: true,
       render: (invoice) => <Amount cents={invoice.gross_cents} />,
+    },
+    {
+      accessor: "owed_cents",
+      title: t("payments.owed"),
+      textAlign: "right",
+      noWrap: true,
+      visibleMediaQuery: wideScreen,
+      render: (invoice) =>
+        invoice.payment_status === null ? null : <Amount cents={invoice.owed_cents} />,
     },
   ];
 

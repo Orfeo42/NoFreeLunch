@@ -6,6 +6,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/Orfeo42/NoFreeLunch/internal/amount"
 	"github.com/Orfeo42/NoFreeLunch/internal/documentline"
 	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
 )
@@ -19,6 +20,9 @@ const (
 	cancelPath      = "/invoices/{id}/cancel"
 	nextNumberPath  = "/next-invoice-number"
 	shortagesPath   = "/invoices/{id}/stock-shortages"
+	paymentsPath    = "/invoices/{id}/payments"
+	reversalPath    = "/payments/{id}/reverse"
+	balancePath     = "/customers/{id}/balance"
 )
 
 type invoiceLineInput struct {
@@ -60,6 +64,8 @@ type listInput struct {
 	To         string            `query:"to" format:"date"`
 	Sort       Sort              `query:"sort" default:"date" enum:"customer,date,due_date,gross,number"`
 	Direction  httpapi.Direction `query:"direction" default:"desc" enum:"asc,desc"`
+
+	PaymentStatus string `query:"payment_status" default:"all" enum:"all,overdue,owed,paid,partly_paid,unpaid"`
 }
 
 type idInput struct {
@@ -125,6 +131,22 @@ type shortagesOutput struct {
 	Body stockShortages
 }
 
+type paymentInput struct {
+	Date        string        `json:"date" format:"date"`
+	AmountCents amount.Money  `json:"amount_cents" minimum:"1" maximum:"99999999999"`
+	Method      PaymentMethod `json:"method" enum:"bank_transfer,card,cash,check,other"`
+	Note        string        `json:"note" maxLength:"500"`
+}
+
+type createPaymentInput struct {
+	ID   int64 `path:"id" minimum:"1"`
+	Body paymentInput
+}
+
+type balanceOutput struct {
+	Body CustomerBalance
+}
+
 type nextNumberInput struct {
 	Year int64 `query:"year" required:"true" minimum:"2000" maximum:"2100"`
 }
@@ -165,6 +187,8 @@ func (s *Service) Register(api huma.API) {
 				Sort:       input.Sort,
 				Direction:  input.Direction,
 				Paging:     input.Paging,
+
+				PaymentStatus: PaymentStatus(input.PaymentStatus),
 			})
 			if err != nil {
 				return nil, err
@@ -187,6 +211,7 @@ func (s *Service) Register(api huma.API) {
 	s.registerRecord(api)
 	s.registerProposals(api)
 	s.registerIssuing(api)
+	s.registerPayments(api)
 }
 
 func (s *Service) registerProposals(api huma.API) {
@@ -271,6 +296,35 @@ func (s *Service) registerIssuing(api huma.API) {
 			return nil, err
 		}
 		return &shortagesOutput{Body: stockShortages{Items: found}}, nil
+	})
+}
+
+func (s *Service) registerPayments(api huma.API) {
+	httpapi.Register(api, huma.Operation{
+		OperationID: "create-payment", Method: http.MethodPost, Path: paymentsPath, DefaultStatus: http.StatusCreated,
+	}, func(ctx context.Context, input *createPaymentInput) (*invoiceOutput, error) {
+		paid, err := s.RecordPayment(ctx, input.ID, PaymentDraft(input.Body))
+		if err != nil {
+			return nil, err
+		}
+		return &invoiceOutput{Body: paid}, nil
+	})
+	httpapi.Register(api, huma.Operation{OperationID: "reverse-payment", Method: http.MethodPost, Path: reversalPath},
+		func(ctx context.Context, input *idInput) (*invoiceOutput, error) {
+			reversed, err := s.ReversePayment(ctx, input.ID)
+			if err != nil {
+				return nil, err
+			}
+			return &invoiceOutput{Body: reversed}, nil
+		})
+	httpapi.Register(api, huma.Operation{
+		OperationID: "get-customer-balance", Method: http.MethodGet, Path: balancePath,
+	}, func(ctx context.Context, input *idInput) (*balanceOutput, error) {
+		found, err := s.CustomerBalance(ctx, input.ID)
+		if err != nil {
+			return nil, err
+		}
+		return &balanceOutput{Body: found}, nil
 	})
 }
 

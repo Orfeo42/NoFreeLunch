@@ -117,7 +117,12 @@ func (s *Service) issue(ctx context.Context, tx *sqlx.Tx, id, number, version in
 	if err != nil {
 		return err
 	}
-	if err := storeIssued(ctx, tx, issuance{ID: id, Number: number, Year: date.Year()}, shown); err != nil {
+	today, err := s.today()
+	if err != nil {
+		return err
+	}
+	issued := issuance{ID: id, Number: number, Year: date.Year()}
+	if err := storeIssued(ctx, tx, recordKey{ID: id, Today: today}, issued, shown); err != nil {
 		return err
 	}
 	var sold []stock.SaleLine
@@ -204,8 +209,8 @@ func checkParties(seller company.Company, buyer customer.Customer) []apperr.Fiel
 	return fields
 }
 
-func storeIssued(ctx context.Context, tx *sqlx.Tx, issued issuance, shown document) error {
-	found, err := readRecord(ctx, tx, issued.ID)
+func storeIssued(ctx context.Context, tx *sqlx.Tx, key recordKey, issued issuance, shown document) error {
+	found, err := readRecord(ctx, tx, key)
 	if err != nil {
 		return err
 	}
@@ -240,6 +245,13 @@ func (s *Service) cancel(ctx context.Context, tx *sqlx.Tx, asked cancellation, v
 	if asked.Reason == "" {
 		return apperr.NewValidation("invalid cancellation",
 			[]apperr.FieldError{{Location: "body.reason", Code: apperr.FieldRequired}})
+	}
+	open, err := readBalance(ctx, tx, asked.ID)
+	if err != nil {
+		return err
+	}
+	if open.PaidCents > 0 {
+		return apperr.New(apperr.ErrInvoiceHasPayments, "invoice has payments")
 	}
 	if _, err := tx.NamedExecContext(ctx, cancelInvoice, asked); err != nil {
 		return apperr.Wrap(err, "store cancelled invoice")

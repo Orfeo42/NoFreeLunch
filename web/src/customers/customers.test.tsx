@@ -76,6 +76,9 @@ const respond = async (request: Request): Promise<Response> => {
       ],
     });
   }
+  if (url.pathname.endsWith("/balance")) {
+    return Response.json({ invoiced_cents: 0, paid_cents: 0, owed_cents: 0, overdue_cents: 0 });
+  }
   if (url.pathname === "/api/v1/orders" || url.pathname === "/api/v1/invoices") {
     return Response.json({ items: [], total: 0 });
   }

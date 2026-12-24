@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jmoiron/sqlx"
 
 	"github.com/Orfeo42/NoFreeLunch/internal/amount"
@@ -31,15 +32,21 @@ const (
 	orderNumber  = `coalesce(i.document_order_number, o.number)`
 	orderYear    = `coalesce(i.document_order_year, o.year)`
 
+	paymentStatusColumn = `CASE WHEN b.invoice_id IS NULL THEN NULL WHEN b.owed_cents = 0 THEN 'paid'
+			WHEN i.due_date < CAST(:today AS date) THEN 'overdue' WHEN b.paid_cents > 0 THEN 'partly_paid'
+			ELSE 'unpaid' END`
+
 	invoiceColumns = `i.id, i.order_id, ` + orderNumber + ` AS order_number, ` + orderYear + ` AS order_year,
 			i.customer_id, ` + customerName + ` AS customer_name,
 			to_char(i.invoice_date, 'YYYY-MM-DD') AS invoice_date, to_char(i.due_date, 'YYYY-MM-DD') AS due_date,
-			` + statusColumn + ` AS status, i.number, i.year`
+			` + statusColumn + ` AS status, i.number, i.year, coalesce(b.owed_cents, 0) AS owed_cents,
+			` + paymentStatusColumn + ` AS payment_status`
 	invoiceTables = ` FROM invoices AS i
 		JOIN customers AS c ON c.id = i.customer_id
-		LEFT JOIN orders AS o ON o.id = i.order_id`
+		LEFT JOIN orders AS o ON o.id = i.order_id
+		LEFT JOIN invoice_balances AS b ON b.invoice_id = i.id`
 	selectInvoice = "SELECT " + invoiceColumns + `, i.notes, i.version, i.issued_at, i.cancelled_at,
-			i.cancel_reason, i.document` + invoiceTables + `
+			i.cancel_reason, i.document, coalesce(b.paid_cents, 0) AS paid_cents` + invoiceTables + `
 		WHERE i.id = :id`
 	selectLines = `SELECT l.id, l.order_line_id, l.product_id, coalesce(p.code, '') AS product_code,
 			l.description, l.quantity, l.unit, l.net_unit_price,
@@ -56,6 +63,8 @@ const (
 		WHERE (CAST(:customer_id AS bigint) = 0 OR i.customer_id = :customer_id)
 			AND (CAST(:order_id AS bigint) = 0 OR i.order_id = :order_id)
 			AND (:status = 'all' OR :status = ` + statusColumn + `)
+			AND (:payment_status = 'all' OR (:payment_status = 'owed' AND b.owed_cents > 0)
+				OR :payment_status = ` + paymentStatusColumn + `)
 			AND i.invoice_date BETWEEN CAST(:from_date AS date) AND CAST(:to_date AS date)
 			AND (:search = '' OR
 				contains_all_words(concat_ws(' ', ` + customerName + `, i.notes,
@@ -120,6 +129,11 @@ type Invoice struct {
 	CancelReason string                 `json:"cancel_reason" db:"cancel_reason"`
 	Company      *InvoiceCompany        `json:"company" db:"-"`
 	Customer     *InvoiceCustomer       `json:"customer" db:"-"`
+	PaidCents    amount.Money           `json:"paid_cents" db:"paid_cents"`
+	OwedCents    amount.Money           `json:"owed_cents" db:"owed_cents"`
+
+	PaymentStatus *PaymentStatus `json:"payment_status" db:"payment_status"`
+	Payments      []Payment      `json:"payments" db:"-" nullable:"false"`
 }
 
 type InvoiceCompany struct {
@@ -173,6 +187,9 @@ type Summary struct {
 	GrossCents   amount.Money `json:"gross_cents" db:"gross_cents"`
 	Number       *int64       `json:"number" db:"number"`
 	Year         *int64       `json:"year" db:"year"`
+	OwedCents    amount.Money `json:"owed_cents" db:"owed_cents"`
+
+	PaymentStatus *PaymentStatus `json:"payment_status" db:"payment_status"`
 }
 
 type Filter struct {
@@ -185,6 +202,8 @@ type Filter struct {
 	Sort       Sort
 	Direction  httpapi.Direction
 	Paging     httpapi.Paging
+
+	PaymentStatus PaymentStatus
 }
 
 type Page struct {
@@ -203,9 +222,21 @@ type listQuery struct {
 	Direction  httpapi.Direction `db:"direction"`
 	Limit      int               `db:"limit"`
 	Offset     int               `db:"offset"`
+
+	PaymentStatus PaymentStatus `db:"payment_status"`
+	Today         string        `db:"today"`
+}
+
+type recordKey struct {
+	ID    int64  `db:"id"`
+	Today string `db:"today"`
 }
 
 func (s *Service) List(ctx context.Context, filter Filter) (Page, error) {
+	today, err := s.today()
+	if err != nil {
+		return Page{}, err
+	}
 	bound := listQuery{
 		Search:     filter.Search,
 		CustomerID: filter.CustomerID,
@@ -217,6 +248,9 @@ func (s *Service) List(ctx context.Context, filter Filter) (Page, error) {
 		Direction:  filter.Direction,
 		Limit:      filter.Paging.Limit(),
 		Offset:     filter.Paging.Offset(),
+
+		PaymentStatus: filter.PaymentStatus,
+		Today:         today,
 	}
 	if filter.From != "" {
 		bound.From = max(filter.From, beforeEveryInvoice)
@@ -229,21 +263,31 @@ func (s *Service) List(ctx context.Context, filter Filter) (Page, error) {
 		return Page{}, apperr.Wrap(err, "bind invoice count")
 	}
 	page := Page{Items: []Summary{}}
-	if err := s.db.GetContext(ctx, &page.Total, query, args...); err != nil {
+	planned := append([]any{pgx.QueryExecModeCacheDescribe}, args...)
+	if err := s.db.GetContext(ctx, &page.Total, query, planned...); err != nil {
 		return Page{}, apperr.Wrap(err, "count invoices")
 	}
 	query, args, err = s.db.BindNamed(selectInvoices, bound)
 	if err != nil {
 		return Page{}, apperr.Wrap(err, "bind invoices")
 	}
-	if err := s.db.SelectContext(ctx, &page.Items, query, args...); err != nil {
+	planned = append([]any{pgx.QueryExecModeCacheDescribe}, args...)
+	if err := s.db.SelectContext(ctx, &page.Items, query, planned...); err != nil {
 		return Page{}, apperr.Wrap(err, "read invoices")
 	}
 	return page, nil
 }
 
 func (s *Service) Get(ctx context.Context, id int64) (Invoice, error) {
-	found, err := readRecord(ctx, s.db, id)
+	today, err := s.today()
+	if err != nil {
+		return Invoice{}, err
+	}
+	found, err := readRecord(ctx, s.db, recordKey{ID: id, Today: today})
+	if err != nil {
+		return Invoice{}, err
+	}
+	found.Payments, err = readPayments(ctx, s.db, id)
 	if err != nil {
 		return Invoice{}, err
 	}
@@ -274,8 +318,8 @@ func fromDocument(found record) (Invoice, error) {
 	return issued, nil
 }
 
-func readRecord(ctx context.Context, queryer sqlx.QueryerContext, id int64) (record, error) {
-	query, args, err := sqlx.BindNamed(sqlx.DOLLAR, selectInvoice, header{ID: id})
+func readRecord(ctx context.Context, queryer sqlx.QueryerContext, key recordKey) (record, error) {
+	query, args, err := sqlx.BindNamed(sqlx.DOLLAR, selectInvoice, key)
 	if err != nil {
 		return record{}, apperr.Wrap(err, "bind invoice")
 	}
