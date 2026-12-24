@@ -10,7 +10,8 @@ The work is tracked in the [issues](https://github.com/Orfeo42/NoFreeLunch/issue
 - Docker with Compose
 - [just](https://github.com/casey/just)
 - [golangci-lint](https://golangci-lint.run) 2.16.0
-- [Helm](https://helm.sh), only for `just chart`
+- [Helm](https://helm.sh), only for `just chart` and the kind recipes
+- [kind](https://kind.sigs.k8s.io), `kubectl` and `openssl`, only for the kind recipes
 
 ## Setup
 
@@ -119,7 +120,7 @@ After the first release the GHCR packages (image and chart) must be public, or t
 
 The application connects as `nofreelunch`, which is not a superuser, cannot create roles or databases, and owns only its own database.
 
-The `postgres` superuser has no password, so it cannot log in from another pod. From inside the PostgreSQL pod it needs none, through the local socket or the loopback address: whoever may `exec` or `port-forward` into that pod is a superuser. The commands below assume that the release and the namespace are both named `nofreelunch`:
+The `postgres` superuser has no password, so it cannot log in from another pod. From inside the PostgreSQL pod it needs none, through the local socket or the loopback address: whoever may `exec` or `port-forward` into that pod is a superuser. The commands below assume that the release and the namespace are both named `nofreelunch`. They act on the current `kubectl` context, so check it first with `kubectl config current-context`:
 
 ```sh
 kubectl -n nofreelunch exec -it nofreelunch-postgres-0 -- psql -U postgres -d postgres
@@ -163,6 +164,13 @@ A local [kind](https://kind.sigs.k8s.io) cluster named `nofreelunch`, with its o
 | `just kind-down` | Deletes the cluster and its data |
 
 `just kind-deploy` creates the database Secret with a random password the first time.
+
+To use `kubectl` or `helm` on this cluster, set its kubeconfig in that shell:
+
+```sh
+export KUBECONFIG=~/.kube/kind-nofreelunch.yaml
+kubectl -n nofreelunch get pods
+```
 
 ## Release
 

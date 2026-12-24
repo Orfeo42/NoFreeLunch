@@ -76,8 +76,8 @@ _migrate action: check-env
     #!/usr/bin/env bash
     set -euo pipefail
     goose_version="$(go list -m -f '{{{{.Version}}' github.com/pressly/goose/v3)"
-    export PGHOST="${POSTGRES_HOST}" PGPORT="${POSTGRES_PORT}" PGUSER="${POSTGRES_USER}"
-    export PGPASSWORD="${POSTGRES_PASSWORD}" PGDATABASE="${POSTGRES_DB}" PGSSLMODE="${POSTGRES_SSLMODE:-require}"
+    export PGHOST="${POSTGRES_HOST:?}" PGPORT="${POSTGRES_PORT:?}" PGUSER="${POSTGRES_USER:?}"
+    export PGPASSWORD="${POSTGRES_PASSWORD:?}" PGDATABASE="${POSTGRES_DB:?}" PGSSLMODE="${POSTGRES_SSLMODE:-require}"
     go run "github.com/pressly/goose/v3/cmd/goose@${goose_version}" \
         -dir internal/postgres/migrations postgres "" {{ action }}
 

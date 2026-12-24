@@ -85,6 +85,7 @@ controllers:
               httpGet:
                 path: /readyz
                 port: 8081
+              timeoutSeconds: 3
           liveness:
             enabled: true
             custom: true
@@ -133,6 +134,7 @@ controllers:
             spec:
               exec:
                 command: [pg_isready, -h, 127.0.0.1, -U, nofreelunch, -d, nofreelunch]
+              timeoutSeconds: 5
               failureThreshold: 30
           readiness:
             enabled: true
@@ -140,12 +142,14 @@ controllers:
             spec:
               exec:
                 command: [pg_isready, -h, 127.0.0.1, -U, nofreelunch, -d, nofreelunch]
+              timeoutSeconds: 5
           liveness:
             enabled: true
             custom: true
             spec:
               exec:
                 command: [pg_isready, -h, 127.0.0.1, -U, nofreelunch, -d, nofreelunch]
+              timeoutSeconds: 5
         resources:
           requests:
             cpu: 50m
