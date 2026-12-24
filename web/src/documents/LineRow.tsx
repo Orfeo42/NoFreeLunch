@@ -90,7 +90,7 @@ const Row = ({ index, line, amount, rates, errors, onChange, onRemove }: Props):
                       product.net_unit_price,
                       i18n.resolvedLanguage ?? "it",
                     ),
-                    vat_rate_id: String(product.vat_rate.id),
+                    vat_rate_id: product.vat_rate.archived ? "" : String(product.vat_rate.id),
                     picked_rate: product.vat_rate,
                   },
             );

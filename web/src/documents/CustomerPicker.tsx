@@ -14,12 +14,14 @@ import { PICKER_SIZE, usePickerSearch } from "./usePickerSearch";
 type Props = SearchSelectProps & {
   value: number | null;
   known?: { id: number; name: string };
+  withArchived?: boolean;
   onChange: (id: number | null) => void;
 };
 
 export const CustomerPicker = ({
   value,
   known,
+  withArchived = false,
   placeholder,
   onChange,
   ...field
@@ -52,13 +54,13 @@ export const CustomerPicker = ({
   const unnamed = value !== null && name === undefined;
   const picker = usePickerSearch(name ?? "");
   const customers = useQuery({
-    queryKey: [...CUSTOMERS_KEY, "list", "picker", picker.term],
+    queryKey: [...CUSTOMERS_KEY, "list", "picker", withArchived, picker.term],
     queryFn: async ({ signal }) => {
       const { data, response } = await api.GET("/api/v1/customers", {
         params: {
           query: {
             search: picker.term === "" ? undefined : picker.term,
-            status: "active",
+            status: withArchived ? "all" : "active",
             page_size: PICKER_SIZE,
           },
         },

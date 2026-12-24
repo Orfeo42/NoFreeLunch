@@ -58,6 +58,7 @@ export const OrderFilters = ({ list }: Props): JSX.Element => {
             label={t("ordersPage.customer")}
             placeholder={t("ordersPage.anyCustomer")}
             clearable
+            withArchived
             value={customer === "" ? null : Number(customer)}
             onChange={(id) => {
               list.setFilter("customer_id", id === null ? "" : String(id));

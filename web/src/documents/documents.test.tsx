@@ -261,6 +261,18 @@ describe("DocumentLines", () => {
     expect(field("Prezzo netto, riga 1")).toHaveValue("1,2345");
   });
 
+  it("leaves the rate open when the one of the chosen product is archived", async () => {
+    const user = userEvent.setup();
+    server.product = { ...SCREW, vat_rate: rate(3, "4", true) };
+    testRender(<Editor initial={[line({ description: "" })]} />);
+
+    await user.click(product(1));
+    await user.click(await screen.findByRole("option", { name: "V1 - Vite" }));
+
+    expect(field("Descrizione, riga 1")).toHaveValue("Vite");
+    expect(rates(1)).toHaveValue("");
+  });
+
   it("searches for what is typed on a saved line, without asking for its product", async () => {
     const user = userEvent.setup();
     testRender(<Editor initial={[line({ product_id: 7, product_code: "V1" })]} />);
@@ -499,6 +511,16 @@ describe("CustomerPicker", () => {
 
     expect(screen.getByRole("status")).toHaveTextContent("2");
     expect(picker()).toHaveValue("Beta");
+  });
+
+  it("offers archived customers only when asked to", async () => {
+    const user = userEvent.setup();
+    testRender(<CustomerPicker label="Cliente" withArchived value={null} onChange={vi.fn()} />);
+
+    await user.click(picker());
+    await screen.findByRole("option", { name: "Alfa" });
+
+    expect(server.queries.at(-1)).toBe("?status=all&page_size=20");
   });
 
   it("says when there are more results", async () => {
