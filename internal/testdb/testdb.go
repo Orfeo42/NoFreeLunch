@@ -17,7 +17,7 @@ import (
 const (
 	singleConnection    = 1
 	parallelConnections = 10
-	hangTimeout         = 30 * time.Second
+	hangTimeout         = 15 * time.Second
 	hangProbeInterval   = time.Second
 )
 

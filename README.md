@@ -49,7 +49,7 @@ The container image contains the built interface and the application serves it.
 | Command | Expected result |
 | --- | --- |
 | `curl -i http://localhost:8101/healthz` | 200, the process is up |
-| `curl -i http://localhost:8101/readyz` | 200, the database is reachable (503 otherwise) |
+| `curl -i http://localhost:8101/readyz` | 200, the database answers and a connection is free within 2 seconds (503 otherwise) |
 | `curl -i http://localhost:8100/api/v1/version` | 200, the version (`dev` locally) |
 
 The ports are the ones set in `.env.example`.
