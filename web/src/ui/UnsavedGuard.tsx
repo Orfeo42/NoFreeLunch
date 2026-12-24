@@ -2,8 +2,9 @@ import { Button, Group, Modal, Stack, Text } from "@mantine/core";
 import { useCallback, useEffect, useRef } from "react";
 import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
-import { useBlocker } from "react-router";
+import { NavigationType, useBlocker } from "react-router";
 import type { BlockerFunction } from "react-router";
+import { CREATED_STATE } from "./recordState";
 
 type Props = {
   unsaved: boolean;
@@ -14,8 +15,10 @@ export const UnsavedGuard = ({ unsaved }: Props): JSX.Element | null => {
   const origin = useRef<Element | null>(null);
   const blocker = useBlocker(
     useCallback<BlockerFunction>(
-      ({ currentLocation, nextLocation }) => {
-        const leaving = unsaved && currentLocation.pathname !== nextLocation.pathname;
+      ({ currentLocation, nextLocation, historyAction }) => {
+        const created =
+          historyAction === NavigationType.Replace && nextLocation.state === CREATED_STATE;
+        const leaving = unsaved && !created && currentLocation.pathname !== nextLocation.pathname;
         if (leaving) {
           origin.current = document.activeElement;
         }

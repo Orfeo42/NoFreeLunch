@@ -9,6 +9,7 @@ type Props = {
   error?: ReactNode;
   unit?: string;
   ref?: Ref<HTMLInputElement>;
+  path?: string;
 };
 
 export const WholeNumberInput = ({
@@ -19,9 +20,11 @@ export const WholeNumberInput = ({
   error,
   unit,
   ref,
+  path,
 }: Props): JSX.Element => (
   <TextInput
     ref={ref}
+    data-path={path}
     type="text"
     inputMode="numeric"
     autoComplete="off"

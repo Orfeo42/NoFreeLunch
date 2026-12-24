@@ -1,0 +1,105 @@
+import { act, screen } from "@testing-library/react";
+import type { JSX } from "react";
+import { describe, expect, it } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { testRoutes } from "./testRender";
+import { useListParams } from "./useListParams";
+import type { ListState } from "./useListParams";
+
+const CHANGES: Record<string, (list: ListState) => void> = {
+  all: (list) => {
+    list.setStatus("all");
+  },
+  second: (list) => {
+    list.setPage(2);
+  },
+  byCity: (list) => {
+    list.setSort({ field: "city", direction: "desc" });
+  },
+  byName: (list) => {
+    list.setSort({ field: "name", direction: "asc" });
+  },
+  clear: (list) => {
+    list.clear();
+  },
+  search: (list) => {
+    list.setSearch("ab");
+  },
+};
+
+const Harness = (): JSX.Element => {
+  const list = useListParams(["name", "city"]);
+  const { search, status, sort, direction, page } = list;
+
+  return (
+    <>
+      <output>{JSON.stringify({ search, status, sort, direction, page })}</output>
+      {Object.entries(CHANGES).map(([name, run]) => (
+        <button
+          key={name}
+          type="button"
+          onClick={() => {
+            run(list);
+          }}
+        >
+          {name}
+        </button>
+      ))}
+    </>
+  );
+};
+
+const open = (path: string): ReturnType<typeof testRoutes> =>
+  testRoutes([{ path: "*", element: <Harness /> }], path);
+
+const shown = (): unknown => JSON.parse(screen.getByRole("status").textContent);
+
+const change = async (name: string): Promise<void> => {
+  await userEvent.setup().click(screen.getByRole("button", { name }));
+};
+
+const DEFAULTS = { search: "", status: "active", sort: "name", direction: "asc", page: 1 };
+
+describe("useListParams", () => {
+  it("reads the state from the address", () => {
+    open("/?search=abc&status=archived&sort=city&direction=desc&page=3");
+
+    expect(shown()).toEqual({
+      search: "abc",
+      status: "archived",
+      sort: "city",
+      direction: "desc",
+      page: 3,
+    });
+  });
+
+  it("falls back to the defaults for invalid values", () => {
+    open(`/?search=${"a".repeat(101)}&status=x&sort=email&direction=up&page=0`);
+
+    expect(shown()).toEqual(DEFAULTS);
+  });
+
+  it("leaves defaults out and goes to page 1 when the choice changes", async () => {
+    const { router } = open("/?page=3");
+
+    await change("all");
+    expect(router.state.location.search).toBe("?status=all");
+    await change("second");
+    await change("byCity");
+    expect(router.state.location.search).toBe("?status=all&sort=city&direction=desc");
+    await change("byName");
+    await change("clear");
+    expect(router.state.location.search).toBe("");
+    expect(shown()).toEqual(DEFAULTS);
+  });
+
+  it("replaces the history entry for the search and adds one for the rest", async () => {
+    const { router } = open("/?status=all");
+
+    await change("second");
+    await change("search");
+    await act(() => router.navigate(-1));
+
+    expect(shown()).toEqual({ ...DEFAULTS, status: "all" });
+  });
+});

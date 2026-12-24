@@ -82,3 +82,63 @@ func TestPagingOffset(t *testing.T) {
 		assert.Equal(t, math.MaxInt, paging.Offset())
 	})
 }
+
+type listingInput struct {
+	httpapi.StatusFilter
+	httpapi.SortDirection
+}
+
+func listed(api huma.API) {
+	httpapi.Register(api, huma.Operation{OperationID: "probe", Method: http.MethodGet, Path: "/probe"},
+		func(_ context.Context, input *listingInput) (*probeOutput, error) {
+			return &probeOutput{Body: probeBody{Value: string(input.Status) + " " + string(input.Direction)}}, nil
+		})
+}
+
+func assertListing(t *testing.T, query, want string) {
+	t.Helper()
+	handler, _ := httpapi.New(version, listed)
+
+	response := get(t.Context(), handler, probe+query)
+
+	assert.JSONEq(t, `{"value":"`+want+`"}`, response.Body.String())
+}
+
+func assertListingRefused(t *testing.T, query, location string) {
+	t.Helper()
+	testutil.CaptureLogs(t)
+	handler, _ := httpapi.New(version, listed)
+
+	response := get(t.Context(), handler, probe+query)
+
+	assert.Equal(t, []apperr.FieldError{{Location: location, Code: apperr.FieldInvalid}},
+		decodeProblem(t, response).Errors)
+}
+
+func TestStatusFilter(t *testing.T) {
+	t.Run("defaults to the active records", func(t *testing.T) {
+		assertListing(t, "", "active asc")
+	})
+
+	t.Run("archived", func(t *testing.T) {
+		assertListing(t, "?status=archived", "archived asc")
+	})
+
+	t.Run("all", func(t *testing.T) {
+		assertListing(t, "?status=all", "all asc")
+	})
+
+	t.Run("unknown status", func(t *testing.T) {
+		assertListingRefused(t, "?status=deleted", "query.status")
+	})
+}
+
+func TestSortDirection(t *testing.T) {
+	t.Run("descending", func(t *testing.T) {
+		assertListing(t, "?direction=desc", "active desc")
+	})
+
+	t.Run("unknown direction", func(t *testing.T) {
+		assertListingRefused(t, "?direction=up", "query.direction")
+	})
+}

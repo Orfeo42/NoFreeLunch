@@ -24,6 +24,7 @@ const (
 	ErrRequestTimeout       CodeError = "request_timeout"
 	ErrConflict             CodeError = "conflict"
 	ErrOutdated             CodeError = "outdated"
+	ErrVATNumberInUse       CodeError = "vat_number_in_use"
 	ErrPayloadTooLarge      CodeError = "payload_too_large"
 	ErrUnsupportedMediaType CodeError = "unsupported_media_type"
 	ErrValidation           CodeError = "validation_failed"
@@ -40,6 +41,7 @@ func Codes() []CodeError {
 		ErrRequestTimeout,
 		ErrConflict,
 		ErrOutdated,
+		ErrVATNumberInUse,
 		ErrPayloadTooLarge,
 		ErrUnsupportedMediaType,
 		ErrValidation,
@@ -52,6 +54,7 @@ func Codes() []CodeError {
 type FieldCode string
 
 const (
+	FieldAlreadyUsed     FieldCode = "already_used"
 	FieldInvalid         FieldCode = "invalid"
 	FieldOutOfRange      FieldCode = "out_of_range"
 	FieldRequired        FieldCode = "required"
@@ -61,6 +64,7 @@ const (
 
 func FieldCodes() []FieldCode {
 	codes := []FieldCode{
+		FieldAlreadyUsed,
 		FieldInvalid,
 		FieldOutOfRange,
 		FieldRequired,
