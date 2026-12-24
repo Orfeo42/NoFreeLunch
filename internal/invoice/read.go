@@ -29,7 +29,7 @@ const (
 
 	paymentStatusColumn = `CASE WHEN b.invoice_id IS NULL THEN NULL WHEN b.owed_cents = 0 THEN 'paid'
 			WHEN i.kind = 'credit_note' THEN 'credit_left'
-			WHEN i.due_date < CAST(:today AS date) THEN 'overdue' WHEN b.paid_cents > 0 THEN 'partly_paid'
+			WHEN i.due_date < CAST(:today AS date) THEN 'overdue' WHEN b.owed_cents < i.gross_cents THEN 'partly_paid'
 			ELSE 'unpaid' END`
 
 	invoiceColumns = `i.id, i.kind, i.order_id, ` + orderNumber + ` AS order_number, ` + orderYear + ` AS order_year,

@@ -52,7 +52,7 @@ func TestRecordCreditUse(t *testing.T) {
 		assert.Nil(t, back.CreditUses[0].InvoiceID)
 		assert.Nil(t, back.CreditUses[0].InvoiceNumber)
 		assert.Equal(t, "offset", back.CreditUses[1].Note)
-		assert.Equal(t, rest, get(t, service, other.ID).OwedCents)
+		assertMoney(t, get(t, service, other.ID), invoice.PaymentStatusPartlyPaid, 0, rest)
 		assert.Equal(t, invoice.CustomerBalance{
 			InvoicedCents: -gross, PaidCents: -part, OwedCents: rest, CreditCents: 2*gross - 2*part,
 		}, balance)
