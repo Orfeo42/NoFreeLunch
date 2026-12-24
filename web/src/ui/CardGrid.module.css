@@ -17,7 +17,7 @@
     grid-column: span 2;
   }
 
-  .grid:not(:has(> [data-wide]:not(:last-child))) > :last-child:nth-child(odd) {
+  .grid > :last-child:nth-child(odd) {
     grid-column: span 2;
   }
 }
@@ -31,11 +31,11 @@
     grid-column: span 2;
   }
 
-  .grid:not(:has(> [data-wide]:not(:last-child))) > :last-child:nth-child(3n + 1) {
+  .grid > :last-child:nth-child(3n + 1) {
     grid-column: span 3;
   }
 
-  .grid:not(:has(> [data-wide]:not(:last-child))) > :last-child:nth-child(3n + 2) {
+  .grid > :last-child:nth-child(3n + 2) {
     grid-column: span 2;
   }
 }
