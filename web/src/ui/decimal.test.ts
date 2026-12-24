@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { i18n } from "../i18n/i18n";
 import { decimalText, parseDecimal } from "./decimal";
+import { decimalError } from "./decimalError";
 import { formatAmount, formatPrice, formatQuantity } from "./format";
 
 const CENTS_DECIMALS = 2;
@@ -31,7 +32,6 @@ describe("parseDecimal in Italian", () => {
     ["12,50", "12.50"],
     ["12.50", "12.50"],
     ["12.5", "12.5"],
-    ["1.234", "1234"],
     ["1.234,56", "1234.56"],
     ["1234,56", "1234.56"],
     ["1234.56", "1234.56"],
@@ -57,6 +57,8 @@ describe("parseDecimal in Italian", () => {
     "1.23.456",
     "1234.567",
     "0.125",
+    "1.234",
+    "999.999",
     "12.3456",
     "1,23456",
     "1 234",
@@ -73,14 +75,13 @@ describe("parseDecimal in English", () => {
     ["0.29", "0.29"],
     ["12,50", "12.50"],
     ["12,5", "12.5"],
-    ["1,234", "1234"],
     ["1,234.56", "1234.56"],
     ["1234.567", "1234.567"],
   ])("reads %j as %s", (text, value) => {
     expect(parseDecimal(text, PRICE_DECIMALS, "en")).toBe(value);
   });
 
-  it.each(["1.234,56", "0,125", "12,34.5", ".5", "5."])("refuses %j", (text) => {
+  it.each(["1.234,56", "1,234", "0,125", "12,34.5", ".5", "5."])("refuses %j", (text) => {
     expect(parseDecimal(text, PRICE_DECIMALS, "en")).toBeNull();
   });
 });
@@ -89,6 +90,7 @@ describe("parseDecimal", () => {
   it("refuses more decimals than allowed instead of rounding", () => {
     expect(parseDecimal("1,234", CENTS_DECIMALS, "en")).toBe("1234");
     expect(parseDecimal("1.234", CENTS_DECIMALS, "en")).toBeNull();
+    expect(parseDecimal("1.234", CENTS_DECIMALS, "it")).toBe("1234");
     expect(parseDecimal("1,2345", QUANTITY_DECIMALS, "it")).toBeNull();
     expect(parseDecimal("1,5", 0, "it")).toBeNull();
   });
@@ -114,6 +116,22 @@ describe("parseDecimal", () => {
     }
 
     expect(found).toEqual([]);
+  });
+});
+
+describe("decimalError", () => {
+  it("explains a number that could be thousands or decimals", async () => {
+    await i18n.changeLanguage("it");
+    expect(decimalError(" 1.879 ", PRICE_DECIMALS, "it")).toBe(
+      "Non è chiaro se sono migliaia o decimali: scrivi 1879 oppure 1,879.",
+    );
+    expect(decimalError("1.879", CENTS_DECIMALS, "it")).toBeNull();
+    expect(decimalError("1,879", PRICE_DECIMALS, "it")).toBeNull();
+    expect(decimalError("abc", PRICE_DECIMALS, "it")).toBe("Valore non valido.");
+    await i18n.changeLanguage("en");
+    expect(decimalError("1,879", PRICE_DECIMALS, "en")).toBe(
+      "Thousands or decimals? Write 1879 or 1.879.",
+    );
   });
 });
 

@@ -47,7 +47,8 @@ const (
 	lockProduct = "SELECT id, vat_rate_id, version FROM products WHERE id = :id FOR UPDATE"
 	lockVatRate = "SELECT archived_at IS NOT NULL FROM vat_rates WHERE id = :vat_rate_id FOR SHARE"
 	selectTaken = `SELECT EXISTS (SELECT 1 FROM products
-		WHERE lower(code COLLATE italian) = lower(CAST(:code AS text) COLLATE italian) AND id <> :id)`
+		WHERE lower(code COLLATE italian) COLLATE "C" = lower(CAST(:code AS text) COLLATE italian) COLLATE "C"
+			AND id <> :id)`
 	insertProduct = `INSERT INTO products (code, name, description, unit, net_unit_price, vat_rate_id, kind, track_stock)
 		VALUES (:code, :name, :description, :unit, :net_unit_price, :vat_rate_id, :kind, :track_stock)
 		RETURNING id`

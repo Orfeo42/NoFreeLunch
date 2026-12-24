@@ -293,6 +293,9 @@ export const italian = {
     vat_number_in_use: "Un altro cliente attivo ha la stessa partita IVA.",
     validation_failed: "Alcuni dati non sono validi.",
   } satisfies Record<ProblemCode, string>,
+  decimalInput: {
+    ambiguous: "Non è chiaro se sono migliaia o decimali: scrivi {{whole}} oppure {{decimal}}.",
+  },
   fieldErrors: {
     already_used: "Valore già usato.",
     in_use: "Valore in uso: non si può modificare.",

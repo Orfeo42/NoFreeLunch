@@ -12,15 +12,17 @@ CREATE TABLE IF NOT EXISTS vat_rates (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS vat_rates_active_key
-    ON vat_rates (percentage, lower(description COLLATE italian), lower(exemption_reason COLLATE italian))
+    ON vat_rates (percentage, (lower(description COLLATE italian) COLLATE "C"),
+        (lower(exemption_reason COLLATE italian) COLLATE "C"))
     WHERE archived_at IS NULL;
 
 INSERT INTO vat_rates (percentage, description)
-VALUES (2200, 'Aliquota ordinaria'),
+SELECT seed.percentage, seed.description
+FROM (VALUES (2200, 'Aliquota ordinaria'),
     (1000, 'Aliquota ridotta 10%'),
     (500, 'Aliquota ridotta 5%'),
-    (400, 'Aliquota minima 4%')
-ON CONFLICT DO NOTHING;
+    (400, 'Aliquota minima 4%')) AS seed (percentage, description)
+WHERE NOT EXISTS (SELECT 1 FROM vat_rates);
 
 CREATE TABLE IF NOT EXISTS products (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -39,7 +41,7 @@ CREATE TABLE IF NOT EXISTS products (
     CONSTRAINT products_stock_only_for_goods CHECK (NOT track_stock OR kind = 'goods')
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS products_code_key ON products (lower(code COLLATE italian));
+CREATE UNIQUE INDEX IF NOT EXISTS products_code_key ON products ((lower(code COLLATE italian) COLLATE "C"));
 
 CREATE INDEX IF NOT EXISTS products_vat_rate ON products (vat_rate_id);
 

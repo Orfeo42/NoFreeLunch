@@ -67,7 +67,7 @@ export const VatRatesPage = (): JSX.Element => {
   });
 
   useEffect(() => {
-    if (focused === null) {
+    if (focused === null || document.activeElement?.closest('[role="dialog"]')) {
       return;
     }
     const inRow =

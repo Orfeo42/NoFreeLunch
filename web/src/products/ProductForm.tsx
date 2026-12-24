@@ -25,6 +25,7 @@ import { i18n } from "../i18n/i18n";
 import { ArchiveActions } from "../ui/ArchiveActions";
 import type { ArchiveAction } from "../ui/ArchiveActions";
 import { decimalText, parseDecimal } from "../ui/decimal";
+import { decimalError } from "../ui/decimalError";
 import { DecimalInput } from "../ui/DecimalInput";
 import { formatPercentage } from "../ui/format";
 import { PageHeader } from "../ui/PageHeader";
@@ -76,9 +77,7 @@ const rules = (options: VatRate[]): FormValidateInput<ProductValues> => {
       if (value.trim() === "") {
         return required;
       }
-      return parseDecimal(value, PRICE_DECIMALS, language()) === null
-        ? i18n.t("fieldErrors.invalid")
-        : null;
+      return decimalError(value, PRICE_DECIMALS, language());
     },
     vat_rate_id: (value) => (options.some((rate) => String(rate.id) === value) ? null : required),
   };

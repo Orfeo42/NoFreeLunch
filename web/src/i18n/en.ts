@@ -271,6 +271,9 @@ export const english: typeof italian = {
     vat_number_in_use: "Another active customer has the same VAT number.",
     validation_failed: "Some of the data is not valid.",
   },
+  decimalInput: {
+    ambiguous: "Thousands or decimals? Write {{whole}} or {{decimal}}.",
+  },
   fieldErrors: {
     already_used: "This value is already used.",
     in_use: "This value is in use and cannot be changed.",

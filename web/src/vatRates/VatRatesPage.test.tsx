@@ -367,6 +367,54 @@ describe("VatRatesPage", () => {
     });
   });
 
+  it("stays open while saving and shows the saved rate", async () => {
+    const user = await open();
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      if (input instanceof Request && input.method === "PUT") {
+        await held;
+      }
+      return await answer(input);
+    });
+    await edit(user, "Aliquota ordinaria");
+    await user.type(description(), " nuova");
+    await user.click(button("Salva"));
+
+    await user.keyboard("{Escape}");
+    expect(screen.getAllByRole("dialog", { hidden: true })).toHaveLength(1);
+    release();
+
+    await closed();
+    expect(await screen.findByText("Aliquota ordinaria nuova")).toBeInTheDocument();
+  });
+
+  it("does not take the focus from a dialog opened in the meantime", async () => {
+    const user = await open();
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await edit(user, "Esente");
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      await held;
+      return await answer(input);
+    });
+    await user.keyboard("{Escape}");
+    await closed();
+    await create(user);
+    await user.type(percentage(), "1");
+    release();
+    await waitFor(() => {
+      expect(vi.mocked(fetch).mock.settledResults.at(-1)?.type).toBe("fulfilled");
+    });
+    await user.keyboard("0");
+
+    expect(percentage()).toHaveValue("10");
+  });
+
   it("asks before leaving the page with a changed dialog", async () => {
     const user = userEvent.setup();
     const { router } = testRoutes(routes, "/settings/vat-rates");

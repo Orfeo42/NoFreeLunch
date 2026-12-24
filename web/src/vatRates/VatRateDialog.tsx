@@ -140,6 +140,9 @@ export const VatRateDialog = ({ rate, onClose }: Props): JSX.Element => {
   const origin = useRef<Element | null>(null);
 
   const requestClose = (): void => {
+    if (state.saving) {
+      return;
+    }
     if (state.changed) {
       origin.current = document.activeElement;
       setConfirming(true);
