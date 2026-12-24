@@ -19,6 +19,7 @@ type Props = {
   amounts: ReadonlyMap<string, number>;
   errors: Record<string, ReactNode>;
   notes?: ReadonlyMap<string, string>;
+  withReturn?: boolean;
   onChange: (index: number, patch: Partial<LineValues>) => void;
   onAdd: (line: LineValues) => void;
   onRemove: (index: number) => void;
@@ -33,7 +34,9 @@ const lineErrors = (errors: Record<string, ReactNode>, index: number): LineError
   const whole =
     errorText(errors[path]) ??
     errorText(errors[`${path}.id`]) ??
-    errorText(errors[`${path}.order_line_id`]);
+    errorText(errors[`${path}.order_line_id`]) ??
+    errorText(errors[`${path}.credited_line_id`]) ??
+    errorText(errors[`${path}.returned`]);
   if (whole !== undefined) {
     found.line = whole;
   }
@@ -52,6 +55,7 @@ export const DocumentLines = ({
   amounts,
   errors,
   notes,
+  withReturn = false,
   onChange,
   onAdd,
   onRemove,
@@ -127,6 +131,7 @@ export const DocumentLines = ({
                   rates={rates}
                   errors={lineErrors(errors, index)}
                   note={notes?.get(line.key)}
+                  withReturn={withReturn}
                   onChange={onChange}
                   onRemove={remove}
                 />

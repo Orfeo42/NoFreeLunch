@@ -1,7 +1,7 @@
-import { Anchor, Group, Stack, Text } from "@mantine/core";
+import { Anchor, Button, Group, Stack, Text } from "@mantine/core";
 import { useDocumentTitle } from "@mantine/hooks";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { IconFileInvoice } from "@tabler/icons-react";
+import { IconFileInvoice, IconPlus } from "@tabler/icons-react";
 import type { DataTableColumn } from "mantine-datatable";
 import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
@@ -18,7 +18,13 @@ import { ListPage } from "../ui/ListPage";
 import { NEW_ID } from "../ui/recordState";
 import { LIST_PAGE_SIZE, useListParams } from "../ui/useListParams";
 import { wideScreen } from "../ui/wideScreen";
-import { INVOICE_LIST_KEY, INVOICE_STATUSES, invoiceNumber, PAYMENT_STATUSES } from "./invoice";
+import {
+  INVOICE_KINDS,
+  INVOICE_LIST_KEY,
+  INVOICE_STATUSES,
+  invoiceNumber,
+  PAYMENT_STATUSES,
+} from "./invoice";
 import type { InvoiceSummary } from "./invoice";
 import { InvoiceFilters } from "./InvoiceFilters";
 import phone from "./InvoicesPage.module.css";
@@ -27,6 +33,7 @@ import { PaymentStatusBadge } from "./PaymentStatusBadge";
 import { RevenueTabs } from "./RevenueTabs";
 
 const ICON_SIZE = 28;
+const BUTTON_ICON_SIZE = 16;
 
 export const InvoicesPage = (): JSX.Element => {
   const { t } = useTranslation();
@@ -34,7 +41,12 @@ export const InvoicesPage = (): JSX.Element => {
   const list = useListParams({
     sorts: ["date", "number", "due_date", "customer", "gross"],
     direction: "desc",
-    filters: { ...DOCUMENT_FILTERS, status: INVOICE_STATUSES, payment_status: PAYMENT_STATUSES },
+    filters: {
+      ...DOCUMENT_FILTERS,
+      kind: INVOICE_KINDS,
+      status: INVOICE_STATUSES,
+      payment_status: PAYMENT_STATUSES,
+    },
   });
   const { search, sort, direction, page, filters } = list;
   const invoices = useQuery({
@@ -44,6 +56,7 @@ export const InvoicesPage = (): JSX.Element => {
         params: {
           query: {
             search: search === "" ? undefined : search,
+            kind: filters.kind === "all" ? undefined : filters.kind,
             status: filters.status === "all" ? undefined : filters.status,
             payment_status: filters.payment_status === "all" ? undefined : filters.payment_status,
             customer_id: filters.customer_id === "" ? undefined : Number(filters.customer_id),
@@ -100,12 +113,19 @@ export const InvoicesPage = (): JSX.Element => {
       render: (invoice) => (
         <Stack gap={4} align="flex-start">
           <Text inherit>{invoice.customer_name}</Text>
+          {invoice.kind === "credit_note" ? (
+            <Text size="sm" fw={700}>
+              {t("creditNotes.mark")}
+            </Text>
+          ) : null}
           <Text size="sm" c="dimmed" hiddenFrom="md">
             <DateText value={invoice.date} />
           </Text>
-          <Text size="sm" c="dimmed" hiddenFrom="md">
-            {t("invoicesPage.dueDate")}: <DateText value={invoice.due_date} />
-          </Text>
+          {invoice.kind === "credit_note" ? null : (
+            <Text size="sm" c="dimmed" hiddenFrom="md">
+              {t("invoicesPage.dueDate")}: <DateText value={invoice.due_date} />
+            </Text>
+          )}
           <Text size="sm" hiddenFrom="md">
             {orderLink(invoice, (number) => t("ordersPage.name", { number }))}
           </Text>
@@ -114,7 +134,7 @@ export const InvoicesPage = (): JSX.Element => {
               {invoice.payment_status === null ? (
                 <InvoiceStatusBadge status={invoice.status} />
               ) : (
-                <PaymentStatusBadge status={invoice.payment_status} />
+                <PaymentStatusBadge status={invoice.payment_status} kind={invoice.kind} />
               )}
             </Text>
           )}
@@ -140,7 +160,8 @@ export const InvoicesPage = (): JSX.Element => {
       title: t("invoicesPage.dueDate"),
       sortable: true,
       visibleMediaQuery: wideScreen,
-      render: (invoice) => <DateText value={invoice.due_date} />,
+      render: (invoice) =>
+        invoice.kind === "credit_note" ? null : <DateText value={invoice.due_date} />,
     },
     {
       accessor: "status",
@@ -154,7 +175,7 @@ export const InvoicesPage = (): JSX.Element => {
       visibleMediaQuery: wideScreen,
       render: (invoice) =>
         invoice.payment_status === null ? null : (
-          <PaymentStatusBadge status={invoice.payment_status} />
+          <PaymentStatusBadge status={invoice.payment_status} kind={invoice.kind} />
         ),
     },
     {
@@ -182,6 +203,16 @@ export const InvoicesPage = (): JSX.Element => {
       tabs={<RevenueTabs />}
       newLabel={t("invoicesPage.newInvoice")}
       newPath={`/invoices/${NEW_ID}`}
+      secondaryAction={
+        <Button
+          component={Link}
+          to={`/invoices/${NEW_ID}?kind=credit_note`}
+          variant="default"
+          leftSection={<IconPlus size={BUTTON_ICON_SIZE} aria-hidden />}
+        >
+          {t("creditNotes.newTitle")}
+        </Button>
+      }
       searchLabel={t("invoicesPage.search")}
       emptyIcon={<IconFileInvoice size={ICON_SIZE} />}
       emptyTitle={t("invoicesPage.emptyTitle")}

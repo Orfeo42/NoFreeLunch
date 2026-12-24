@@ -23,6 +23,8 @@ export type LineValues = {
   key: string;
   id: number | null;
   order_line_id?: number | null;
+  credited_line_id?: number | null;
+  returned?: boolean;
   product_id: number | null;
   product_code: string;
   description: string;

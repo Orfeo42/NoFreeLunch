@@ -55,10 +55,12 @@ export const CustomerOrders = ({ customerId, archived }: Props): JSX.Element => 
       create={
         archived
           ? undefined
-          : {
-              to: `/orders/${NEW_ID}?customer=${String(customerId)}`,
-              label: t("ordersPage.newOrder"),
-            }
+          : [
+              {
+                to: `/orders/${NEW_ID}?customer=${String(customerId)}`,
+                label: t("ordersPage.newOrder"),
+              },
+            ]
       }
     />
   );

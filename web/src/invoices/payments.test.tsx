@@ -68,13 +68,14 @@ const summary = (id: number, change: Partial<InvoiceSummary> = {}): InvoiceSumma
   year: 2026,
   owed_cents: 122000,
   payment_status: "unpaid",
+  kind: "invoice",
   ...change,
 });
 
 const server = {
   invoice: invoice(),
   summaries: [] as InvoiceSummary[],
-  balance: { invoiced_cents: 0, paid_cents: 0, owed_cents: 0, overdue_cents: 0 },
+  balance: { invoiced_cents: 0, paid_cents: 0, owed_cents: 0, overdue_cents: 0, credit_cents: 0 },
   queries: [] as string[],
   sent: [] as { path: string; body: PaymentInput | null }[],
   write: null as (() => Response) | null,
@@ -133,7 +134,13 @@ const respond = async (request: Request): Promise<Response> => {
 beforeEach(() => {
   server.invoice = invoice();
   server.summaries = [];
-  server.balance = { invoiced_cents: 0, paid_cents: 0, owed_cents: 0, overdue_cents: 0 };
+  server.balance = {
+    invoiced_cents: 0,
+    paid_cents: 0,
+    owed_cents: 0,
+    overdue_cents: 0,
+    credit_cents: 0,
+  };
   server.queries = [];
   server.sent = [];
   server.write = null;
@@ -485,6 +492,7 @@ describe("customer balance", () => {
       paid_cents: 100000,
       owed_cents: 400000,
       overdue_cents: 122000,
+      credit_cents: 0,
     };
     server.summaries = [summary(4, { payment_status: "overdue" })];
 

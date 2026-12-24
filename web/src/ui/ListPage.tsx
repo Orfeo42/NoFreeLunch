@@ -22,6 +22,7 @@ type Props<T> = {
   newLabel?: string;
   newPath?: string;
   onNew?: () => void;
+  secondaryAction?: ReactNode;
   tabs?: ReactNode;
   summary?: ReactNode;
   filters?: ReactNode;
@@ -42,6 +43,7 @@ export const ListPage = <T extends { id: string | number }>({
   newLabel,
   newPath,
   onNew,
+  secondaryAction,
   tabs,
   summary,
   filters,
@@ -90,7 +92,19 @@ export const ListPage = <T extends { id: string | number }>({
 
   return (
     <>
-      <PageHeader title={title} actions={create} />
+      <PageHeader
+        title={title}
+        actions={
+          secondaryAction === undefined ? (
+            create
+          ) : (
+            <>
+              {secondaryAction}
+              {create}
+            </>
+          )
+        }
+      />
       {tabs}
       <Stack gap="md">
         <Group align="flex-end" gap="md">

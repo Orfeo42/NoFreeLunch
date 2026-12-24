@@ -81,6 +81,8 @@ const invoiceLine = (id: number, change: Partial<InvoiceLine> = {}): InvoiceLine
   net_unit_price: "2.00",
   vat_rate: RATE,
   net_cents: 800,
+  credited_line_id: null,
+  returned: false,
   ...change,
 });
 
@@ -111,6 +113,7 @@ const summary = (change: Partial<InvoiceSummary> = {}): InvoiceSummary => ({
   year: null,
   owed_cents: 0,
   payment_status: null,
+  kind: "invoice",
   ...change,
 });
 
@@ -533,6 +536,8 @@ describe("draft without an order", () => {
     await screen.findByRole("heading", { level: 2, name: "Bozza fattura" });
     expect(router.state.location.pathname).toBe("/invoices/7");
     expect(server.sent[0]?.body).toEqual({
+      kind: "invoice",
+      credited_invoice_id: null,
       order_id: null,
       customer_id: 1,
       date: today(),
@@ -543,6 +548,8 @@ describe("draft without an order", () => {
         {
           id: null,
           order_line_id: null,
+          credited_line_id: null,
+          returned: false,
           product_id: null,
           description: "Posa",
           quantity: "1",

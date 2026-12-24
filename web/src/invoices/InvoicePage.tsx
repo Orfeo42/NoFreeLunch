@@ -106,7 +106,16 @@ const OrderDraft = ({ orderId, ...props }: Props & { orderId: number }): JSX.Ele
           </>
         ) : (
           <QueryState query={invoiceable} fallback={known}>
-            {(available) => <InvoiceForm {...props} order={data} available={available} />}
+            {(available) => (
+              <InvoiceForm
+                {...props}
+                order={data}
+                available={available}
+                creditNote={false}
+                credited={null}
+                creditable={null}
+              />
+            )}
           </QueryState>
         )
       }
@@ -114,15 +123,71 @@ const OrderDraft = ({ orderId, ...props }: Props & { orderId: number }): JSX.Ele
   );
 };
 
+const CreditDraft = ({ creditedId, ...props }: Props & { creditedId: number }): JSX.Element => {
+  const credited = useQuery({
+    queryKey: recordKey(INVOICES_KEY, String(creditedId)),
+    queryFn: ({ signal }) => loadInvoice(creditedId, signal),
+  });
+  const creditable = useQuery({
+    queryKey: [...INVOICES_KEY, "creditable", creditedId],
+    queryFn: async ({ signal }) => {
+      const { data, response } = await api.GET("/api/v1/invoices/{id}/creditable", {
+        params: { path: { id: creditedId } },
+        signal,
+      });
+      if (data === undefined) {
+        throw new ApiError(response.status, null);
+      }
+      return data;
+    },
+    refetchOnMount: "always",
+  });
+
+  return (
+    <QueryState query={credited}>
+      {(invoice) => (
+        <QueryState query={creditable}>
+          {(left) => (
+            <InvoiceForm
+              {...props}
+              order={null}
+              available={NOTHING_AVAILABLE}
+              creditNote
+              credited={invoice}
+              creditable={left}
+            />
+          )}
+        </QueryState>
+      )}
+    </QueryState>
+  );
+};
+
 const Draft = (props: Props): JSX.Element => {
   const [params] = useSearchParams();
-  const asked = parseWholeNumber(params.get("order") ?? "") ?? 0;
-  const orderId = props.invoice.id === 0 ? asked : (props.invoice.order_id ?? 0);
+  const creating = props.invoice.id === 0;
+  const askedOrder = parseWholeNumber(params.get("order") ?? "") ?? 0;
+  const askedCredit = parseWholeNumber(params.get("credit") ?? "") ?? 0;
+  const orderId = creating ? askedOrder : (props.invoice.order_id ?? 0);
+  const creditedId = creating ? askedCredit : (props.invoice.credited_invoice?.id ?? 0);
+  const creditNote = creating
+    ? params.get("kind") === "credit_note"
+    : props.invoice.kind === "credit_note";
 
-  return orderId > 0 ? (
-    <OrderDraft {...props} orderId={orderId} />
+  if (orderId > 0) {
+    return <OrderDraft {...props} orderId={orderId} />;
+  }
+  return creditedId > 0 ? (
+    <CreditDraft {...props} creditedId={creditedId} />
   ) : (
-    <InvoiceForm {...props} order={null} available={NOTHING_AVAILABLE} />
+    <InvoiceForm
+      {...props}
+      order={null}
+      available={NOTHING_AVAILABLE}
+      creditNote={creditNote}
+      credited={null}
+      creditable={null}
+    />
   );
 };
 
@@ -152,17 +217,23 @@ const InvoiceRecord = ({
 export const InvoicePage = (): JSX.Element => {
   const { t } = useTranslation();
   const rates = useVatRates("all");
+  const [params] = useSearchParams();
+  const newCreditNote = params.has("credit") || params.get("kind") === "credit_note";
+  const newTitle = newCreditNote ? t("creditNotes.newTitle") : t("invoicesPage.newDraft");
 
   return (
     <RecordPage
       listKey={INVOICES_KEY}
       listPath="/invoices"
       listTitle={t("invoicesPage.title")}
-      newTitle={t("invoicesPage.newDraft")}
+      newTitle={newTitle}
       newRecord={NEW_INVOICE}
       load={loadInvoice}
       nameOf={(invoice) => {
         const number = invoiceNumber(invoice);
+        if (invoice.kind === "credit_note") {
+          return number === null ? t("creditNotes.draftName") : t("creditNotes.name", { number });
+        }
         return number === null ? t("invoicesPage.draftName") : t("invoicesPage.name", { number });
       }}
       notFoundIcon={<IconFileOff size={ICON_SIZE} />}

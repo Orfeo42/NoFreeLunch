@@ -13,6 +13,7 @@ export type InvoiceInput = components["schemas"]["InvoiceInput"];
 export const INVOICES_KEY = ["invoices"] as const;
 export const INVOICE_LIST_KEY = [...INVOICES_KEY, "list"] as const;
 
+export const INVOICE_KINDS = ["all", "invoice", "credit_note"] as const;
 export const INVOICE_STATUSES = ["all", "draft", "issued", "cancelled"] as const;
 export const PAYMENT_STATUSES = [
   "all",
@@ -21,6 +22,7 @@ export const PAYMENT_STATUSES = [
   "partly_paid",
   "overdue",
   "paid",
+  "credit_left",
 ] as const;
 
 export const NEW_INVOICE: Invoice = {
@@ -48,10 +50,22 @@ export const NEW_INVOICE: Invoice = {
   owed_cents: 0,
   payment_status: null,
   payments: [],
+  kind: "invoice",
+  credited_invoice: null,
+  credit_notes: [],
+  credited_cents: 0,
+  credit_uses: [],
 };
 
 export const invoiceNumber = ({ number, year }: Pick<Invoice, "number" | "year">): string | null =>
   number === null || year === null ? null : orderNumber({ number, year });
+
+export const fromInvoiceLine = (line: Invoice["lines"][number]): LineValues => ({
+  ...fromDocumentLine(line, `credit-line-${String(line.id)}`),
+  id: null,
+  credited_line_id: line.id,
+  returned: false,
+});
 
 export const fromOrderLine = (line: Order["lines"][number], quantity: string): LineValues => ({
   ...fromDocumentLine(line, `order-line-${String(line.id)}`),

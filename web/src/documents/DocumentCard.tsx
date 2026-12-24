@@ -11,17 +11,43 @@ import classes from "./DocumentCard.module.css";
 
 const ICON_SIZE = 18;
 
+type CardRow = {
+  id: number;
+  to: string;
+  name: string;
+  date: string;
+  badge: ReactNode;
+  cents: number;
+};
+
 export type CardRows = {
   total: number;
-  rows: { id: number; to: string; name: string; date: string; badge: ReactNode; cents: number }[];
+  rows: CardRow[];
 };
+
+export const DocumentRows = ({ rows }: { rows: CardRow[] }): JSX.Element => (
+  <ul className={classes.list}>
+    {rows.map((row) => (
+      <li key={row.id} className={classes.row}>
+        <Anchor component={Link} to={row.to}>
+          {row.name}
+        </Anchor>
+        <DateText value={row.date} />
+        {row.badge}
+        <span className={classes.total}>
+          <Amount cents={row.cents} />
+        </span>
+      </li>
+    ))}
+  </ul>
+);
 
 type Props = {
   title: string;
   query: UseQueryResult<CardRows>;
   emptyText: string;
   all?: { to: string; label: string };
-  create?: { to: string; label: string };
+  create?: { to: string; label: string }[];
 };
 
 export const DocumentCard = ({ title, query, emptyText, all, create }: Props): JSX.Element => (
@@ -32,20 +58,7 @@ export const DocumentCard = ({ title, query, emptyText, all, create }: Props): J
           <Text c="dimmed">{emptyText}</Text>
         ) : (
           <Stack gap="sm">
-            <ul className={classes.list}>
-              {data.rows.map((row) => (
-                <li key={row.id} className={classes.row}>
-                  <Anchor component={Link} to={row.to}>
-                    {row.name}
-                  </Anchor>
-                  <DateText value={row.date} />
-                  {row.badge}
-                  <span className={classes.total}>
-                    <Amount cents={row.cents} />
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <DocumentRows rows={data.rows} />
             {all === undefined ? null : (
               <Anchor component={Link} to={all.to}>
                 {all.label}
@@ -57,14 +70,17 @@ export const DocumentCard = ({ title, query, emptyText, all, create }: Props): J
     </QueryState>
     {create === undefined ? null : (
       <Group>
-        <Button
-          component={Link}
-          to={create.to}
-          variant="default"
-          leftSection={<IconPlus size={ICON_SIZE} aria-hidden />}
-        >
-          {create.label}
-        </Button>
+        {create.map((action) => (
+          <Button
+            key={action.to}
+            component={Link}
+            to={action.to}
+            variant="default"
+            leftSection={<IconPlus size={ICON_SIZE} aria-hidden />}
+          >
+            {action.label}
+          </Button>
+        ))}
       </Group>
     )}
   </TitledCard>

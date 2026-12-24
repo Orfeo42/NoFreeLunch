@@ -70,6 +70,7 @@ const overview = (change: Partial<Overview> = {}): Overview => ({
         due_date: "2026-02-01",
         gross_cents: 90000,
         payment_status: "overdue",
+        kind: "invoice",
         owed_cents: 50000,
       },
     ],
