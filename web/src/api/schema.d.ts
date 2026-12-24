@@ -423,7 +423,7 @@ export interface components {
             id: number;
             /** @enum {string} */
             kind: "goods" | "service";
-            minimum_quantity: string;
+            minimum_quantity: string | null;
             name: string;
             net_unit_price: string;
             track_stock: boolean;
@@ -437,7 +437,7 @@ export interface components {
             description: string;
             /** @enum {string} */
             kind: "goods" | "service";
-            minimum_quantity: string;
+            minimum_quantity: string | null;
             name: string;
             net_unit_price: string;
             track_stock: boolean;
@@ -492,10 +492,11 @@ export interface components {
         StockLevel: {
             archived: boolean;
             below_minimum: boolean;
+            below_zero: boolean;
             code: string;
             /** Format: int64 */
             id: number;
-            minimum_quantity: string;
+            minimum_quantity: string | null;
             name: string;
             on_hand: string;
             unit: string;

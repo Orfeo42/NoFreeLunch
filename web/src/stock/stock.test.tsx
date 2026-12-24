@@ -26,8 +26,9 @@ const level = (id: number, change: Partial<StockLevel> = {}): StockLevel => ({
   name: `Prodotto ${String(id)}`,
   unit: "pz",
   on_hand: "5",
-  minimum_quantity: "0",
+  minimum_quantity: null,
   below_minimum: false,
+  below_zero: false,
   archived: false,
   ...change,
 });
@@ -132,7 +133,13 @@ beforeEach(() => {
   server.product = product();
   server.level = level(1, { minimum_quantity: "3" });
   server.levels = [
-    level(1, { name: "Vite", on_hand: "-2", minimum_quantity: "3", below_minimum: true }),
+    level(1, {
+      name: "Vite",
+      on_hand: "-2",
+      minimum_quantity: "3",
+      below_minimum: true,
+      below_zero: true,
+    }),
     level(2, { name: "Dado", on_hand: "1", minimum_quantity: "4", below_minimum: true }),
     level(3, { name: "Rondella", unit: "kg", on_hand: "7.5" }),
   ];
@@ -298,7 +305,12 @@ describe("stock card", () => {
   });
 
   it("shows the quantity, the minimum, the alert, the badge and the history", async () => {
-    server.level = level(1, { on_hand: "-2", minimum_quantity: "3", below_minimum: true });
+    server.level = level(1, {
+      on_hand: "-2",
+      minimum_quantity: "3",
+      below_minimum: true,
+      below_zero: true,
+    });
     server.movements = [movement(1, { kind: "unload", quantity: "-12" })];
 
     await openCard();
@@ -457,6 +469,21 @@ describe("movement dialog", () => {
     await user.type(quantity(), "1{Enter}");
     await closed();
     expect(server.sent).toHaveLength(2);
+  });
+
+  it("shows a movement that was stored although the answer failed", async () => {
+    const user = userEvent.setup();
+    server.write = () => {
+      server.movements = [movement(1, { reason: "Arrivata comunque" })];
+      return Promise.resolve(Response.error());
+    };
+    await openCard();
+    await openDialog(user);
+
+    await user.type(quantity(), "1{Enter}");
+
+    expect(await within(dialog()).findByRole("alert")).toBeInTheDocument();
+    expect(await screen.findByText("Arrivata comunque")).toBeInTheDocument();
   });
 
   it("says which dates are allowed", async () => {

@@ -54,7 +54,8 @@ const CURRENCY = "€";
 type ProductInput = components["schemas"]["ProductInput"];
 type VatRate = components["schemas"]["VatRate"];
 
-type ProductValues = Omit<ProductInput, "version" | "vat_rate_id"> & {
+type ProductValues = Omit<ProductInput, "version" | "vat_rate_id" | "minimum_quantity"> & {
+  minimum_quantity: string;
   vat_rate_id: string;
 };
 
@@ -69,9 +70,9 @@ const language = (): string => i18n.resolvedLanguage ?? "it";
 const tracked = (values: Pick<ProductValues, "kind" | "track_stock">): boolean =>
   values.kind === "goods" && values.track_stock;
 
-const toMinimum = (values: ProductValues): string => {
+const toMinimum = (values: ProductValues): string | null => {
   if (!tracked(values) || values.minimum_quantity.trim() === "") {
-    return "0";
+    return null;
   }
   const quantity = parseDecimal(values.minimum_quantity, QUANTITY_DECIMALS, language());
   if (quantity === null) {
@@ -147,7 +148,8 @@ export const ProductForm = ({ product, query, activeRates }: Props): JSX.Element
         vat_rate_id: rate === undefined ? "" : String(rate),
         kind: record.kind,
         track_stock: record.track_stock,
-        minimum_quantity: decimalText(record.minimum_quantity, language()),
+        minimum_quantity:
+          record.minimum_quantity === null ? "" : decimalText(record.minimum_quantity, language()),
       };
     },
     send: async (values, version) => {
@@ -176,7 +178,6 @@ export const ProductForm = ({ product, query, activeRates }: Props): JSX.Element
     },
     validate: rules(options),
     errorTexts: {
-      kind: { in_use: t("productsPage.stockInUse") },
       track_stock: { in_use: t("productsPage.stockInUse") },
     },
   });

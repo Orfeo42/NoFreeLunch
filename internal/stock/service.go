@@ -89,7 +89,8 @@ func (s *Service) Create(ctx context.Context, productID int64, draft Draft) (Lev
 	if err != nil {
 		return Level{}, apperr.Wrap(err, "begin stock transaction")
 	}
-	if err := s.Record(ctx, tx, []Entry{entry}); err != nil {
+	level, err := s.recordOne(ctx, tx, entry)
+	if err != nil {
 		if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
 			err = errors.Join(err, apperr.Wrap(rollbackErr, "roll back stock transaction"))
 		}
@@ -98,7 +99,14 @@ func (s *Service) Create(ctx context.Context, productID int64, draft Draft) (Lev
 	if err := tx.Commit(); err != nil {
 		return Level{}, apperr.Wrap(err, "commit stock transaction")
 	}
-	return s.Level(ctx, productID)
+	return level, nil
+}
+
+func (s *Service) recordOne(ctx context.Context, tx *sqlx.Tx, entry Entry) (Level, error) {
+	if err := s.Record(ctx, tx, []Entry{entry}); err != nil {
+		return Level{}, err
+	}
+	return readLevel(ctx, tx, entry.ProductID)
 }
 
 func (s *Service) Record(ctx context.Context, tx *sqlx.Tx, entries []Entry) error {

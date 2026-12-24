@@ -25,7 +25,7 @@ type productInput struct {
 	TrackStock   bool   `json:"track_stock"`
 	Version      int64  `json:"version" minimum:"0"`
 
-	MinimumQuantity string `json:"minimum_quantity" maxLength:"30"`
+	MinimumQuantity *string `json:"minimum_quantity" maxLength:"30"`
 }
 
 type productPage struct {

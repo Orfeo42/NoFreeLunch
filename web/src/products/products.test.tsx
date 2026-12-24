@@ -40,7 +40,7 @@ const product = (id: number, change: Partial<Product> = {}): Product => ({
   unit: "pz",
   net_unit_price: "12.50",
   vat_rate: ordinary,
-  minimum_quantity: "0",
+  minimum_quantity: null,
   version: 1,
   ...change,
 });
@@ -111,6 +111,7 @@ const respond = async (request: Request): Promise<Response> => {
       on_hand: "0",
       minimum_quantity: found.minimum_quantity,
       below_minimum: false,
+      below_zero: false,
       archived: false,
     });
   }
@@ -312,7 +313,7 @@ describe("new product", () => {
       vat_rate_id: 2,
       kind: "goods",
       track_stock: true,
-      minimum_quantity: "0",
+      minimum_quantity: null,
       version: 0,
     });
   });
@@ -537,7 +538,7 @@ const IN_USE =
   "Ci sono movimenti di magazzino: il prodotto deve restare un bene con il magazzino gestito.";
 
 describe("product minimum quantity", () => {
-  it("appears only for tracked goods and sends what is typed, empty as zero", async () => {
+  it("appears only for tracked goods and sends what is typed, empty as none", async () => {
     const user = userEvent.setup();
     await openRecord("/products/new");
     await fill(user);
@@ -553,10 +554,10 @@ describe("product minimum quantity", () => {
     await user.clear(screen.getByRole("textbox", { name: "Scorta minima" }));
     await user.click(saveButton());
     await saved();
-    expect(server.sent[1]?.body).toMatchObject({ minimum_quantity: "0" });
+    expect(server.sent[1]?.body).toMatchObject({ minimum_quantity: null });
   });
 
-  it("sends zero when the product is not tracked", async () => {
+  it("sends no minimum when the product is not tracked", async () => {
     const user = userEvent.setup();
     server.products = [product(1, { track_stock: true, minimum_quantity: "4" })];
     await openRecord("/products/1");
@@ -567,7 +568,7 @@ describe("product minimum quantity", () => {
     await user.click(saveButton());
 
     await saved();
-    expect(server.sent[0]?.body).toMatchObject({ track_stock: false, minimum_quantity: "0" });
+    expect(server.sent[0]?.body).toMatchObject({ track_stock: false, minimum_quantity: null });
   });
 
   it("refuses a negative or too precise minimum before sending", async () => {

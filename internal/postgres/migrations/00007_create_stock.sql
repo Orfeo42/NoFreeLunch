@@ -1,10 +1,10 @@
 -- +goose Up
-ALTER TABLE products ADD COLUMN IF NOT EXISTS minimum_quantity bigint NOT NULL DEFAULT 0;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS minimum_quantity bigint;
 
-ALTER TABLE products DROP CONSTRAINT IF EXISTS products_minimum_only_with_stock;
+ALTER TABLE products DROP CONSTRAINT IF EXISTS products_minimum_not_negative;
 
-ALTER TABLE products ADD CONSTRAINT products_minimum_only_with_stock
-    CHECK (minimum_quantity >= 0 AND (track_stock OR minimum_quantity = 0));
+ALTER TABLE products ADD CONSTRAINT products_minimum_not_negative
+    CHECK (minimum_quantity >= 0);
 
 CREATE TABLE IF NOT EXISTS stock_movements (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -39,5 +39,5 @@ CREATE OR REPLACE TRIGGER stock_movements_are_final
 -- +goose Down
 DROP TABLE IF EXISTS stock_movements;
 DROP FUNCTION IF EXISTS refuse_stock_movement_change();
-ALTER TABLE products DROP CONSTRAINT IF EXISTS products_minimum_only_with_stock;
+ALTER TABLE products DROP CONSTRAINT IF EXISTS products_minimum_not_negative;
 ALTER TABLE products DROP COLUMN IF EXISTS minimum_quantity;

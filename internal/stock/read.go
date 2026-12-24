@@ -6,6 +6,8 @@ import (
 	"errors"
 	"time"
 
+	"github.com/jmoiron/sqlx"
+
 	"github.com/Orfeo42/NoFreeLunch/internal/amount"
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
 	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
@@ -18,14 +20,14 @@ const (
 				AS bigint) AS on_hand
 		FROM products AS p) AS l`
 	selectLevel = `SELECT id, code, name, unit, minimum_quantity, archived, on_hand,
-			minimum_quantity > 0 AND on_hand < minimum_quantity AS below_minimum`
+			coalesce(on_hand < minimum_quantity, false) AS below_minimum, on_hand < 0 AS below_zero`
 	selectByID = selectLevel + ", track_stock FROM " + levels + " WHERE id = :id"
 
 	listedLevels = levels + `
 		WHERE track_stock
 			AND (:status = 'all' OR archived = (:status = 'archived'))
 			AND contains_all_words(concat_ws(' ', code, name), :search)
-			AND (NOT :below_minimum OR (minimum_quantity > 0 AND on_hand < minimum_quantity))`
+			AND (NOT :below_minimum OR on_hand < minimum_quantity)`
 	countLevels  = "SELECT count(*) FROM " + listedLevels
 	selectLevels = selectLevel + " FROM " + listedLevels + `
 		ORDER BY
@@ -57,14 +59,15 @@ const (
 )
 
 type Level struct {
-	ID              int64           `json:"id" db:"id"`
-	Code            string          `json:"code" db:"code"`
-	Name            string          `json:"name" db:"name"`
-	Unit            string          `json:"unit" db:"unit"`
-	OnHand          amount.Quantity `json:"on_hand" db:"on_hand"`
-	MinimumQuantity amount.Quantity `json:"minimum_quantity" db:"minimum_quantity"`
-	BelowMinimum    bool            `json:"below_minimum" db:"below_minimum"`
-	Archived        bool            `json:"archived" db:"archived"`
+	ID              int64            `json:"id" db:"id"`
+	Code            string           `json:"code" db:"code"`
+	Name            string           `json:"name" db:"name"`
+	Unit            string           `json:"unit" db:"unit"`
+	OnHand          amount.Quantity  `json:"on_hand" db:"on_hand"`
+	MinimumQuantity *amount.Quantity `json:"minimum_quantity" db:"minimum_quantity"`
+	BelowMinimum    bool             `json:"below_minimum" db:"below_minimum"`
+	BelowZero       bool             `json:"below_zero" db:"below_zero"`
+	Archived        bool             `json:"archived" db:"archived"`
 }
 
 type Movement struct {
@@ -146,12 +149,16 @@ func (s *Service) List(ctx context.Context, filter Filter) (LevelPage, error) {
 }
 
 func (s *Service) Level(ctx context.Context, productID int64) (Level, error) {
-	query, args, err := s.db.BindNamed(selectByID, Level{ID: productID})
+	return readLevel(ctx, s.db, productID)
+}
+
+func readLevel(ctx context.Context, queryer sqlx.QueryerContext, productID int64) (Level, error) {
+	query, args, err := sqlx.BindNamed(sqlx.DOLLAR, selectByID, Level{ID: productID})
 	if err != nil {
 		return Level{}, apperr.Wrap(err, "bind stock level")
 	}
 	var found levelRecord
-	err = s.db.GetContext(ctx, &found, query, args...)
+	err = sqlx.GetContext(ctx, queryer, &found, query, args...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Level{}, apperr.New(apperr.ErrNotFound, "no such product")
 	}

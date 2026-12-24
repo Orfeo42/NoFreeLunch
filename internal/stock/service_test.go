@@ -49,10 +49,14 @@ func execute(t *testing.T, db *sqlx.DB, statement string) {
 
 func add(t *testing.T, db *sqlx.DB, code, name, minimum string) int64 {
 	t.Helper()
-	created, err := product.NewService(db).Create(t.Context(), product.Draft{
+	draft := product.Draft{
 		Code: code, Name: name, Unit: "pz", NetUnitPrice: "1", VatRateID: 1, Kind: product.KindGoods,
-		TrackStock: true, MinimumQuantity: minimum,
-	}, 0)
+		TrackStock: true,
+	}
+	if minimum != "" {
+		draft.MinimumQuantity = &minimum
+	}
+	created, err := product.NewService(db).Create(t.Context(), draft, 0)
 	require.NoError(t, err)
 	return created.ID
 }
@@ -592,8 +596,31 @@ func TestLevel(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, stock.Level{
-			ID: id, Code: "A", Name: "Alpha", Unit: "pz", MinimumQuantity: unit, BelowMinimum: true,
+			ID: id, Code: "A", Name: "Alpha", Unit: "pz", MinimumQuantity: new(unit), BelowMinimum: true,
 		}, level)
+	})
+
+	t.Run("below zero is below a minimum of zero", func(t *testing.T) {
+		service := reset(t, db)
+		id := add(t, db, "A", "Alpha", "0")
+
+		level, err := service.Create(t.Context(), id, stock.Draft{Kind: stock.KindUnload, Date: "2026-01-02", Quantity: "1"})
+
+		require.NoError(t, err)
+		assert.True(t, level.BelowMinimum)
+		assert.True(t, level.BelowZero)
+	})
+
+	t.Run("below zero without a minimum", func(t *testing.T) {
+		service := reset(t, db)
+		id := add(t, db, "A", "Alpha", "")
+
+		level, err := service.Create(t.Context(), id, stock.Draft{Kind: stock.KindUnload, Date: "2026-01-02", Quantity: "1"})
+
+		require.NoError(t, err)
+		assert.Nil(t, level.MinimumQuantity)
+		assert.False(t, level.BelowMinimum)
+		assert.True(t, level.BelowZero)
 	})
 
 	t.Run("without stock tracking", func(t *testing.T) {

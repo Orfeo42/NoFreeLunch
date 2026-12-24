@@ -546,7 +546,10 @@ func TestRestore(t *testing.T) {
 
 func tracked(minimum string) product.Draft {
 	made := draft()
-	made.TrackStock, made.MinimumQuantity = true, minimum
+	made.TrackStock = true
+	if minimum != "" {
+		made.MinimumQuantity = &minimum
+	}
 	return made
 }
 
@@ -563,10 +566,36 @@ func firstLoad(t *testing.T, db *sqlx.DB, id int64) *sqlx.Tx {
 func TestMinimumQuantity(t *testing.T) {
 	db := testdb.New(t)
 
-	t.Run("none is zero", func(t *testing.T) {
+	t.Run("none", func(t *testing.T) {
 		created := create(t, reset(t, db), tracked(""))
 
+		assert.Nil(t, created.MinimumQuantity)
+	})
+
+	t.Run("zero is a minimum", func(t *testing.T) {
+		created := create(t, reset(t, db), tracked("0.000"))
+
+		require.NotNil(t, created.MinimumQuantity)
 		assert.Equal(t, "0", created.MinimumQuantity.String())
+	})
+
+	t.Run("removed again", func(t *testing.T) {
+		service := reset(t, db)
+		created := create(t, service, tracked("2"))
+
+		saved, err := service.Update(t.Context(), created.ID, tracked(""), created.Version)
+
+		require.NoError(t, err)
+		assert.Nil(t, saved.MinimumQuantity)
+	})
+
+	t.Run("empty text", func(t *testing.T) {
+		made := tracked("")
+		made.MinimumQuantity = new("")
+
+		_, err := reset(t, db).Create(t.Context(), made, 0)
+
+		assertFields(t, err, field("body.minimum_quantity", apperr.FieldInvalid))
 	})
 
 	t.Run("stored in its canonical form", func(t *testing.T) {
@@ -580,18 +609,9 @@ func TestMinimumQuantity(t *testing.T) {
 		assert.Equal(t, "12.125", saved.MinimumQuantity.String())
 	})
 
-	t.Run("zero without stock tracking", func(t *testing.T) {
+	t.Run("without stock tracking", func(t *testing.T) {
 		made := draft()
-		made.MinimumQuantity = "0.000"
-
-		created := create(t, reset(t, db), made)
-
-		assert.Equal(t, "0", created.MinimumQuantity.String())
-	})
-
-	t.Run("above zero without stock tracking", func(t *testing.T) {
-		made := draft()
-		made.MinimumQuantity = "1"
+		made.MinimumQuantity = new("0")
 
 		_, err := reset(t, db).Create(t.Context(), made, 0)
 

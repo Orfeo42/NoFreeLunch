@@ -128,13 +128,13 @@ export const StockCard = ({ productId, onUnsavedChange }: Props): JSX.Element =>
                 <StatusBadge tone="warning" label={t("stockPage.belowMinimum")} />
               ) : null}
             </Group>
-            {Number(data.minimum_quantity) === 0 ? null : (
+            {data.minimum_quantity === null ? null : (
               <Text size="sm" c="dimmed">
                 {t("stockPage.minimumQuantity")}:{" "}
                 {formatStockQuantity(data.minimum_quantity, data.unit)}
               </Text>
             )}
-            {data.on_hand.startsWith("-") ? (
+            {data.below_zero ? (
               <Alert color="red" icon={<IconAlertOctagon aria-hidden />}>
                 {t("stockPage.negativeAlert")}
               </Alert>

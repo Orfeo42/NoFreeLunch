@@ -96,7 +96,7 @@ type Product struct {
 	Archived     bool             `json:"archived" db:"archived"`
 	Version      int64            `json:"version" db:"version"`
 
-	MinimumQuantity amount.Quantity `json:"minimum_quantity" db:"minimum_quantity"`
+	MinimumQuantity *amount.Quantity `json:"minimum_quantity" db:"minimum_quantity"`
 }
 
 type Draft struct {
@@ -109,7 +109,7 @@ type Draft struct {
 	Kind         Kind
 	TrackStock   bool
 
-	MinimumQuantity string
+	MinimumQuantity *string
 }
 
 type Filter struct {
@@ -137,7 +137,7 @@ type record struct {
 	TrackStock   bool             `db:"track_stock"`
 	Version      int64            `db:"version"`
 
-	MinimumQuantity amount.Quantity `db:"minimum_quantity"`
+	MinimumQuantity *amount.Quantity `db:"minimum_quantity"`
 }
 
 type listQuery struct {
@@ -383,13 +383,16 @@ func normalize(draft Draft) (record, []apperr.FieldError) {
 	return normalized, fields
 }
 
-func parseMinimum(text string, tracked bool) (amount.Quantity, apperr.FieldCode) {
-	if text == "" {
-		return 0, ""
+func parseMinimum(text *string, tracked bool) (*amount.Quantity, apperr.FieldCode) {
+	if text == nil {
+		return nil, ""
 	}
-	minimum, code := amount.ParseQuantity(text)
-	if code == "" && (minimum < 0 || (minimum > 0 && !tracked)) {
-		return 0, apperr.FieldInvalid
+	minimum, code := amount.ParseQuantity(*text)
+	if code != "" {
+		return nil, code
 	}
-	return minimum, code
+	if minimum < 0 || !tracked {
+		return nil, apperr.FieldInvalid
+	}
+	return &minimum, ""
 }

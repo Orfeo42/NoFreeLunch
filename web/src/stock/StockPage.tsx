@@ -55,7 +55,7 @@ export const StockPage = (): JSX.Element => {
   });
 
   const badge = (level: StockLevel): JSX.Element | null => {
-    if (level.on_hand.startsWith("-")) {
+    if (level.below_zero) {
       return <StatusBadge tone="danger" label={t("stockPage.negative")} />;
     }
     return level.below_minimum ? (
@@ -102,7 +102,7 @@ export const StockPage = (): JSX.Element => {
       noWrap: true,
       visibleMediaQuery: wideScreen,
       render: (level) =>
-        Number(level.minimum_quantity) === 0
+        level.minimum_quantity === null
           ? ""
           : formatStockQuantity(level.minimum_quantity, level.unit),
     },

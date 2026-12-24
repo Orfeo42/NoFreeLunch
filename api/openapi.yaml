@@ -305,7 +305,9 @@ components:
             - service
           type: string
         minimum_quantity:
-          type: string
+          type:
+            - string
+            - "null"
         name:
           type: string
         net_unit_price:
@@ -350,7 +352,9 @@ components:
           type: string
         minimum_quantity:
           maxLength: 30
-          type: string
+          type:
+            - string
+            - "null"
         name:
           maxLength: 200
           minLength: 1
@@ -503,13 +507,17 @@ components:
           type: boolean
         below_minimum:
           type: boolean
+        below_zero:
+          type: boolean
         code:
           type: string
         id:
           format: int64
           type: integer
         minimum_quantity:
-          type: string
+          type:
+            - string
+            - "null"
         name:
           type: string
         on_hand:
@@ -524,6 +532,7 @@ components:
         - on_hand
         - minimum_quantity
         - below_minimum
+        - below_zero
         - archived
       type: object
     StockLevelPage:

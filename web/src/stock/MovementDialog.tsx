@@ -111,6 +111,7 @@ export const MovementDialog = ({
     },
     onError: (error) => {
       sending.current = false;
+      void queryClient.invalidateQueries({ queryKey: STOCK_KEY });
       const errors = fieldErrors(error, {
         date: { out_of_range: t("stockPage.dateOutOfRange") },
       });
