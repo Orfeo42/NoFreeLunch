@@ -2,6 +2,7 @@ package product_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
@@ -10,6 +11,8 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
 	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
 	"github.com/Orfeo42/NoFreeLunch/internal/product"
+	"github.com/Orfeo42/NoFreeLunch/internal/settings"
+	"github.com/Orfeo42/NoFreeLunch/internal/stock"
 	"github.com/Orfeo42/NoFreeLunch/internal/testdb"
 )
 
@@ -28,7 +31,7 @@ const (
 
 func reset(t *testing.T, db *sqlx.DB) *product.Service {
 	t.Helper()
-	_, err := db.ExecContext(t.Context(), "TRUNCATE products RESTART IDENTITY")
+	_, err := db.ExecContext(t.Context(), "TRUNCATE stock_movements, products RESTART IDENTITY")
 	require.NoError(t, err)
 	_, err = db.ExecContext(t.Context(), "UPDATE vat_rates SET archived_at = NULL")
 	require.NoError(t, err)
@@ -538,5 +541,144 @@ func TestRestore(t *testing.T) {
 		_, err := product.NewService(closed).Restore(t.Context(), 1)
 
 		require.Error(t, err)
+	})
+}
+
+func tracked(minimum string) product.Draft {
+	made := draft()
+	made.TrackStock = true
+	if minimum != "" {
+		made.MinimumQuantity = &minimum
+	}
+	return made
+}
+
+func firstLoad(t *testing.T, db *sqlx.DB, id int64) *sqlx.Tx {
+	t.Helper()
+	tx, err := db.BeginTxx(t.Context(), nil)
+	require.NoError(t, err)
+	movements := stock.NewService(db, settings.NewService(db), time.Now)
+	require.NoError(t, movements.Record(t.Context(), tx,
+		[]stock.Entry{{ProductID: id, Kind: stock.KindLoad, Date: time.Now(), Quantity: 1000}}))
+	return tx
+}
+
+func TestMinimumQuantity(t *testing.T) {
+	db := testdb.New(t)
+
+	t.Run("none", func(t *testing.T) {
+		created := create(t, reset(t, db), tracked(""))
+
+		assert.Nil(t, created.MinimumQuantity)
+	})
+
+	t.Run("zero is a minimum", func(t *testing.T) {
+		created := create(t, reset(t, db), tracked("0.000"))
+
+		require.NotNil(t, created.MinimumQuantity)
+		assert.Equal(t, "0", created.MinimumQuantity.String())
+	})
+
+	t.Run("removed again", func(t *testing.T) {
+		service := reset(t, db)
+		created := create(t, service, tracked("2"))
+
+		saved, err := service.Update(t.Context(), created.ID, tracked(""), created.Version)
+
+		require.NoError(t, err)
+		assert.Nil(t, saved.MinimumQuantity)
+	})
+
+	t.Run("empty text", func(t *testing.T) {
+		made := tracked("")
+		made.MinimumQuantity = new("")
+
+		_, err := reset(t, db).Create(t.Context(), made, 0)
+
+		assertFields(t, err, field("body.minimum_quantity", apperr.FieldInvalid))
+	})
+
+	t.Run("stored in its canonical form", func(t *testing.T) {
+		service := reset(t, db)
+		created := create(t, service, tracked("2.500"))
+
+		saved, err := service.Update(t.Context(), created.ID, tracked("12.125"), created.Version)
+
+		require.NoError(t, err)
+		assert.Equal(t, "2.5", created.MinimumQuantity.String())
+		assert.Equal(t, "12.125", saved.MinimumQuantity.String())
+	})
+
+	t.Run("without stock tracking", func(t *testing.T) {
+		made := draft()
+		made.MinimumQuantity = new("0")
+
+		_, err := reset(t, db).Create(t.Context(), made, 0)
+
+		assertFields(t, err, field("body.minimum_quantity", apperr.FieldInvalid))
+	})
+
+	t.Run("negative", func(t *testing.T) {
+		_, err := reset(t, db).Create(t.Context(), tracked("-1"), 0)
+
+		assertFields(t, err, field("body.minimum_quantity", apperr.FieldInvalid))
+	})
+
+	t.Run("not a number", func(t *testing.T) {
+		_, err := reset(t, db).Create(t.Context(), tracked("1,5"), 0)
+
+		assertFields(t, err, field("body.minimum_quantity", apperr.FieldInvalid))
+	})
+
+	t.Run("out of range", func(t *testing.T) {
+		_, err := reset(t, db).Create(t.Context(), tracked("10000000"), 0)
+
+		assertFields(t, err, field("body.minimum_quantity", apperr.FieldOutOfRange))
+	})
+}
+
+func TestUpdateWithMovements(t *testing.T) {
+	db := testdb.New(t)
+
+	t.Run("tracking goes off without movements", func(t *testing.T) {
+		service := reset(t, db)
+		created := create(t, service, tracked(""))
+
+		saved, err := service.Update(t.Context(), created.ID, draft(), created.Version)
+
+		require.NoError(t, err)
+		assert.False(t, saved.TrackStock)
+	})
+
+	t.Run("tracking stays on with movements", func(t *testing.T) {
+		service := reset(t, db)
+		created := create(t, service, tracked(""))
+		require.NoError(t, firstLoad(t, db, created.ID).Commit())
+
+		_, offErr := service.Update(t.Context(), created.ID, draft(), created.Version)
+		made := draft()
+		made.Kind = product.KindService
+		_, serviceErr := service.Update(t.Context(), created.ID, made, created.Version)
+		_, keptErr := service.Update(t.Context(), created.ID, tracked("3"), created.Version)
+
+		assertFields(t, offErr, field("body.track_stock", apperr.FieldInUse))
+		assertFields(t, serviceErr, field("body.track_stock", apperr.FieldInUse))
+		require.NoError(t, keptErr)
+	})
+
+	t.Run("first movement recorded at the same moment", func(t *testing.T) {
+		service := reset(t, db)
+		created := create(t, service, tracked(""))
+		holder := firstLoad(t, db, created.ID)
+		done := make(chan error, 1)
+		go func() {
+			_, err := service.Update(t.Context(), created.ID, draft(), created.Version)
+			done <- err
+		}()
+
+		testdb.WaitForLock(t, db)
+		require.NoError(t, holder.Commit())
+
+		assertFields(t, <-done, field("body.track_stock", apperr.FieldInUse))
 	})
 }

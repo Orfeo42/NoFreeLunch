@@ -14,6 +14,7 @@ type Props<Values> = {
   label: string;
   children: ReactNode;
   cancelPath?: string;
+  unsavedElsewhere?: boolean;
 };
 
 export const RecordForm = <Values,>({
@@ -21,6 +22,7 @@ export const RecordForm = <Values,>({
   label,
   children,
   cancelPath,
+  unsavedElsewhere = false,
 }: Props<Values>): JSX.Element => {
   const { t } = useTranslation();
   const element = useRef<HTMLFormElement>(null);
@@ -66,7 +68,7 @@ export const RecordForm = <Values,>({
           />
         </Stack>
       </form>
-      <UnsavedGuard unsaved={state.changed} />
+      <UnsavedGuard unsaved={state.changed || unsavedElsewhere} />
     </>
   );
 };

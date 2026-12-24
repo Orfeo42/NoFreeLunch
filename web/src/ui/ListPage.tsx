@@ -19,8 +19,10 @@ const EMPTY_ICON_SIZE = 28;
 
 type Props<T> = {
   title: string;
-  newLabel: string;
-  newPath: string;
+  newLabel?: string;
+  newPath?: string;
+  filters?: ReactNode;
+  emptyAction?: ReactNode;
   searchLabel: string;
   emptyIcon: ReactNode;
   emptyTitle: string;
@@ -35,6 +37,8 @@ export const ListPage = <T extends { id: string | number }>({
   title,
   newLabel,
   newPath,
+  filters,
+  emptyAction,
   searchLabel,
   emptyIcon,
   emptyTitle,
@@ -60,12 +64,12 @@ export const ListPage = <T extends { id: string | number }>({
     }
   }, [beyond]);
 
-  const create = (
-    <Button component={Link} to={newPath} leftSection={<IconPlus size={ICON_SIZE} aria-hidden />}>
-      {newLabel}
-    </Button>
-  );
-  const filtered = list.search !== "" || list.status !== STATUSES[0];
+  const create =
+    newPath === undefined ? undefined : (
+      <Button component={Link} to={newPath} leftSection={<IconPlus size={ICON_SIZE} aria-hidden />}>
+        {newLabel}
+      </Button>
+    );
 
   return (
     <>
@@ -79,6 +83,7 @@ export const ListPage = <T extends { id: string | number }>({
             value={list.status}
             onChange={list.setStatus}
           />
+          {filters}
         </Group>
         <QueryState query={query}>
           {(data) => {
@@ -99,7 +104,7 @@ export const ListPage = <T extends { id: string | number }>({
                 />
               );
             }
-            return filtered ? (
+            return list.filtered ? (
               <EmptyState
                 icon={<IconSearchOff size={EMPTY_ICON_SIZE} />}
                 title={t("list.noMatchTitle")}
@@ -111,7 +116,12 @@ export const ListPage = <T extends { id: string | number }>({
                 }
               />
             ) : (
-              <EmptyState icon={emptyIcon} title={emptyTitle} text={emptyText} action={create} />
+              <EmptyState
+                icon={emptyIcon}
+                title={emptyTitle}
+                text={emptyText}
+                action={emptyAction ?? create}
+              />
             );
           }}
         </QueryState>

@@ -59,6 +59,7 @@ func TestRegistrars(t *testing.T) {
 		assert.Contains(t, spec.Paths, "/api/v1/customers")
 		assert.Contains(t, spec.Paths, "/api/v1/vat-rates")
 		assert.Contains(t, spec.Paths, "/api/v1/products")
+		assert.Contains(t, spec.Paths, "/api/v1/stock")
 	})
 }
 
@@ -73,6 +74,7 @@ func TestRun(t *testing.T) {
 		assert.Contains(t, stdout.String(), "/api/v1/version")
 		assert.Contains(t, stdout.String(), "operationId: get-version")
 		assert.Contains(t, stdout.String(), "operationId: list-settings")
+		assert.Contains(t, stdout.String(), "operationId: create-stock-movement")
 		assert.Contains(t, stdout.String(), "operationId: update-settings")
 		assert.Contains(t, stdout.String(), "operationId: list-setting-changes")
 		assert.Contains(t, stdout.String(), "operationId: get-company")

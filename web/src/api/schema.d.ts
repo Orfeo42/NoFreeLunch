@@ -164,6 +164,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/products/{id}/stock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get-product-stock"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{id}/stock-movements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list-stock-movements"];
+        put?: never;
+        post: operations["create-stock-movement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings": {
         parameters: {
             query?: never;
@@ -188,6 +220,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["list-setting-changes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list-stock"];
         put?: never;
         post?: never;
         delete?: never;
@@ -356,7 +404,7 @@ export interface components {
         };
         FieldError: {
             /** @enum {string} */
-            code: "already_used" | "in_use" | "invalid" | "out_of_range" | "required" | "too_long" | "wrong_check_digit";
+            code: "already_used" | "in_use" | "invalid" | "out_of_range" | "required" | "stock_too_low" | "too_long" | "wrong_check_digit";
             location: string;
         };
         Problem: {
@@ -375,6 +423,7 @@ export interface components {
             id: number;
             /** @enum {string} */
             kind: "goods" | "service";
+            minimum_quantity: string | null;
             name: string;
             net_unit_price: string;
             track_stock: boolean;
@@ -388,6 +437,7 @@ export interface components {
             description: string;
             /** @enum {string} */
             kind: "goods" | "service";
+            minimum_quantity: string | null;
             name: string;
             net_unit_price: string;
             track_stock: boolean;
@@ -410,7 +460,7 @@ export interface components {
             /** Format: int64 */
             minimum?: number;
             /** @enum {string} */
-            section: "invoices";
+            section: "invoices" | "stock";
             /** @enum {string} */
             type: "boolean" | "integer";
             value: components["schemas"]["SettingValue"];
@@ -430,7 +480,7 @@ export interface components {
             total: number;
         };
         /** @enum {string} */
-        SettingKey: "payment_terms_days";
+        SettingKey: "allow_negative_stock" | "payment_terms_days";
         SettingList: {
             items: components["schemas"]["Setting"][];
         };
@@ -439,6 +489,48 @@ export interface components {
             value: components["schemas"]["SettingValue"];
         };
         SettingValue: number | boolean;
+        StockLevel: {
+            archived: boolean;
+            below_minimum: boolean;
+            below_zero: boolean;
+            code: string;
+            /** Format: int64 */
+            id: number;
+            minimum_quantity: string | null;
+            name: string;
+            on_hand: string;
+            unit: string;
+        };
+        StockLevelPage: {
+            items: components["schemas"]["StockLevel"][];
+            /** Format: int64 */
+            total: number;
+        };
+        StockMovement: {
+            /** Format: date */
+            date: string;
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            kind: "correction" | "load" | "unload";
+            quantity: string;
+            reason: string;
+            /** Format: date-time */
+            recorded_at: string;
+        };
+        StockMovementInput: {
+            /** Format: date */
+            date: string;
+            /** @enum {string} */
+            kind: "correction" | "load" | "unload";
+            quantity: string;
+            reason: string;
+        };
+        StockMovementPage: {
+            items: components["schemas"]["StockMovement"][];
+            /** Format: int64 */
+            total: number;
+        };
         UpdateSettingsBody: {
             values: components["schemas"]["SettingUpdate"][];
         };
@@ -1023,6 +1115,106 @@ export interface operations {
             };
         };
     };
+    "get-product-stock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockLevel"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-stock-movements": {
+        parameters: {
+            query?: {
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockMovementPage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "create-stock-movement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StockMovementInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockLevel"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     "list-settings": {
         parameters: {
             query?: never;
@@ -1104,6 +1296,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SettingChangePage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-stock": {
+        parameters: {
+            query?: {
+                status?: "active" | "all" | "archived";
+                direction?: "asc" | "desc";
+                page?: number;
+                page_size?: number;
+                search?: string;
+                below_minimum?: boolean;
+                sort?: "code" | "name" | "on_hand";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockLevelPage"];
                 };
             };
             /** @description Error */

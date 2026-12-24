@@ -9,6 +9,8 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
+	_ "time/tzdata"
 
 	"github.com/jmoiron/sqlx"
 
@@ -22,6 +24,7 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/product"
 	"github.com/Orfeo42/NoFreeLunch/internal/server"
 	"github.com/Orfeo42/NoFreeLunch/internal/settings"
+	"github.com/Orfeo42/NoFreeLunch/internal/stock"
 	"github.com/Orfeo42/NoFreeLunch/internal/vatrate"
 	"github.com/Orfeo42/NoFreeLunch/internal/webui"
 )
@@ -93,6 +96,7 @@ func registrars(db *sqlx.DB) []httpapi.Registrar {
 		customer.NewService(db).Register,
 		vatrate.NewService(db).Register,
 		product.NewService(db).Register,
+		stock.NewService(db, settingsService, time.Now).Register,
 	}
 }
 

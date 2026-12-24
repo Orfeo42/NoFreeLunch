@@ -21,6 +21,7 @@ export const NEW_PRODUCT: Product = {
   },
   kind: "goods",
   track_stock: false,
+  minimum_quantity: null,
   archived: false,
   version: 0,
 };

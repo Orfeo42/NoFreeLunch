@@ -139,3 +139,63 @@ describe("useListParams with a descending default", () => {
     expect(screen.getByRole("status")).toHaveTextContent("desc");
   });
 });
+
+const Filtered = (): JSX.Element => {
+  const list = useListParams(["name"], "asc", {
+    below: ["false", "true"],
+    paid: ["all", "yes", "no"],
+  });
+
+  return (
+    <>
+      <output>
+        {JSON.stringify({ ...list.filters, filtered: list.filtered, page: list.page })}
+      </output>
+      <button
+        type="button"
+        onClick={() => {
+          list.setFilter("below", "true");
+        }}
+      >
+        below
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          list.setFilter("paid", "maybe");
+        }}
+      >
+        invalid
+      </button>
+      <button type="button" onClick={list.clear}>
+        clear
+      </button>
+    </>
+  );
+};
+
+const openFiltered = (path: string): ReturnType<typeof testRoutes> =>
+  testRoutes([{ path: "*", element: <Filtered /> }], path);
+
+describe("useListParams with further filters", () => {
+  it("keeps the first value of each out of the address", () => {
+    openFiltered("/?below=perhaps");
+
+    expect(shown()).toEqual({ below: "false", paid: "all", filtered: false, page: 1 });
+  });
+
+  it("sets one, goes to page 1 and clears all of them", async () => {
+    const { router } = openFiltered("/?paid=no&page=3");
+    expect(shown()).toEqual({ below: "false", paid: "no", filtered: true, page: 3 });
+
+    await change("below");
+    expect(router.state.location.search).toBe("?below=true&paid=no");
+    expect(shown()).toEqual({ below: "true", paid: "no", filtered: true, page: 1 });
+    await change("invalid");
+    expect(router.state.location.search).toBe("?below=true");
+    await change("clear");
+
+    expect(router.state.location.search).toBe("");
+    expect(shown()).toEqual({ below: "false", paid: "all", filtered: false, page: 1 });
+  });
+});

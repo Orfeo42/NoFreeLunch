@@ -128,6 +128,10 @@ describe("decimalError", () => {
     expect(decimalError("1.879", CENTS_DECIMALS, "it")).toBeNull();
     expect(decimalError("1,879", PRICE_DECIMALS, "it")).toBeNull();
     expect(decimalError("abc", PRICE_DECIMALS, "it")).toBe("Valore non valido.");
+    expect(decimalError("-1.879", QUANTITY_DECIMALS, "it")).toBe("Valore non valido.");
+    expect(decimalError("-1.879", QUANTITY_DECIMALS, "it", true)).toBe(
+      "Non è chiaro se sono migliaia o decimali: scrivi -1879 oppure -1,879.",
+    );
     await i18n.changeLanguage("en");
     expect(decimalError("1,879", PRICE_DECIMALS, "en")).toBe(
       "Thousands or decimals? Write 1879 or 1.879.",
@@ -141,5 +145,24 @@ describe("decimalText", () => {
     expect(decimalText("1234567.125", "en")).toBe("1234567.125");
     expect(decimalText("22", "it")).toBe("22");
     expect(decimalText("", "it")).toBe("");
+  });
+});
+
+describe("parseDecimal with a sign", () => {
+  it("accepts both minus signs only when asked for", () => {
+    expect(parseDecimal("-1,5", QUANTITY_DECIMALS, "it", true)).toBe("-1.5");
+    expect(parseDecimal(" \u22122 ", QUANTITY_DECIMALS, "it", true)).toBe("-2");
+    expect(parseDecimal("3", QUANTITY_DECIMALS, "it", true)).toBe("3");
+    expect(parseDecimal("-1,5", QUANTITY_DECIMALS, "it")).toBeNull();
+    expect(parseDecimal("\u22121", QUANTITY_DECIMALS, "it")).toBeNull();
+    expect(parseDecimal("--1", QUANTITY_DECIMALS, "it", true)).toBeNull();
+    expect(parseDecimal("-", QUANTITY_DECIMALS, "it", true)).toBeNull();
+    expect(parseDecimal("1-", QUANTITY_DECIMALS, "it", true)).toBeNull();
+  });
+
+  it("round trips through decimalText", () => {
+    expect(decimalText("-12.5", "it")).toBe("-12,5");
+    expect(parseDecimal(decimalText("-12.5", "it"), QUANTITY_DECIMALS, "it", true)).toBe("-12.5");
+    expect(parseDecimal(decimalText("-12.5", "en"), QUANTITY_DECIMALS, "en", true)).toBe("-12.5");
   });
 });

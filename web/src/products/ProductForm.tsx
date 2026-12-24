@@ -15,13 +15,15 @@ import { hasLength } from "@mantine/form";
 import type { FormValidateInput } from "@mantine/form";
 import { useQueryClient } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, ApiError } from "../api/client";
 import type { components } from "../api/schema";
 import { i18n } from "../i18n/i18n";
+import { StockCard } from "../stock/StockCard";
+import { STOCK_KEY } from "../stock/queryKeys";
 import { ArchiveActions } from "../ui/ArchiveActions";
 import type { ArchiveAction } from "../ui/ArchiveActions";
 import { decimalText, parseDecimal } from "../ui/decimal";
@@ -43,6 +45,7 @@ const NAME_LENGTH = 200;
 const DESCRIPTION_LENGTH = 2000;
 const UNIT_LENGTH = 20;
 const PRICE_DECIMALS = 4;
+const QUANTITY_DECIMALS = 3;
 const DESCRIPTION_ROWS = 3;
 const DEFAULT_PERCENTAGE = "22";
 const UNITS = ["pz", "h", "kg", "m", "l"];
@@ -51,7 +54,8 @@ const CURRENCY = "€";
 type ProductInput = components["schemas"]["ProductInput"];
 type VatRate = components["schemas"]["VatRate"];
 
-type ProductValues = Omit<ProductInput, "version" | "vat_rate_id"> & {
+type ProductValues = Omit<ProductInput, "version" | "vat_rate_id" | "minimum_quantity"> & {
+  minimum_quantity: string;
   vat_rate_id: string;
 };
 
@@ -62,6 +66,20 @@ type Props = {
 };
 
 const language = (): string => i18n.resolvedLanguage ?? "it";
+
+const tracked = (values: Pick<ProductValues, "kind" | "track_stock">): boolean =>
+  values.kind === "goods" && values.track_stock;
+
+const toMinimum = (values: ProductValues): string | null => {
+  if (!tracked(values) || values.minimum_quantity.trim() === "") {
+    return null;
+  }
+  const quantity = parseDecimal(values.minimum_quantity, QUANTITY_DECIMALS, language());
+  if (quantity === null) {
+    throw new Error("minimum quantity not validated");
+  }
+  return quantity;
+};
 
 const rules = (options: VatRate[]): FormValidateInput<ProductValues> => {
   const tooLong = i18n.t("fieldErrors.too_long");
@@ -79,6 +97,10 @@ const rules = (options: VatRate[]): FormValidateInput<ProductValues> => {
       }
       return decimalError(value, PRICE_DECIMALS, language());
     },
+    minimum_quantity: (value, values) =>
+      tracked(values) && value.trim() !== ""
+        ? decimalError(value, QUANTITY_DECIMALS, language())
+        : null,
     vat_rate_id: (value) => (options.some((rate) => String(rate.id) === value) ? null : required),
   };
 };
@@ -92,7 +114,8 @@ const toInput = (values: ProductValues, version: number): ProductInput => {
     ...values,
     net_unit_price: price,
     vat_rate_id: Number(values.vat_rate_id),
-    track_stock: values.kind === "goods" && values.track_stock,
+    track_stock: tracked(values),
+    minimum_quantity: toMinimum(values),
     version,
   };
 };
@@ -125,6 +148,8 @@ export const ProductForm = ({ product, query, activeRates }: Props): JSX.Element
         vat_rate_id: rate === undefined ? "" : String(rate),
         kind: record.kind,
         track_stock: record.track_stock,
+        minimum_quantity:
+          record.minimum_quantity === null ? "" : decimalText(record.minimum_quantity, language()),
       };
     },
     send: async (values, version) => {
@@ -146,13 +171,28 @@ export const ProductForm = ({ product, query, activeRates }: Props): JSX.Element
       }
     },
     onSaved: (saved) => {
+      void queryClient.invalidateQueries({ queryKey: STOCK_KEY });
       if (creating) {
         openCreated(saved.id);
       }
     },
     validate: rules(options),
+    errorTexts: {
+      track_stock: { in_use: t("productsPage.stockInUse") },
+    },
   });
   const { form } = state;
+  const [movementUnsaved, setMovementUnsaved] = useState(false);
+  const kindErrorId = useId();
+  const kindControl = useRef<HTMLDivElement>(null);
+  const kindError =
+    form.errors.kind ?? (form.values.kind === "service" ? form.errors.track_stock : undefined);
+  const hiddenTrackError = form.values.kind === "service" && form.errors.track_stock !== undefined;
+  useEffect(() => {
+    if (hiddenTrackError) {
+      kindControl.current?.querySelector<HTMLInputElement>("input:checked")?.focus();
+    }
+  }, [hiddenTrackError]);
 
   const changeArchive = async (action: ArchiveAction): Promise<Product> => {
     const request = { params: { path: { id: product.id } } };
@@ -193,13 +233,25 @@ export const ProductForm = ({ product, query, activeRates }: Props): JSX.Element
           state={state}
           label={t("productsPage.formLabel")}
           cancelPath={creating ? "/products" : undefined}
+          unsavedElsewhere={movementUnsaved}
         >
           <TitledCard title={t("productsPage.data")}>
-            <Input.Wrapper label={t("productsPage.kind")} labelElement="div">
+            <Input.Wrapper
+              label={t("productsPage.kind")}
+              labelElement="div"
+              error={kindError}
+              errorProps={{ id: kindErrorId }}
+            >
               <div>
                 <SegmentedControl
                   {...form.getInputProps("kind")}
+                  ref={kindControl}
+                  onChange={(value) => {
+                    form.setFieldValue("kind", value === "service" ? "service" : "goods");
+                    form.clearFieldError("track_stock");
+                  }}
                   aria-label={t("productsPage.kind")}
+                  aria-describedby={kindError === undefined ? undefined : kindErrorId}
                   data={[
                     { value: "goods", label: t("productsPage.goods") },
                     { value: "service", label: t("productsPage.service") },
@@ -225,6 +277,18 @@ export const ProductForm = ({ product, query, activeRates }: Props): JSX.Element
               <Switch
                 {...form.getInputProps("track_stock", { type: "checkbox" })}
                 label={t("productsPage.trackStock")}
+                aria-label={t("productsPage.trackStock")}
+              />
+            ) : null}
+            {tracked(form.values) ? (
+              <DecimalInput
+                {...form.getInputProps("minimum_quantity")}
+                label={t("productsPage.minimumQuantity")}
+                value={form.values.minimum_quantity}
+                onChange={(value) => {
+                  form.setFieldValue("minimum_quantity", value);
+                }}
+                unit={form.values.unit === "" ? undefined : form.values.unit}
               />
             ) : null}
           </TitledCard>
@@ -263,6 +327,9 @@ export const ProductForm = ({ product, query, activeRates }: Props): JSX.Element
             ) : null}
           </TitledCard>
         </RecordForm>
+        {product.track_stock && !creating ? (
+          <StockCard productId={product.id} onUnsavedChange={setMovementUnsaved} />
+        ) : null}
       </Stack>
     </>
   );

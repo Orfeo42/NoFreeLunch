@@ -15,9 +15,10 @@ import (
 )
 
 const (
-	listPath    = "/api/v1/settings"
-	changesPath = "/api/v1/settings/changes"
-	daysSetting = `{"key":"payment_terms_days","section":"invoices","type":"integer","default_value":30,"minimum":0,"maximum":365,"value":`
+	listPath     = "/api/v1/settings"
+	changesPath  = "/api/v1/settings/changes"
+	stockSetting = `,{"key":"allow_negative_stock","section":"stock","type":"boolean","default_value":true,"value":true}]}`
+	daysSetting  = `{"key":"payment_terms_days","section":"invoices","type":"integer","default_value":30,"minimum":0,"maximum":365,"value":`
 )
 
 func send(t *testing.T, handler http.Handler, method, path, body string) *httptest.ResponseRecorder {
@@ -49,9 +50,9 @@ func TestRegister(t *testing.T) {
 		assert.Equal(t, "update-settings", spec.Paths[listPath].Patch.OperationID)
 		assert.Equal(t, "list-setting-changes", spec.Paths[changesPath].Get.OperationID)
 		schemas := spec.Components.Schemas.Map()
-		assert.Equal(t, []any{"payment_terms_days"}, schemas["SettingKey"].Enum)
+		assert.Equal(t, []any{"allow_negative_stock", "payment_terms_days"}, schemas["SettingKey"].Enum)
 		assert.Len(t, schemas["SettingValue"].OneOf, 2)
-		assert.Equal(t, []any{"invoices"}, schemas["Setting"].Properties["section"].Enum)
+		assert.Equal(t, []any{"invoices", "stock"}, schemas["Setting"].Properties["section"].Enum)
 		assert.Equal(t, []any{"boolean", "integer"}, schemas["Setting"].Properties["type"].Enum)
 	})
 
@@ -61,7 +62,7 @@ func TestRegister(t *testing.T) {
 		response := send(t, handler, http.MethodGet, listPath, "")
 
 		assert.Equal(t, http.StatusOK, response.Code)
-		assert.JSONEq(t, `{"items":[`+daysSetting+`30}]}`, response.Body.String())
+		assert.JSONEq(t, `{"items":[`+daysSetting+`30}`+stockSetting, response.Body.String())
 	})
 
 	t.Run("updates and answers the full list", func(t *testing.T) {
@@ -70,7 +71,7 @@ func TestRegister(t *testing.T) {
 		response := send(t, handler, http.MethodPatch, listPath, `{"values":[{"key":"payment_terms_days","value":60}]}`)
 
 		assert.Equal(t, http.StatusOK, response.Code)
-		assert.JSONEq(t, `{"items":[`+daysSetting+`60}]}`, response.Body.String())
+		assert.JSONEq(t, `{"items":[`+daysSetting+`60}`+stockSetting, response.Body.String())
 		changes := send(t, handler, http.MethodGet, changesPath, "")
 		assert.Contains(t, changes.Body.String(), `"old_value":30,"new_value":60,"changed_at":"`)
 		assert.Contains(t, changes.Body.String(), `"total":1`)

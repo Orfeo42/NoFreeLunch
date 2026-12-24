@@ -10,11 +10,17 @@ import (
 
 type Key string
 
-const KeyPaymentTermsDays Key = "payment_terms_days"
+const (
+	KeyAllowNegativeStock Key = "allow_negative_stock"
+	KeyPaymentTermsDays   Key = "payment_terms_days"
+)
 
 type Section string
 
-const SectionInvoices Section = "invoices"
+const (
+	SectionInvoices Section = "invoices"
+	SectionStock    Section = "stock"
+)
 
 type Type string
 
@@ -27,6 +33,7 @@ const (
 	defaultPaymentTermsDays = 30
 	minPaymentTermsDays     = 0
 	maxPaymentTermsDays     = 365
+	defaultAllowNegative    = true
 
 	schemaRefPrefix = "#/components/schemas/"
 	keySchemaName   = "SettingKey"
@@ -50,6 +57,12 @@ func definitions() []definition {
 			fallback: Integer(defaultPaymentTermsDays),
 			minimum:  new(minPaymentTermsDays),
 			maximum:  new(maxPaymentTermsDays),
+		},
+		{
+			key:      KeyAllowNegativeStock,
+			section:  SectionStock,
+			kind:     TypeBoolean,
+			fallback: Boolean(defaultAllowNegative),
 		},
 	}
 }
@@ -76,9 +89,14 @@ func (d definition) violation(value Value) apperr.FieldCode {
 }
 
 func (Key) Schema(registry huma.Registry) *huma.Schema {
-	schema := &huma.Schema{Type: huma.TypeString}
+	keys := make([]Key, 0, len(definitions()))
 	for _, defined := range definitions() {
-		schema.Enum = append(schema.Enum, string(defined.key))
+		keys = append(keys, defined.key)
+	}
+	slices.Sort(keys)
+	schema := &huma.Schema{Type: huma.TypeString}
+	for _, key := range keys {
+		schema.Enum = append(schema.Enum, string(key))
 	}
 	schema.PrecomputeMessages()
 	registry.Map()[keySchemaName] = schema
@@ -92,6 +110,7 @@ func (Section) Schema(huma.Registry) *huma.Schema {
 			sections = append(sections, defined.section)
 		}
 	}
+	slices.Sort(sections)
 	schema := &huma.Schema{Type: huma.TypeString}
 	for _, section := range sections {
 		schema.Enum = append(schema.Enum, string(section))
