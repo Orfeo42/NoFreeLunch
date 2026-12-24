@@ -4,6 +4,38 @@
  */
 
 export interface paths {
+    "/api/v1/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list-settings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["update-settings"];
+        trace?: never;
+    };
+    "/api/v1/settings/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list-setting-changes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/version": {
         parameters: {
             query?: never;
@@ -24,21 +56,58 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        ErrorDetail: {
-            /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
-            location?: string;
-            /** @description Error message text */
-            message?: string;
-            /** @description The value at the given location */
-            value?: unknown;
+        FieldError: {
+            /** @enum {string} */
+            code: "invalid" | "out_of_range" | "required";
+            location: string;
         };
         Problem: {
             /** @enum {string} */
             code: "bad_request" | "conflict" | "forbidden" | "internal_error" | "not_acceptable" | "not_found" | "payload_too_large" | "request_timeout" | "unauthorized" | "unsupported_media_type" | "validation_failed";
-            errors?: components["schemas"]["ErrorDetail"][] | null;
+            errors?: components["schemas"]["FieldError"][] | null;
             /** Format: int64 */
             status: number;
             title: string;
+        };
+        Setting: {
+            default_value: components["schemas"]["SettingValue"];
+            key: components["schemas"]["SettingKey"];
+            /** Format: int64 */
+            maximum?: number;
+            /** Format: int64 */
+            minimum?: number;
+            /** @enum {string} */
+            section: "invoices";
+            /** @enum {string} */
+            type: "boolean" | "integer";
+            value: components["schemas"]["SettingValue"];
+        };
+        SettingChange: {
+            /** Format: date-time */
+            changed_at: string;
+            /** Format: int64 */
+            id: number;
+            key: components["schemas"]["SettingKey"];
+            new_value: components["schemas"]["SettingValue"];
+            old_value: components["schemas"]["SettingValue"];
+        };
+        SettingChangePage: {
+            items: components["schemas"]["SettingChange"][];
+            /** Format: int64 */
+            total: number;
+        };
+        /** @enum {string} */
+        SettingKey: "payment_terms_days";
+        SettingList: {
+            items: components["schemas"]["Setting"][];
+        };
+        SettingUpdate: {
+            key: components["schemas"]["SettingKey"];
+            value: components["schemas"]["SettingValue"];
+        };
+        SettingValue: number | boolean;
+        UpdateSettingsBody: {
+            values: components["schemas"]["SettingUpdate"][];
         };
         VersionBody: {
             version: string;
@@ -52,6 +121,100 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    "list-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "update-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSettingsBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-setting-changes": {
+        parameters: {
+            query?: {
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingChangePage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     "get-version": {
         parameters: {
             query?: never;

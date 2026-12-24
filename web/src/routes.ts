@@ -39,6 +39,13 @@ export const routes: RouteObject[] = [
               return { Component: module.HomePage };
             },
           },
+          {
+            path: "settings",
+            lazy: async (): Promise<Pick<RouteObject, "Component">> => {
+              const module = await import("./settings/SettingsPage");
+              return { Component: module.SettingsPage };
+            },
+          },
           ...developmentRoutes,
           { path: "*", Component: NotFoundPage },
         ],

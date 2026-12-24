@@ -16,6 +16,7 @@ export const english: typeof italian = {
   },
   sections: {
     home: "Home",
+    settings: "Settings",
   },
   colorScheme: {
     label: "Colour scheme",
@@ -53,6 +54,46 @@ export const english: typeof italian = {
     actions: "Actions",
     openRow: "Open row {{row}}",
   },
+  form: {
+    save: "Save",
+    discard: "Discard changes",
+    saved: "Saved",
+  },
+  unsavedGuard: {
+    title: "Unsaved changes",
+    message: "If you leave the page your changes will be lost.",
+    stay: "Stay",
+    discard: "Leave without saving",
+  },
+  settingsPage: {
+    title: "Settings",
+    defaultValue: "Default: {{value}}",
+    restoreDefault: "Restore default",
+    restoreDefaultOf: "Restore default: {{name}}",
+    rangeBetween: "Allowed values: from {{minimum}} to {{maximum}}.",
+    rangeFrom: "Minimum value: {{minimum}}.",
+    rangeUpTo: "Maximum value: {{maximum}}.",
+    enabled: "On",
+    disabled: "Off",
+    history: "Change history",
+    noChanges: "No changes",
+    changedAt: "Date and time",
+    setting: "Setting",
+    oldValue: "Old value",
+    newValue: "New value",
+  },
+  settingSections: {
+    invoices: "Invoices",
+  },
+  settings: {
+    payment_terms_days: {
+      name: "Payment terms",
+      description:
+        "Days after the invoice date within which payment is expected. Used when the customer has no terms of their own.",
+      unit_one: "day",
+      unit_other: "days",
+    },
+  },
   apiError: {
     unreachable: "The server cannot be reached.",
     generic: "An unexpected error occurred.",
@@ -69,5 +110,10 @@ export const english: typeof italian = {
     unauthorized: "Access is not authorised.",
     unsupported_media_type: "The format sent is not supported.",
     validation_failed: "Some of the data is not valid.",
+  },
+  fieldErrors: {
+    invalid: "The value is not valid.",
+    out_of_range: "The value is outside the allowed range.",
+    required: "This field is required.",
   },
 };

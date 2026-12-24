@@ -1,7 +1,7 @@
 import { ActionIcon, VisuallyHidden } from "@mantine/core";
 import { IconChevronRight } from "@tabler/icons-react";
 import { DataTable as MantineDataTable } from "mantine-datatable";
-import type { DataTableColumn } from "mantine-datatable";
+import type { DataTableColumn, DataTableSortProps } from "mantine-datatable";
 import type { JSX, KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
@@ -21,9 +21,9 @@ type Props<T> = {
   total: number;
   page: number;
   pageSize: number;
-  sort: Sort | null;
+  sort?: Sort | null;
   onPageChange: (page: number) => void;
-  onSortChange: (sort: Sort) => void;
+  onSortChange?: (sort: Sort) => void;
   loading: boolean;
   emptyText: string;
   onRowClick?: (record: T) => void;
@@ -79,6 +79,19 @@ export const DataTable = <T extends { id: string | number }>({
           },
         ];
 
+  const sorting: DataTableSortProps<T> =
+    onSortChange === undefined
+      ? {}
+      : {
+          sortStatus: {
+            columnAccessor: sort?.field ?? "",
+            direction: sort?.direction ?? "asc",
+          },
+          onSortStatusChange: (status) => {
+            onSortChange({ field: String(status.columnAccessor), direction: status.direction });
+          },
+        };
+
   return (
     <MantineDataTable<T>
       className={classes.table}
@@ -91,13 +104,7 @@ export const DataTable = <T extends { id: string | number }>({
       page={page}
       recordsPerPage={pageSize}
       onPageChange={onPageChange}
-      sortStatus={{
-        columnAccessor: sort?.field ?? "",
-        direction: sort?.direction ?? "asc",
-      }}
-      onSortStatusChange={(status) => {
-        onSortChange({ field: String(status.columnAccessor), direction: status.direction });
-      }}
+      {...sorting}
       sortLabels={{
         unsorted: t("table.notSorted"),
         ascending: t("table.ascending"),

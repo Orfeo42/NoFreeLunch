@@ -64,6 +64,25 @@ describe("DataTable", () => {
     expect(onSortChange).toHaveBeenCalledWith({ field: "name", direction });
   });
 
+  it("has no sort controls without a sort handler", () => {
+    testRender(
+      <DataTable
+        columns={[{ accessor: "name", title: "Nome" }]}
+        records={RECORDS}
+        total={9}
+        page={1}
+        pageSize={3}
+        onPageChange={() => undefined}
+        loading={false}
+        emptyText="Nessuna voce"
+      />,
+    );
+
+    const header = screen.getByRole("columnheader", { name: "Nome" });
+    expect(header).not.toHaveAttribute("aria-sort");
+    expect(within(header).queryByRole("button")).not.toBeInTheDocument();
+  });
+
   it("asks for another page with translated controls", async () => {
     const user = userEvent.setup();
     const onPageChange = vi.fn();

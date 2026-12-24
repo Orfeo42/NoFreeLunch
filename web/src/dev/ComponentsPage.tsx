@@ -12,6 +12,7 @@ import { ErrorState } from "../ui/ErrorState";
 import { Loading } from "../ui/Loading";
 import { PageHeader } from "../ui/PageHeader";
 import { StatusBadge } from "../ui/StatusBadge";
+import { DemoForm } from "./DemoForm";
 import { DemoQueries } from "./DemoQueries";
 import { DemoTables } from "./DemoTables";
 
@@ -84,6 +85,9 @@ export const ComponentsPage = (): JSX.Element => {
           />
           <span>Conferme: {confirmed}</span>
         </Group>
+      </Section>
+      <Section name="FormActions e UnsavedGuard">
+        <DemoForm />
       </Section>
       <Section name="Loading">
         <Loading />
