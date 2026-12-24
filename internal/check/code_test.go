@@ -10,6 +10,11 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/check"
 )
 
+const (
+	longestTaxCode = 20
+	longestIBAN    = 34
+)
+
 func assertVAT(t *testing.T, country, text, value string, code apperr.FieldCode) {
 	t.Helper()
 	gotValue, gotCode := check.VATNumber(country, text)
@@ -94,7 +99,7 @@ func TestTaxCode(t *testing.T) {
 	})
 	t.Run("foreign", func(t *testing.T) { assertTaxCode(t, "DE", "ab-12/3.4", "AB-12/3.4", "") })
 	t.Run("foreign too long", func(t *testing.T) {
-		text := strings.Repeat("A", 21)
+		text := strings.Repeat("A", longestTaxCode+1)
 		assertTaxCode(t, "DE", text, text, apperr.FieldInvalid)
 	})
 	t.Run("foreign wrong characters", func(t *testing.T) { assertTaxCode(t, "DE", "AB_1", "AB_1", apperr.FieldInvalid) })
@@ -128,7 +133,7 @@ func TestIBAN(t *testing.T) {
 		assertIBAN(t, "NO938601111794", "NO938601111794", apperr.FieldInvalid)
 	})
 	t.Run("above the longest", func(t *testing.T) {
-		text := "DE89" + strings.Repeat("1", 31)
+		text := "DE89" + strings.Repeat("1", longestIBAN+1-len("DE89"))
 		assertIBAN(t, text, text, apperr.FieldInvalid)
 	})
 	t.Run("digits as country", func(t *testing.T) {

@@ -44,7 +44,7 @@ const empty: Company = {
   name: "",
   vat_number: "",
   tax_code: "",
-  address: { street: "", postal_code: "", city: "", province: "", country: "" },
+  address: { street: "", postal_code: "", city: "", province: "", country: "IT" },
   email: "",
   certified_email: "",
   phone: "",
@@ -200,7 +200,7 @@ describe("CompanyPage", () => {
     expect(within(logoCard()).getByText("Nessun logo")).toBeInTheDocument();
   });
 
-  it("saves a new profile, asking for the name and the country", async () => {
+  it("saves a new profile, asking only for the name", async () => {
     const user = userEvent.setup();
     server.company = empty;
     await open();
@@ -208,11 +208,10 @@ describe("CompanyPage", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     await user.type(field("CAP"), "00000{Enter}");
-    expect(screen.getAllByText("Campo obbligatorio.")).toHaveLength(2);
+    expect(screen.getAllByText("Campo obbligatorio.")).toHaveLength(1);
     expect(server.sent).toEqual([]);
 
     await user.type(nameField(), "Ditta di Prova");
-    await user.selectOptions(screen.getByRole("combobox", { name: "Paese" }), "Italia");
     await user.click(saveButton());
 
     await saved();

@@ -10,6 +10,8 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/check"
 )
 
+const longestWebsite = 200
+
 func assertWebsite(t *testing.T, text, value string, code apperr.FieldCode) {
 	t.Helper()
 	gotValue, gotCode := check.Website(text)
@@ -39,7 +41,7 @@ func TestWebsite(t *testing.T) {
 		assertWebsite(t, "www example.com", "https://www example.com", apperr.FieldInvalid)
 	})
 	t.Run("too long once completed", func(t *testing.T) {
-		text := "example.com/" + strings.Repeat("a", 188)
+		text := "example.com/" + strings.Repeat("a", longestWebsite-len("example.com/"))
 		assertWebsite(t, text, "https://"+text, apperr.FieldTooLong)
 	})
 }

@@ -17,9 +17,10 @@ import (
 )
 
 const (
-	companyPath = "/api/v1/company"
-	logoPath    = "/api/v1/company/logo"
-	logoLimit   = 1 << 20
+	companyPath   = "/api/v1/company"
+	logoPath      = "/api/v1/company/logo"
+	logoLimit     = 1 << 20
+	longestStreet = 200
 
 	emptyCompany = `{"name":"","vat_number":"","tax_code":"",` +
 		`"address":{"street":"","postal_code":"","city":"","province":"","country":"IT"},` +
@@ -127,7 +128,7 @@ func TestRegister(t *testing.T) {
 		testutil.CaptureLogs(t)
 
 		response := putCompany(t, handler,
-			strings.Replace(validInput, `"street":""`, `"street":"`+strings.Repeat("a", 201)+`"`, 1))
+			strings.Replace(validInput, `"street":""`, `"street":"`+strings.Repeat("a", longestStreet+1)+`"`, 1))
 
 		assert.Contains(t, response.Body.String(), `{"location":"body.address.street","code":"too_long"}`)
 	})

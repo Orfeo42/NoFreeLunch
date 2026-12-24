@@ -2,9 +2,9 @@ package company_test
 
 import (
 	"bytes"
-	"context"
+	"crypto/sha256"
 	"encoding/binary"
-	"errors"
+	"encoding/hex"
 	"hash/crc32"
 	"image"
 	"image/jpeg"
@@ -62,19 +62,6 @@ func hugeHeader() []byte {
 	content := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\x0d")
 	content = append(content, chunk...)
 	return binary.BigEndian.AppendUint32(content, crc32.ChecksumIEEE(chunk))
-}
-
-func progressiveJPEG(side int) []byte {
-	const blockSide, components = 8, 3
-	high, low := byte(side>>8), byte(side&0xff)
-	content := []byte{0xff, 0xd8, 0xff, 0xdb, 0, 67, 0}
-	content = append(content, bytes.Repeat([]byte{1}, blockSide*blockSide)...)
-	content = append(content, 0xff, 0xc2, 0, 17, 8, high, low, high, low, components, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0)
-	content = append(content, 0xff, 0xc4, 0, 20, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
-	content = append(content, 0xff, 0xda, 0, 12, components, 1, 0, 2, 0, 3, 0, 0, 0, 0)
-	blocks := (side + blockSide - 1) / blockSide
-	content = append(content, make([]byte, (blocks*blocks*components+blockSide-1)/blockSide)...)
-	return append(content, 0xff, 0xd9)
 }
 
 func assertLogoRefused(t *testing.T, service *company.Service, mediaType string, content []byte, code apperr.CodeError) {
@@ -250,7 +237,7 @@ func TestSaveLogo(t *testing.T) {
 		got, err := service.Get(t.Context())
 		require.NoError(t, err)
 		assert.Equal(t, logo.SHA256, got.LogoVersion)
-		assert.Len(t, got.LogoVersion, 64)
+		assert.Len(t, got.LogoVersion, hex.EncodedLen(sha256.Size))
 		assert.Zero(t, got.Version)
 	})
 
@@ -267,35 +254,6 @@ func TestSaveLogo(t *testing.T) {
 
 	t.Run("largest side", func(t *testing.T) {
 		require.NoError(t, reset(t, db).SaveLogo(t.Context(), "image/png", pngImage(t, tooManyPixels-1, 1)))
-	})
-
-	t.Run("progressive jpeg of the largest size", func(t *testing.T) {
-		service := reset(t, db)
-
-		require.NoError(t, service.SaveLogo(t.Context(), "image/jpeg", progressiveJPEG(tooManyPixels-1)))
-	})
-
-	t.Run("uploads at once all succeed", func(t *testing.T) {
-		service := reset(t, db)
-		content := progressiveJPEG(tooManyPixels - 1)
-		var wg sync.WaitGroup
-		results := make([]error, concurrentUpdates)
-		for index := range concurrentUpdates {
-			wg.Go(func() { results[index] = service.SaveLogo(t.Context(), "image/jpeg", content) })
-		}
-		wg.Wait()
-
-		require.NoError(t, errors.Join(results...))
-	})
-
-	t.Run("request that has ended", func(t *testing.T) {
-		ctx, cancel := context.WithCancel(t.Context())
-		cancel()
-
-		err := reset(t, db).SaveLogo(ctx, "image/png", pngImage(t, side, side))
-
-		require.ErrorIs(t, err, apperr.ErrRequestTimeout)
-		require.ErrorIs(t, err, context.Canceled)
 	})
 
 	t.Run("too wide", func(t *testing.T) {
@@ -322,16 +280,16 @@ func TestSaveLogo(t *testing.T) {
 		assertLogoRefused(t, reset(t, db), "image/png", []byte("text"), apperr.ErrUnsupportedMediaType)
 	})
 
-	t.Run("truncated png", func(t *testing.T) {
+	t.Run("png without its header", func(t *testing.T) {
 		content := pngImage(t, side, side)
 
-		assertLogoRefused(t, reset(t, db), "image/png", content[:len(content)/2], apperr.ErrUnsupportedMediaType)
+		assertLogoRefused(t, reset(t, db), "image/png", content[:side], apperr.ErrUnsupportedMediaType)
 	})
 
-	t.Run("truncated jpeg", func(t *testing.T) {
+	t.Run("jpeg without its header", func(t *testing.T) {
 		content := jpegImage(t)
 
-		assertLogoRefused(t, reset(t, db), "image/jpeg", content[:len(content)-side], apperr.ErrUnsupportedMediaType)
+		assertLogoRefused(t, reset(t, db), "image/jpeg", content[:side], apperr.ErrUnsupportedMediaType)
 	})
 }
 

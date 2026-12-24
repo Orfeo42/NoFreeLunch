@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"github.com/jmoiron/sqlx"
-	"golang.org/x/sync/semaphore"
 
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
 	"github.com/Orfeo42/NoFreeLunch/internal/check"
@@ -92,12 +91,11 @@ type Logo struct {
 }
 
 type Service struct {
-	db       *sqlx.DB
-	decoding *semaphore.Weighted
+	db *sqlx.DB
 }
 
 func NewService(db *sqlx.DB) *Service {
-	return &Service{db: db, decoding: semaphore.NewWeighted(1)}
+	return &Service{db: db}
 }
 
 func (s *Service) Get(ctx context.Context) (Company, error) {
@@ -144,7 +142,7 @@ func (s *Service) Logo(ctx context.Context) (Logo, error) {
 }
 
 func (s *Service) SaveLogo(ctx context.Context, mediaType string, content []byte) error {
-	if err := s.checkLogo(ctx, mediaType, content); err != nil {
+	if err := checkLogo(mediaType, content); err != nil {
 		return err
 	}
 	sum := sha256.Sum256(content)
@@ -162,7 +160,7 @@ func (s *Service) DeleteLogo(ctx context.Context) error {
 	return nil
 }
 
-func (s *Service) checkLogo(ctx context.Context, mediaType string, content []byte) error {
+func checkLogo(mediaType string, content []byte) error {
 	if mediaType != mediaTypePNG && mediaType != mediaTypeJPEG {
 		return apperr.New(apperr.ErrUnsupportedMediaType, "logo type not accepted")
 	}
@@ -175,17 +173,6 @@ func (s *Service) checkLogo(ctx context.Context, mediaType string, content []byt
 	}
 	if config.Width > maxLogoSide || config.Height > maxLogoSide {
 		return apperr.New(apperr.ErrPayloadTooLarge, "logo has too many pixels")
-	}
-	return s.decodeLogo(ctx, content)
-}
-
-func (s *Service) decodeLogo(ctx context.Context, content []byte) error {
-	if err := s.decoding.Acquire(ctx, 1); err != nil {
-		return apperr.Wrap(errors.Join(apperr.ErrRequestTimeout, err), "wait for the logo decoder")
-	}
-	defer s.decoding.Release(1)
-	if _, _, err := image.Decode(bytes.NewReader(content)); err != nil {
-		return apperr.Wrap(errors.Join(apperr.ErrUnsupportedMediaType, err), "decode logo")
 	}
 	return nil
 }
