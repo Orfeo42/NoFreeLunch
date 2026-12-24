@@ -197,10 +197,6 @@ func TestGetFigures(t *testing.T) {
 	wired := seedFigures(t, db)
 	found := get(t, wired.overview)
 
-	t.Run("today is the business day", func(t *testing.T) {
-		assert.Equal(t, today, found.Today)
-	})
-
 	t.Run("month is the complete calendar month", func(t *testing.T) {
 		assert.Equal(t, overview.OverviewPeriod{
 			From: "2026-03-01", To: "2026-03-31",
@@ -291,7 +287,7 @@ func TestGetOverdue(t *testing.T) {
 	})
 
 	t.Run("sums what is owed on all of them", func(t *testing.T) {
-		assert.Equal(t, amount.Money(2050), found.OverdueCents)
+		assert.Equal(t, amount.Money(2050), found.Overdue.OwedCents)
 	})
 }
 
@@ -404,7 +400,7 @@ func TestGetSetup(t *testing.T) {
 		assert.Equal(t, overview.OverviewSetup{}, found.Setup)
 		assert.Equal(t, overview.OverviewPeriod{From: "2026-03-01", To: "2026-03-31"}, found.Month)
 		assert.Equal(t, overview.OverviewPeriod{From: "2026-01-01", To: "2026-12-31"}, found.Year)
-		assert.Zero(t, found.OverdueCents)
+		assert.Zero(t, found.Overdue.OwedCents)
 		assert.Equal(t, []overview.OverviewMonth{
 			{Month: "2025-04"},
 			{Month: "2025-05"},
@@ -445,7 +441,7 @@ func TestGetSetup(t *testing.T) {
 		found := get(t, wired.overview)
 
 		assert.Equal(t, overview.OverviewSetup{
-			Customers: true, Products: true, Orders: true, Invoices: true,
+			Customers: true, Products: true, Orders: true,
 		}, found.Setup)
 	})
 
@@ -473,10 +469,7 @@ func TestGetSetup(t *testing.T) {
 		wired := reset(t, db)
 		addInvoice(t, db, invoiceRow{Date: today, Due: today, Gross: 1, State: draftState})
 
-		found := get(t, wired.overview)
-
-		assert.True(t, found.Setup.Invoices)
-		assert.False(t, found.Setup.Figures)
+		assert.False(t, get(t, wired.overview).Setup.Figures)
 	})
 
 	t.Run("figures need an issued invoice or an active receipt", func(t *testing.T) {

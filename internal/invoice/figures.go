@@ -27,8 +27,7 @@ const (
 		) AS sums
 		GROUP BY first_day
 		ORDER BY first_day`
-	selectPresence = `SELECT EXISTS (SELECT 1 FROM invoices) AS recorded,
-			EXISTS (SELECT 1 FROM invoices WHERE issued_at IS NOT NULL AND cancelled_at IS NULL) AS counted`
+	selectIssued = `SELECT EXISTS (SELECT 1 FROM invoices WHERE issued_at IS NOT NULL AND cancelled_at IS NULL)`
 )
 
 type MonthlySum struct {
@@ -36,11 +35,6 @@ type MonthlySum struct {
 	InvoicedCents  amount.Money `db:"invoiced_cents"`
 	OwedCents      amount.Money `db:"owed_cents"`
 	CollectedCents amount.Money `db:"collected_cents"`
-}
-
-type Presence struct {
-	Recorded bool `db:"recorded"`
-	Counted  bool `db:"counted"`
 }
 
 type period struct {
@@ -60,10 +54,10 @@ func (s *Service) MonthlySums(ctx context.Context, from, to string) ([]MonthlySu
 	return sums, nil
 }
 
-func (s *Service) Presence(ctx context.Context) (Presence, error) {
-	var found Presence
-	if err := s.db.GetContext(ctx, &found, selectPresence); err != nil {
-		return Presence{}, apperr.Wrap(err, "look up invoices")
+func (s *Service) HasIssued(ctx context.Context) (bool, error) {
+	var found bool
+	if err := s.db.GetContext(ctx, &found, selectIssued); err != nil {
+		return false, apperr.Wrap(err, "look up issued invoices")
 	}
 	return found, nil
 }

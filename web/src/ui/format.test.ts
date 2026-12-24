@@ -23,7 +23,7 @@ describe.each([
     zero: "0,00\u00a0€",
     quantity: "1.234,568",
     negativeQuantity: "-2,5",
-    compact: "1,5\u00a0Mln\u00a0€",
+    compact: "1,05\u00a0Mln\u00a0€",
     shortMonth: "mar 26",
     longMonth: "marzo 2026",
   },
@@ -38,7 +38,7 @@ describe.each([
     zero: "€0.00",
     quantity: "1,234.568",
     negativeQuantity: "-2.5",
-    compact: "€1.5m",
+    compact: "€1.05m",
     shortMonth: "Mar 26",
     longMonth: "March 2026",
   },
@@ -52,7 +52,7 @@ describe.each([
 
     expect(formatMonth("2026-03", "short")).toBe(expected.shortMonth);
     expect(formatMonth("2026-03", "long")).toBe(expected.longMonth);
-    expect(formatCompactAmount(150000000)).toBe(expected.compact);
+    expect(formatCompactAmount(105000000)).toBe(expected.compact);
   });
 
   it("formats a date without a time zone shift", async () => {

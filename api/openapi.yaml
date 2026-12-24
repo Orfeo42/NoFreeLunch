@@ -1188,25 +1188,17 @@ components:
           type: array
         overdue:
           $ref: "#/components/schemas/InvoicePage"
-        overdue_cents:
-          format: int64
-          type: integer
         setup:
           $ref: "#/components/schemas/OverviewSetup"
         to_invoice:
           $ref: "#/components/schemas/OrderPage"
-        today:
-          format: date
-          type: string
         year:
           $ref: "#/components/schemas/OverviewPeriod"
       required:
-        - today
         - month
         - year
         - months
         - overdue
-        - overdue_cents
         - to_invoice
         - below_minimum
         - setup
@@ -1270,8 +1262,6 @@ components:
           type: boolean
         figures:
           type: boolean
-        invoices:
-          type: boolean
         orders:
           type: boolean
         products:
@@ -1281,7 +1271,6 @@ components:
         - customers
         - products
         - orders
-        - invoices
         - figures
       type: object
     Payment:

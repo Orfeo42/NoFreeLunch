@@ -45,7 +45,7 @@ export const FirstSteps = ({ setup }: Props): JSX.Element => {
 
   return (
     <TitledCard title={t("home.steps")}>
-      <Text>{t("home.stepsText")}</Text>
+      <Text>{t(setup.figures ? "home.companyNeeded" : "home.stepsText")}</Text>
       <List type="ordered" listStyleType="none" spacing="md" withPadding={false}>
         {steps.map((step, index) => (
           <List.Item

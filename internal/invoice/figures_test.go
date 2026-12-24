@@ -45,51 +45,51 @@ func TestMonthlySums(t *testing.T) {
 	})
 }
 
-func TestPresence(t *testing.T) {
+func TestHasIssued(t *testing.T) {
 	db := testdb.New(t)
 
 	t.Run("no invoice", func(t *testing.T) {
-		found, err := ready(t, db).Presence(t.Context())
+		found, err := ready(t, db).HasIssued(t.Context())
 
 		require.NoError(t, err)
-		assert.Equal(t, invoice.Presence{}, found)
+		assert.False(t, found)
 	})
 
-	t.Run("a draft is recorded and not counted", func(t *testing.T) {
+	t.Run("a draft is not issued", func(t *testing.T) {
 		service := ready(t, db)
 		create(t, service, draft(free("1")))
 
-		found, err := service.Presence(t.Context())
+		found, err := service.HasIssued(t.Context())
 
 		require.NoError(t, err)
-		assert.Equal(t, invoice.Presence{Recorded: true}, found)
+		assert.False(t, found)
 	})
 
-	t.Run("a cancelled invoice is not counted", func(t *testing.T) {
+	t.Run("a cancelled invoice does not count", func(t *testing.T) {
 		service := ready(t, db)
 		cancel(t, service, issued(t, service, 1).ID)
 
-		found, err := service.Presence(t.Context())
+		found, err := service.HasIssued(t.Context())
 
 		require.NoError(t, err)
-		assert.Equal(t, invoice.Presence{Recorded: true}, found)
+		assert.False(t, found)
 	})
 
-	t.Run("an issued invoice is counted", func(t *testing.T) {
+	t.Run("an issued invoice counts", func(t *testing.T) {
 		service := ready(t, db)
 		issued(t, service, 1)
 
-		found, err := service.Presence(t.Context())
+		found, err := service.HasIssued(t.Context())
 
 		require.NoError(t, err)
-		assert.Equal(t, invoice.Presence{Recorded: true, Counted: true}, found)
+		assert.True(t, found)
 	})
 
 	t.Run("fails without a database", func(t *testing.T) {
 		closed := testdb.New(t)
 		require.NoError(t, closed.Close())
 
-		_, err := newService(closed).Presence(t.Context())
+		_, err := newService(closed).HasIssued(t.Context())
 
 		require.Error(t, err)
 	})

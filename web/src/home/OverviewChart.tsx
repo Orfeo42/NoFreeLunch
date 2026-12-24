@@ -14,6 +14,8 @@ import classes from "./OverviewChart.module.css";
 const AXIS_WIDTH = 72;
 const EDGE_PADDING = 12;
 const RECEIPTS_DASH = "6 4";
+const FLAT_DOMAIN = [0, 1];
+const FLAT_TICKS = [0];
 
 type Props = {
   months: Overview["months"];
@@ -39,6 +41,11 @@ export const OverviewChart = ({ months }: Props): JSX.Element => {
     },
   ];
 
+  const flat = months.every(
+    (month) =>
+      month.invoiced_cents === 0 && month.collected_cents === 0 && month.receipts_cents === 0,
+  );
+
   return (
     <TitledCard title={t("home.chart")}>
       <LineChart
@@ -52,7 +59,11 @@ export const OverviewChart = ({ months }: Props): JSX.Element => {
         legendProps={{ itemSorter: null }}
         tooltipProps={{ itemSorter: undefined }}
         xAxisProps={{ padding: { left: EDGE_PADDING, right: EDGE_PADDING } }}
-        yAxisProps={{ width: AXIS_WIDTH, tickFormatter: formatCompactAmount }}
+        yAxisProps={{
+          width: AXIS_WIDTH,
+          tickFormatter: formatCompactAmount,
+          ...(flat ? { domain: FLAT_DOMAIN, ticks: FLAT_TICKS } : {}),
+        }}
       />
       <Switch size="md" label={t("home.showTable")} checked={table} onChange={toggle} />
       {table ? (

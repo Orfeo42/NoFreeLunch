@@ -1072,12 +1072,8 @@ export interface components {
             month: components["schemas"]["OverviewPeriod"];
             months: components["schemas"]["OverviewMonth"][];
             overdue: components["schemas"]["InvoicePage"];
-            /** Format: int64 */
-            overdue_cents: number;
             setup: components["schemas"]["OverviewSetup"];
             to_invoice: components["schemas"]["OrderPage"];
-            /** Format: date */
-            today: string;
             year: components["schemas"]["OverviewPeriod"];
         };
         OverviewMonth: {
@@ -1107,7 +1103,6 @@ export interface components {
             company: boolean;
             customers: boolean;
             figures: boolean;
-            invoices: boolean;
             orders: boolean;
             products: boolean;
         };

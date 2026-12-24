@@ -32,7 +32,6 @@ const NOTHING = { items: [], total: 0 };
 const NO_INVOICES = { ...NOTHING, gross_cents: 0, owed_cents: 0 };
 
 const overview = (change: Partial<Overview> = {}): Overview => ({
-  today: "2026-02-10",
   month: {
     from: "2026-02-01",
     to: "2026-02-28",
@@ -78,7 +77,6 @@ const overview = (change: Partial<Overview> = {}): Overview => ({
     gross_cents: 90000,
     owed_cents: 99900,
   },
-  overdue_cents: 99900,
   to_invoice: {
     items: [
       {
@@ -118,7 +116,6 @@ const overview = (change: Partial<Overview> = {}): Overview => ({
     customers: true,
     products: true,
     orders: true,
-    invoices: true,
     figures: true,
   },
   ...change,
@@ -134,7 +131,6 @@ const empty = (change: Partial<Overview["setup"]> = {}): Overview =>
       customers: false,
       products: false,
       orders: false,
-      invoices: false,
       figures: false,
       ...change,
     },
@@ -246,7 +242,9 @@ describe("overview page", () => {
       "/invoices/11",
       "/invoices?payment_status=overdue&sort=due_date&direction=asc",
     ]);
-    expect(within(overdue).getByRole("link", { name: "Vedi tutti (7)" })).toBeInTheDocument();
+    expect(
+      within(overdue).getByRole("link", { name: "Vedi tutte le fatture scadute (7)" }),
+    ).toBeInTheDocument();
     const orders = card("Ordini da fatturare");
     expect(orders).toHaveTextContent("Ordine 4/2026 del 05/01/2026");
     expect(orders).toHaveTextContent("Fatturato in parte");
@@ -265,7 +263,9 @@ describe("overview page", () => {
     testRoutes(routes);
     const orders = await screen.findByRole("region", { name: "Ordini da fatturare" });
 
-    await user.click(within(orders).getByRole("link", { name: "Vedi tutti (6)" }));
+    await user.click(
+      within(orders).getByRole("link", { name: "Vedi tutti gli ordini da fatturare (6)" }),
+    );
 
     expect(await screen.findByRole("combobox", { name: "Stato" })).toHaveValue("to_invoice");
     await waitFor(() => {
@@ -319,7 +319,7 @@ describe("overview page", () => {
   });
 
   it("shows no figures while the only invoice is a draft", async () => {
-    answer(empty({ company: true, invoices: true }));
+    answer(empty({ company: true }));
     testRoutes(routes);
 
     expect(await screen.findByRole("region", { name: "Primi passi" })).toBeInTheDocument();
@@ -336,15 +336,6 @@ describe("overview page", () => {
     expect(within(steps).getAllByRole("listitem")[3]).toHaveTextContent(
       "Emetti la prima fattura o registra un incassoDa fare",
     );
-  });
-
-  it("leaves the last step open with a draft invoice", async () => {
-    answer(empty({ company: true, customers: true, products: true, invoices: true }));
-    testRoutes(routes);
-
-    const steps = await screen.findByRole("region", { name: "Primi passi" });
-
-    expect(within(steps).getAllByRole("listitem")[3]).toHaveTextContent("Da fare");
   });
 
   it("marks the last step done with a cash receipt only", async () => {
@@ -365,14 +356,15 @@ describe("overview page", () => {
           customers: false,
           products: false,
           orders: false,
-          invoices: false,
           figures: true,
         },
       }),
     );
     testRoutes(routes);
 
-    expect(await screen.findByRole("region", { name: "Primi passi" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Primi passi" })).toHaveTextContent(
+      "Completa il profilo aziendale: serve per emettere fatture.",
+    );
     expect(card("Fatturato")).toBeInTheDocument();
   });
 
@@ -408,13 +400,31 @@ describe("overview page", () => {
     const { router } = testRoutes(routes);
     await screen.findByRole("region", { name: "Fatturato" });
     await act(() => router.navigate("/nope"));
-    answer(overview({ overdue_cents: 100 }));
+    answer(overview({ overdue: { ...overview().overdue, owed_cents: 100 } }));
 
     await act(() => router.navigate("/"));
 
     await waitFor(() => {
       expect(card("Fatture scadute")).toHaveTextContent("Totale scaduto: 1,00");
     });
+  });
+
+  it("shows one zero on the axis of a year without amounts", async () => {
+    answer(
+      overview({
+        months: MONTHS.map((month) => ({
+          month,
+          invoiced_cents: 0,
+          collected_cents: 0,
+          receipts_cents: 0,
+        })),
+      }),
+    );
+    testRoutes(routes);
+
+    const chart = await screen.findByRole("region", { name: "Ultimi 12 mesi" });
+
+    expect(await within(chart).findAllByText(/^0\s€$/)).toHaveLength(1);
   });
 
   it("speaks English with the month names and amounts", async () => {
@@ -430,6 +440,6 @@ describe("overview page", () => {
 
     expect(screen.getByRole("row", { name: /March 2026/ })).toHaveTextContent("€1,111.00");
     expect(card("Overdue invoices")).toHaveTextContent("Total overdue: €999.00");
-    expect(screen.getByRole("link", { name: "See all (7)" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "See all overdue invoices (7)" })).toBeInTheDocument();
   });
 });

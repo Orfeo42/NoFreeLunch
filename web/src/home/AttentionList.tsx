@@ -18,9 +18,17 @@ type Props = {
   items: AttentionItem[];
   total: number;
   listPath: string;
+  allText: string;
 };
 
-export const AttentionList = ({ title, summary, items, total, listPath }: Props): JSX.Element => {
+export const AttentionList = ({
+  title,
+  summary,
+  items,
+  total,
+  listPath,
+  allText,
+}: Props): JSX.Element => {
   const { t } = useTranslation();
 
   return (
@@ -45,7 +53,7 @@ export const AttentionList = ({ title, summary, items, total, listPath }: Props)
             ))}
           </Box>
           <Anchor component={Link} to={listPath} underline="always">
-            {t("home.seeAll", { count: total })}
+            {allText}
           </Anchor>
         </Stack>
       )}

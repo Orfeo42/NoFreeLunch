@@ -21,9 +21,10 @@ export const AttentionLists = ({ overview }: Props): JSX.Element => {
     <SimpleGrid cols={{ base: 1, md: 3 }} spacing="sm">
       <AttentionList
         title={t("home.overdue")}
-        summary={t("home.overdueTotal", { amount: formatAmount(overview.overdue_cents) })}
+        summary={t("home.overdueTotal", { amount: formatAmount(overdue.owed_cents) })}
         total={overdue.total}
         listPath="/invoices?payment_status=overdue&sort=due_date&direction=asc"
+        allText={t("home.overdueAll", { total: overdue.total })}
         items={overdue.items.map((invoice) => ({
           id: invoice.id,
           path: `/invoices/${String(invoice.id)}`,
@@ -39,6 +40,7 @@ export const AttentionLists = ({ overview }: Props): JSX.Element => {
         title={t("home.toInvoice")}
         total={toInvoice.total}
         listPath="/orders?status=to_invoice&sort=date&direction=asc"
+        allText={t("home.toInvoiceAll", { total: toInvoice.total })}
         items={toInvoice.items.map((order) => ({
           id: order.id,
           path: `/orders/${String(order.id)}`,
@@ -57,6 +59,7 @@ export const AttentionLists = ({ overview }: Props): JSX.Element => {
         title={t("home.belowMinimum")}
         total={belowMinimum.total}
         listPath="/stock?below_minimum=true&sort=on_hand"
+        allText={t("home.belowMinimumAll", { total: belowMinimum.total })}
         items={belowMinimum.items.map((level) => ({
           id: level.id,
           path: `/products/${String(level.id)}`,

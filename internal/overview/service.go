@@ -22,12 +22,10 @@ const (
 )
 
 type Overview struct {
-	Today        string               `json:"today" format:"date"`
 	Month        OverviewPeriod       `json:"month"`
 	Year         OverviewPeriod       `json:"year"`
 	Months       []OverviewMonth      `json:"months" nullable:"false" minItems:"12" maxItems:"12"`
 	Overdue      invoice.InvoicePage  `json:"overdue"`
-	OverdueCents amount.Money         `json:"overdue_cents"`
 	ToInvoice    order.OrderPage      `json:"to_invoice"`
 	BelowMinimum stock.StockLevelPage `json:"below_minimum"`
 	Setup        OverviewSetup        `json:"setup"`
@@ -54,7 +52,6 @@ type OverviewSetup struct {
 	Customers bool `json:"customers"`
 	Products  bool `json:"products"`
 	Orders    bool `json:"orders"`
-	Invoices  bool `json:"invoices"`
 	Figures   bool `json:"figures"`
 }
 
@@ -83,7 +80,7 @@ func (s *Service) Get(ctx context.Context) (Overview, error) {
 	if err != nil {
 		return Overview{}, err
 	}
-	found := Overview{Today: today.Format(time.DateOnly)}
+	var found Overview
 	if err := s.readFigures(ctx, today, &found); err != nil {
 		return Overview{}, err
 	}
@@ -113,7 +110,6 @@ func (s *Service) Get(ctx context.Context) (Overview, error) {
 		return Overview{}, err
 	}
 	found.Overdue = invoice.ToInvoicePage(overdue)
-	found.OverdueCents = overdue.OwedCents
 	found.ToInvoice = order.ToOrderPage(waiting)
 	found.BelowMinimum = stock.ToStockLevelPage(low)
 	return found, nil
@@ -191,7 +187,7 @@ func (s *Service) readSetup(ctx context.Context) (OverviewSetup, error) {
 	if err != nil {
 		return OverviewSetup{}, err
 	}
-	invoices, err := s.invoices.Presence(ctx)
+	issued, err := s.invoices.HasIssued(ctx)
 	if err != nil {
 		return OverviewSetup{}, err
 	}
@@ -199,6 +195,6 @@ func (s *Service) readSetup(ctx context.Context) (OverviewSetup, error) {
 	if err != nil {
 		return OverviewSetup{}, err
 	}
-	setup.Invoices, setup.Figures = invoices.Recorded, invoices.Counted || taken
+	setup.Figures = issued || taken
 	return setup, nil
 }

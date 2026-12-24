@@ -56,7 +56,7 @@ export const formatCompactAmount = (cents: number): string =>
     currency: "EUR",
     notation: "compact",
     minimumFractionDigits: 0,
-    maximumFractionDigits: 1,
+    maximumFractionDigits: 2,
   });
 
 export const formatMonth = (month: string, style: "short" | "long"): string =>
