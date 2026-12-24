@@ -89,7 +89,7 @@ func TestInvoicedStatus(t *testing.T) {
 		asked := filter()
 		asked.Status = order.StatusToInvoice
 
-		assertListed(t, service, asked, 2, open.ID, partly.ID)
+		assertListed(t, service, asked, 2, partly.ID, open.ID)
 	})
 
 	t.Run("closed", func(t *testing.T) {

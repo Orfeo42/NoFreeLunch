@@ -304,7 +304,7 @@ func placed(t *testing.T, wired services, date string) order.Order {
 func bill(t *testing.T, wired services, source order.Order, quantity string) {
 	t.Helper()
 	_, err := wired.invoices.Create(t.Context(), invoice.Draft{
-		OrderID: &source.ID, CustomerID: source.CustomerID, Date: today, DueDate: today,
+		OrderID: &source.ID, CustomerID: source.CustomerID, Date: today, DueDate: new(today),
 		Lines: []invoice.LineDraft{{
 			OrderLineID: &source.Lines[0].ID,
 			Draft:       documentline.Draft{Description: "Widget", Quantity: quantity, NetUnitPrice: "1", VatRateID: 1},
