@@ -327,7 +327,7 @@ describe("new customer", () => {
     const { router } = await openRecord("/customers/new");
     expect(heading("Nuovo cliente")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Azienda" })).toBeChecked();
-    expect(screen.getByRole("combobox", { name: "Paese" })).toHaveValue("Italia");
+    expect(screen.getByRole("combobox", { name: "Paese" })).toHaveDisplayValue("Italia");
     expect(screen.queryByRole("button", { name: "Archivia" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Annulla" })).toHaveAttribute("href", "/customers");
     expect(
