@@ -5,12 +5,12 @@ import (
 
 	"github.com/Orfeo42/NoFreeLunch/internal/amount"
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
+	"github.com/Orfeo42/NoFreeLunch/internal/stock"
 )
 
 const selectShortages = `SELECT * FROM (
 		SELECT p.id, p.code, p.name, p.unit, CAST(sum(l.quantity) AS bigint) AS needed,
-			CAST(coalesce((SELECT sum(m.quantity) FROM stock_movements AS m WHERE m.product_id = p.id), 0)
-				AS bigint) AS on_hand
+			` + stock.OnHandSum + ` AS on_hand
 		FROM invoice_lines AS l
 		JOIN invoices AS i ON i.id = l.invoice_id AND i.issued_at IS NULL
 		JOIN products AS p ON p.id = l.product_id AND p.track_stock

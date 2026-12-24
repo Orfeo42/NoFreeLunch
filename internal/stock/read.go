@@ -13,11 +13,13 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
 )
 
+const OnHandSum = `CAST(coalesce((SELECT sum(m.quantity) FROM stock_movements AS m WHERE m.product_id = p.id), 0)
+	AS bigint)`
+
 const (
 	levels = `(SELECT p.id, p.code, p.name, p.description, p.unit, p.minimum_quantity, p.track_stock,
 			p.archived_at IS NOT NULL AS archived,
-			CAST(coalesce((SELECT sum(m.quantity) FROM stock_movements AS m WHERE m.product_id = p.id), 0)
-				AS bigint) AS on_hand,
+			` + OnHandSum + ` AS on_hand,
 			coalesce(q.quantity, 0) AS promised
 		FROM products AS p
 		LEFT JOIN promised_quantities AS q ON q.product_id = p.id) AS l`

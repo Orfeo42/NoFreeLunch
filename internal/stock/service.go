@@ -26,6 +26,9 @@ const (
 
 	insertMovements = `INSERT INTO stock_movements (product_id, kind, movement_date, quantity, reason, invoice_id)
 		VALUES (:product_id, :kind, :movement_date, :quantity, :reason, :invoice_id)`
+	selectSales = `SELECT product_id, quantity FROM stock_movements
+		WHERE invoice_id = :invoice_id AND kind = 'sale'
+		ORDER BY id`
 	selectOnHand = `SELECT product_id, CAST(sum(quantity) AS bigint) AS on_hand FROM stock_movements
 		WHERE product_id = ANY(:ids)
 		GROUP BY product_id`
@@ -56,6 +59,21 @@ type Entry struct {
 	Reason    string          `db:"reason"`
 	InvoiceID *int64          `db:"invoice_id"`
 	Location  string          `db:"-"`
+}
+
+type SaleLine struct {
+	ProductID int64
+	Quantity  amount.Quantity
+	Location  string
+}
+
+type saleKey struct {
+	InvoiceID int64 `db:"invoice_id"`
+}
+
+type sale struct {
+	ProductID int64           `db:"product_id"`
+	Quantity  amount.Quantity `db:"quantity"`
 }
 
 type productSet struct {
@@ -132,6 +150,67 @@ func (s *Service) Record(ctx context.Context, tx *sqlx.Tx, entries []Entry) erro
 	return s.refuseShortage(ctx, tx, products, entries)
 }
 
+func (s *Service) RecordSale(ctx context.Context, tx *sqlx.Tx, invoiceID int64, date time.Time,
+	lines []SaleLine,
+) error {
+	if len(lines) == 0 {
+		return nil
+	}
+	var products productSet
+	for _, line := range lines {
+		products.IDs = append(products.IDs, line.ProductID)
+	}
+	locked, err := lockInOrder(ctx, tx, products)
+	if err != nil {
+		return err
+	}
+	tracked := make(map[int64]bool, len(locked))
+	for _, product := range locked {
+		tracked[product.ID] = product.TrackStock
+	}
+	var entries []Entry
+	for _, line := range lines {
+		if !tracked[line.ProductID] {
+			continue
+		}
+		entries = append(entries, Entry{
+			ProductID: line.ProductID,
+			Kind:      KindSale,
+			Date:      date,
+			Quantity:  -line.Quantity,
+			InvoiceID: &invoiceID,
+			Location:  line.Location,
+		})
+	}
+	return s.Record(ctx, tx, entries)
+}
+
+func (s *Service) ReverseSale(ctx context.Context, tx *sqlx.Tx, invoiceID int64) error {
+	query, args, err := tx.BindNamed(selectSales, saleKey{InvoiceID: invoiceID})
+	if err != nil {
+		return apperr.Wrap(err, "bind invoice sales")
+	}
+	var sales []sale
+	if err := tx.SelectContext(ctx, &sales, query, args...); err != nil {
+		return apperr.Wrap(err, "read invoice sales")
+	}
+	today, err := s.Today()
+	if err != nil {
+		return err
+	}
+	entries := make([]Entry, 0, len(sales))
+	for _, sold := range sales {
+		entries = append(entries, Entry{
+			ProductID: sold.ProductID,
+			Kind:      KindSaleCancelled,
+			Date:      today,
+			Quantity:  -sold.Quantity,
+			InvoiceID: &invoiceID,
+		})
+	}
+	return s.Record(ctx, tx, entries)
+}
+
 func (s *Service) refuseShortage(ctx context.Context, tx *sqlx.Tx, products productSet, entries []Entry) error {
 	query, args, err := tx.BindNamed(selectOnHand, products)
 	if err != nil {
@@ -174,14 +253,22 @@ func shortages(totals []onHand, entries []Entry) []apperr.FieldError {
 	return fields
 }
 
-func lockTracked(ctx context.Context, tx *sqlx.Tx, products productSet) error {
+func lockInOrder(ctx context.Context, tx *sqlx.Tx, products productSet) ([]lockedProduct, error) {
 	query, args, err := tx.BindNamed(lockProducts, products)
 	if err != nil {
-		return apperr.Wrap(err, "bind stock product lock")
+		return nil, apperr.Wrap(err, "bind stock product lock")
 	}
 	var locked []lockedProduct
 	if err := tx.SelectContext(ctx, &locked, query, args...); err != nil {
-		return apperr.Wrap(err, "lock stock products")
+		return nil, apperr.Wrap(err, "lock stock products")
+	}
+	return locked, nil
+}
+
+func lockTracked(ctx context.Context, tx *sqlx.Tx, products productSet) error {
+	locked, err := lockInOrder(ctx, tx, products)
+	if err != nil {
+		return err
 	}
 	if len(locked) != len(products.IDs) {
 		return apperr.New(apperr.ErrNotFound, "no such product")

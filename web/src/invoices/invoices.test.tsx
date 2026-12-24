@@ -178,7 +178,7 @@ const server = {
   available: {} as Record<number, string>,
   queries: [] as string[],
   sent: [] as { method: string; path: string; body: InvoiceInput | null }[],
-  write: null as (() => Response) | null,
+  write: null as (() => Response | Promise<Response>) | null,
   saving: null as Promise<void> | null,
   invoiceableFails: false,
   next: 12 as number | null,
@@ -970,6 +970,33 @@ describe("customer invoices", () => {
   });
 });
 
+const holdWrite = (): {
+  dropFocus: (submit: HTMLElement) => Promise<void>;
+  answer: (response: Response) => void;
+} => {
+  let release: (response: Response) => void = () => undefined;
+  server.write = () =>
+    new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+  return {
+    dropFocus: async (submit) => {
+      await waitFor(() => {
+        expect(submit).toBeDisabled();
+      });
+      act(() => {
+        submit.removeAttribute("disabled");
+        submit.blur();
+        submit.setAttribute("disabled", "");
+      });
+      expect(document.body).toHaveFocus();
+    },
+    answer: (response) => {
+      release(response);
+    },
+  };
+};
+
 const openIssue = async (user: UserEvent): Promise<HTMLElement> => {
   await user.click(button("Emetti fattura"));
   const dialog = screen.getByRole("dialog", { name: "Emettere la fattura?" });
@@ -1050,6 +1077,77 @@ describe("issuing", () => {
     });
     expect(numberField()).toHaveValue("12");
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("warns about a number above the proposed one and still issues it", async () => {
+    const user = userEvent.setup();
+    await openForm("/invoices/7");
+    const dialog = await openIssue(user);
+    await waitFor(() => {
+      expect(numberField()).toHaveValue("12");
+    });
+    const warning = /Numero più alto di quello proposto/;
+    expect(within(dialog).queryByText(warning)).not.toBeInTheDocument();
+
+    await retype(user, numberField(), "11");
+    expect(within(dialog).queryByText(warning)).not.toBeInTheDocument();
+    await retype(user, numberField(), "12");
+    expect(within(dialog).queryByText(warning)).not.toBeInTheDocument();
+    await retype(user, numberField(), "13");
+    expect(within(dialog).getByText(warning)).toBeInTheDocument();
+    await user.click(issueIn(dialog));
+
+    await screen.findByRole("heading", { name: "Fattura 13/2026" });
+  });
+
+  it.each([
+    ["a refused number", "body.number", "already_used", numberField],
+    [
+      "missing data",
+      "customer.address.city",
+      "required",
+      (): HTMLElement => issueIn(screen.getByRole("dialog")),
+    ],
+  ])("gives the focus back after %s", async (_, location, code, target) => {
+    const user = userEvent.setup();
+    await openForm("/invoices/7");
+    const dialog = await openIssue(user);
+    await waitFor(() => {
+      expect(numberField()).toHaveValue("12");
+    });
+    const held = holdWrite();
+
+    await user.click(issueIn(dialog));
+    await held.dropFocus(issueIn(dialog));
+    held.answer(problem(UNPROCESSABLE, "validation_failed", [{ location, code }]));
+
+    await waitFor(() => {
+      expect(target()).toHaveFocus();
+    });
+  });
+
+  it("leaves a focus that stayed in the dialog alone", async () => {
+    const user = userEvent.setup();
+    await openForm("/invoices/7");
+    const dialog = await openIssue(user);
+    await waitFor(() => {
+      expect(numberField()).toHaveValue("12");
+    });
+    const held = holdWrite();
+
+    await user.click(issueIn(dialog));
+    await waitFor(() => {
+      expect(server.issued).toHaveLength(1);
+    });
+    await act(pause);
+    const close = within(dialog).getByRole("button", { name: "Chiudi" });
+    act(() => {
+      close.focus();
+    });
+    held.answer(problem(FAILED, "internal_error"));
+
+    await within(dialog).findByRole("alert");
+    expect(close).toHaveFocus();
   });
 
   it("suggests the next free number and uses it only on request", async () => {
@@ -1253,6 +1351,26 @@ describe("issued invoice", () => {
     ]);
     expect(screen.queryByRole("button", { name: "Annulla fattura" })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Fattura 12/2026" })).toBeInTheDocument();
+  });
+
+  it("gives the focus back to the dialog after a failed cancellation", async () => {
+    const user = userEvent.setup();
+    server.invoice = issued();
+    testRoutes(routes, "/invoices/7");
+    await user.click(await screen.findByRole("button", { name: "Annulla fattura" }));
+    const dialog = screen.getByRole("dialog");
+    await user.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "errata");
+    const submit = within(dialog).getByRole("button", { name: "Annulla fattura" });
+    const held = holdWrite();
+
+    await user.click(submit);
+    await held.dropFocus(submit);
+    held.answer(problem(FAILED, "internal_error"));
+
+    await within(dialog).findByRole("alert");
+    await waitFor(() => {
+      expect(submit).toHaveFocus();
+    });
   });
 
   it("gives the focus back to the cancel button when closed", async () => {

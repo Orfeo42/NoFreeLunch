@@ -426,6 +426,8 @@ export const italian = {
     customerVatNumber: "Manca la partita IVA o il codice fiscale: ne basta uno",
     customerTaxCode: "Manca il codice fiscale o la partita IVA: ne basta uno",
     nextFree: "Prossimo numero libero: {{number}}",
+    numberAhead:
+      "Numero più alto di quello proposto: le prossime proposte proseguiranno da qui, e il numero di una fattura emessa non si può più usare.",
   },
   cancelInvoice: {
     action: "Annulla fattura",

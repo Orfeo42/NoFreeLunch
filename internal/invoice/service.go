@@ -85,7 +85,12 @@ type header struct {
 	Notes      string       `db:"notes"`
 	GrossCents amount.Money `db:"gross_cents"`
 	Version    int64        `db:"version"`
-	Status     Status       `db:"status"`
+}
+
+type lockedHeader struct {
+	header
+
+	Status Status `db:"status"`
 }
 
 type sourceOrder struct {
@@ -299,22 +304,22 @@ func lockSource(ctx context.Context, tx *sqlx.Tx, orderID *int64) (sourceOrder, 
 	return source, nil
 }
 
-func lockHeader(ctx context.Context, tx *sqlx.Tx, id int64) (header, error) {
+func lockHeader(ctx context.Context, tx *sqlx.Tx, id int64) (lockedHeader, error) {
 	return readHeader(ctx, tx, lockInvoice, id)
 }
 
-func readHeader(ctx context.Context, tx *sqlx.Tx, statement string, id int64) (header, error) {
+func readHeader(ctx context.Context, tx *sqlx.Tx, statement string, id int64) (lockedHeader, error) {
 	query, args, err := tx.BindNamed(statement, header{ID: id})
 	if err != nil {
-		return header{}, apperr.Wrap(err, "bind invoice")
+		return lockedHeader{}, apperr.Wrap(err, "bind invoice")
 	}
-	var current header
+	var current lockedHeader
 	err = tx.GetContext(ctx, &current, query, args...)
 	if errors.Is(err, sql.ErrNoRows) {
-		return header{}, apperr.New(apperr.ErrNotFound, "no such invoice")
+		return lockedHeader{}, apperr.New(apperr.ErrNotFound, "no such invoice")
 	}
 	if err != nil {
-		return header{}, apperr.Wrap(err, "read invoice")
+		return lockedHeader{}, apperr.Wrap(err, "read invoice")
 	}
 	return current, nil
 }
@@ -330,11 +335,11 @@ func lockStored(ctx context.Context, tx *sqlx.Tx, id, version int64) (stored, er
 	return readDraftLines(ctx, tx, locked)
 }
 
-func readDraftLines(ctx context.Context, tx *sqlx.Tx, locked header) (stored, error) {
+func readDraftLines(ctx context.Context, tx *sqlx.Tx, locked lockedHeader) (stored, error) {
 	if locked.Status != StatusDraft {
 		return stored{}, apperr.New(apperr.ErrInvoiceNotDraft, "invoice is not a draft")
 	}
-	current := stored{header: locked}
+	current := stored{header: locked.header}
 	query, args, err := tx.BindNamed(selectLineKeys, current.header)
 	if err != nil {
 		return stored{}, apperr.Wrap(err, "bind invoice line keys")

@@ -401,6 +401,8 @@ export const english: typeof italian = {
     customerVatNumber: "The VAT number or the tax code is missing: one of them is enough",
     customerTaxCode: "The tax code or the VAT number is missing: one of them is enough",
     nextFree: "Next free number: {{number}}",
+    numberAhead:
+      "Higher than the proposed number: the next proposals will continue after it, and an issued number can never be used again.",
   },
   cancelInvoice: {
     action: "Cancel invoice",

@@ -89,6 +89,11 @@ export const IssueDialog = ({ invoice, query, onClose, onIssued }: Props): JSX.E
   });
   const text = typed ?? (proposal.data === undefined ? "" : String(proposal.data.number));
 
+  const ahead =
+    typed !== null &&
+    proposal.data !== undefined &&
+    (parseWholeNumber(typed) ?? 0) > proposal.data.number;
+
   const issue = useMutation({
     mutationFn: async (number: number) => {
       const { data, response } = await api.POST("/api/v1/invoices/{id}/issue", {
@@ -177,19 +182,28 @@ export const IssueDialog = ({ invoice, query, onClose, onIssued }: Props): JSX.E
       >
         <Stack>
           <Text size="sm">{t("issueInvoice.warning")}</Text>
-          <WholeNumberInput
-            ref={numberInput}
-            label={t("invoicesPage.number")}
-            value={text}
-            onChange={(value) => {
-              setTyped(value);
-              setProblem(null);
-            }}
-            unit={`/ ${String(year)}`}
-            error={problem}
-            data-autofocus
-            required
-          />
+          <div>
+            <WholeNumberInput
+              ref={numberInput}
+              label={t("invoicesPage.number")}
+              value={text}
+              onChange={(value) => {
+                setTyped(value);
+                setProblem(null);
+              }}
+              unit={`/ ${String(year)}`}
+              error={problem}
+              data-autofocus
+              required
+            />
+            <div role="status">
+              {ahead ? (
+                <Alert color="orange" mt="xs" icon={<IconAlertTriangle aria-hidden />}>
+                  {t("issueInvoice.numberAhead")}
+                </Alert>
+              ) : null}
+            </div>
+          </div>
           {suggested === undefined ? null : (
             <Group>
               <Button

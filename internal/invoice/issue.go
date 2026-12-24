@@ -24,9 +24,6 @@ const (
 )
 
 const (
-	lockSoldProducts = `SELECT id, track_stock FROM products
-		WHERE id IN (SELECT product_id FROM invoice_lines WHERE invoice_id = :id)
-		ORDER BY id FOR UPDATE`
 	issueInvoice = `UPDATE invoices SET number = :number, year = :year, issued_at = now(), document = :document,
 			gross_cents = :gross_cents,
 			version = version + 1, updated_at = now()
@@ -34,9 +31,6 @@ const (
 	cancelInvoice = `UPDATE invoices SET cancelled_at = now(), cancel_reason = :cancel_reason,
 			version = version + 1, updated_at = now()
 		WHERE id = :id`
-	selectSales = `SELECT product_id, quantity FROM stock_movements
-		WHERE invoice_id = :id AND kind = 'sale'
-		ORDER BY id`
 	selectNextNumber = `SELECT coalesce(max(number), 0) + 1 FROM invoices WHERE year = :year`
 )
 
@@ -56,16 +50,6 @@ type issuance struct {
 type cancellation struct {
 	ID     int64  `db:"id"`
 	Reason string `db:"cancel_reason"`
-}
-
-type soldProduct struct {
-	ID         int64 `db:"id"`
-	TrackStock bool  `db:"track_stock"`
-}
-
-type sale struct {
-	ProductID int64           `db:"product_id"`
-	Quantity  amount.Quantity `db:"quantity"`
 }
 
 type requiredValue struct {
@@ -129,14 +113,25 @@ func (s *Service) issue(ctx context.Context, tx *sqlx.Tx, id, number, version in
 	if err != nil {
 		return err
 	}
-	tracked, err := lockSold(ctx, tx, id)
+	shown.Lines, shown.Totals, err = readLines(ctx, tx, id)
 	if err != nil {
 		return err
 	}
 	if err := storeIssued(ctx, tx, issuance{ID: id, Number: number, Year: date.Year()}, shown); err != nil {
 		return err
 	}
-	return s.takeStock(ctx, tx, id, date, tracked)
+	var sold []stock.SaleLine
+	for index, line := range shown.Lines {
+		if line.ProductID == nil {
+			continue
+		}
+		sold = append(sold, stock.SaleLine{
+			ProductID: *line.ProductID,
+			Quantity:  line.Quantity,
+			Location:  "lines[" + strconv.Itoa(index) + "].quantity",
+		})
+	}
+	return s.stocks.RecordSale(ctx, tx, id, date, sold)
 }
 
 func (s *Service) checkComplete(ctx context.Context, tx *sqlx.Tx, draft header) (document, error) {
@@ -209,32 +204,12 @@ func checkParties(seller company.Company, buyer customer.Customer) []apperr.Fiel
 	return fields
 }
 
-func lockSold(ctx context.Context, tx *sqlx.Tx, id int64) (map[int64]bool, error) {
-	query, args, err := tx.BindNamed(lockSoldProducts, header{ID: id})
-	if err != nil {
-		return nil, apperr.Wrap(err, "bind sold product lock")
-	}
-	var products []soldProduct
-	if err := tx.SelectContext(ctx, &products, query, args...); err != nil {
-		return nil, apperr.Wrap(err, "lock sold products")
-	}
-	tracked := make(map[int64]bool, len(products))
-	for _, product := range products {
-		tracked[product.ID] = product.TrackStock
-	}
-	return tracked, nil
-}
-
 func storeIssued(ctx context.Context, tx *sqlx.Tx, issued issuance, shown document) error {
 	found, err := readRecord(ctx, tx, issued.ID)
 	if err != nil {
 		return err
 	}
 	shown.OrderNumber, shown.OrderYear = found.OrderNumber, found.OrderYear
-	shown.Lines, shown.Totals, err = readLines(ctx, tx, issued.ID)
-	if err != nil {
-		return err
-	}
 	issued.Document, err = json.Marshal(shown)
 	if err != nil {
 		return apperr.Wrap(err, "encode invoice document")
@@ -246,30 +221,6 @@ func storeIssued(ctx context.Context, tx *sqlx.Tx, issued issuance, shown docume
 			[]apperr.FieldError{{Location: "body.number", Code: apperr.FieldAlreadyUsed}})
 	}
 	return apperr.Wrap(err, "store issued invoice")
-}
-
-func (s *Service) takeStock(ctx context.Context, tx *sqlx.Tx, id int64, date time.Time,
-	tracked map[int64]bool,
-) error {
-	lines, _, err := readLines(ctx, tx, id)
-	if err != nil {
-		return err
-	}
-	var entries []stock.Entry
-	for index, line := range lines {
-		if line.ProductID == nil || !tracked[*line.ProductID] {
-			continue
-		}
-		entries = append(entries, stock.Entry{
-			ProductID: *line.ProductID,
-			Kind:      stock.KindSale,
-			Date:      date,
-			Quantity:  -line.Quantity,
-			InvoiceID: &id,
-			Location:  "lines[" + strconv.Itoa(index) + "].quantity",
-		})
-	}
-	return s.stocks.Record(ctx, tx, entries)
 }
 
 func (s *Service) cancel(ctx context.Context, tx *sqlx.Tx, asked cancellation, version int64) error {
@@ -293,31 +244,5 @@ func (s *Service) cancel(ctx context.Context, tx *sqlx.Tx, asked cancellation, v
 	if _, err := tx.NamedExecContext(ctx, cancelInvoice, asked); err != nil {
 		return apperr.Wrap(err, "store cancelled invoice")
 	}
-	return s.returnStock(ctx, tx, asked.ID)
-}
-
-func (s *Service) returnStock(ctx context.Context, tx *sqlx.Tx, id int64) error {
-	query, args, err := tx.BindNamed(selectSales, header{ID: id})
-	if err != nil {
-		return apperr.Wrap(err, "bind invoice sales")
-	}
-	var sales []sale
-	if err := tx.SelectContext(ctx, &sales, query, args...); err != nil {
-		return apperr.Wrap(err, "read invoice sales")
-	}
-	today, err := s.stocks.Today()
-	if err != nil {
-		return err
-	}
-	entries := make([]stock.Entry, 0, len(sales))
-	for _, sold := range sales {
-		entries = append(entries, stock.Entry{
-			ProductID: sold.ProductID,
-			Kind:      stock.KindSaleCancelled,
-			Date:      today,
-			Quantity:  -sold.Quantity,
-			InvoiceID: &id,
-		})
-	}
-	return s.stocks.Record(ctx, tx, entries)
+	return s.stocks.ReverseSale(ctx, tx, asked.ID)
 }
