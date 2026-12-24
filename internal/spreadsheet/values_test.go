@@ -95,7 +95,7 @@ func TestToMethod(t *testing.T) {
 	})
 
 	t.Run("cash", func(t *testing.T) {
-		method, _ := toMethod("contant\u0069")
+		method, _ := toMethod("contanti")
 		assert.Equal(t, invoice.MethodCash, method)
 	})
 

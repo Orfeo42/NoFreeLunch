@@ -120,7 +120,7 @@ func toMethod(text string) (invoice.PaymentMethod, bool) {
 		return invoice.MethodCheck, true
 	case "bancomat", "carta", "pos":
 		return invoice.MethodCard, true
-	case "contant\u0069":
+	case "contanti":
 		return invoice.MethodCash, true
 	default:
 		return invoice.MethodOther, false

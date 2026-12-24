@@ -72,7 +72,7 @@ func sample(t *testing.T) []byte {
 			},
 			{customer: "Alfa Prova", date: "2024-03-02", numberE: "5E", amount: "30"},
 			{customer: "Gamma Prova", date: "2024-03-03", number: "5", amount: "-40", paid: "-15"},
-			{date: "2024-03-04", amount: "8.50", method: "contant\u0069"},
+			{date: "2024-03-04", amount: "8.50", method: "contanti"},
 			{},
 			{customer: "Alfa Prova", number: "9", amount: "1"},
 		}},

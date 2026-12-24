@@ -134,7 +134,7 @@ func TestToPlan(t *testing.T) {
 
 	t.Run("rule 4: no number makes a cash receipt", func(t *testing.T) {
 		row := invoiceRow(t)
-		row.number, row.method, row.note, row.paid = "", "Contant\u0069", "banco", "100"
+		row.number, row.method, row.note, row.paid = "", "Contanti", "banco", "100"
 
 		made := planned(t, row)
 
