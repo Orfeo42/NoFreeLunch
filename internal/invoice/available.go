@@ -39,14 +39,14 @@ func invoiceableLines(ctx context.Context, tx *sqlx.Tx, orderID, invoiceID int64
 	}
 	var current stored
 	if invoiceID != 0 {
-		locked, err := lockHeader(ctx, tx, invoiceID)
+		found, err := readHeader(ctx, tx, selectHeader, invoiceID)
 		if err != nil {
 			return nil, err
 		}
-		if locked.OrderID == nil || *locked.OrderID != orderID {
+		if found.OrderID == nil || *found.OrderID != orderID {
 			return nil, apperr.New(apperr.ErrNotFound, "no such draft of the order")
 		}
-		current, err = readDraftLines(ctx, tx, locked)
+		current, err = readDraftLines(ctx, tx, found)
 		if err != nil {
 			return nil, err
 		}

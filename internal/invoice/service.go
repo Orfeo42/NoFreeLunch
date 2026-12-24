@@ -29,9 +29,10 @@ const (
 
 const (
 	selectInvoiceOrder = `SELECT order_id FROM invoices WHERE id = :id`
-	lockInvoice        = `SELECT i.id, i.order_id, i.customer_id, i.version,
+	selectHeader       = `SELECT i.id, i.order_id, i.customer_id, i.version,
 			to_char(i.invoice_date, 'YYYY-MM-DD') AS invoice_date, ` + statusColumn + ` AS status
-		FROM invoices AS i WHERE i.id = :id FOR UPDATE`
+		FROM invoices AS i WHERE i.id = :id`
+	lockInvoice    = selectHeader + ` FOR UPDATE`
 	selectLineKeys = `SELECT id, product_id, vat_rate_id, order_line_id, quantity
 		FROM invoice_lines WHERE invoice_id = :id`
 
@@ -299,9 +300,13 @@ func lockSource(ctx context.Context, tx *sqlx.Tx, orderID *int64) (sourceOrder, 
 }
 
 func lockHeader(ctx context.Context, tx *sqlx.Tx, id int64) (header, error) {
-	query, args, err := tx.BindNamed(lockInvoice, header{ID: id})
+	return readHeader(ctx, tx, lockInvoice, id)
+}
+
+func readHeader(ctx context.Context, tx *sqlx.Tx, statement string, id int64) (header, error) {
+	query, args, err := tx.BindNamed(statement, header{ID: id})
 	if err != nil {
-		return header{}, apperr.Wrap(err, "bind invoice lock")
+		return header{}, apperr.Wrap(err, "bind invoice")
 	}
 	var current header
 	err = tx.GetContext(ctx, &current, query, args...)
@@ -309,7 +314,7 @@ func lockHeader(ctx context.Context, tx *sqlx.Tx, id int64) (header, error) {
 		return header{}, apperr.New(apperr.ErrNotFound, "no such invoice")
 	}
 	if err != nil {
-		return header{}, apperr.Wrap(err, "lock invoice")
+		return header{}, apperr.Wrap(err, "read invoice")
 	}
 	return current, nil
 }
