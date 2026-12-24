@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { api, ApiError } from "../api/client";
 import { errorMessage } from "../api/errorMessage";
 import { CUSTOMERS_KEY } from "../customers/customer";
-import type { Customer } from "../customers/customer";
+import { loadCustomer } from "../customers/loadCustomer";
 import { recordKey } from "../ui/recordState";
 import { SearchSelect } from "./SearchSelect";
 import type { SearchSelectProps } from "./SearchSelect";
@@ -31,16 +31,7 @@ export const CustomerPicker = ({
   const [settled, setSettled] = useState<{ value: number; name: string } | null>(null);
   const record = useQuery({
     queryKey: recordKey(CUSTOMERS_KEY, String(value)),
-    queryFn: async ({ signal }): Promise<Customer> => {
-      const { data, response } = await api.GET("/api/v1/customers/{id}", {
-        params: { path: { id: value ?? 0 } },
-        signal,
-      });
-      if (data === undefined) {
-        throw new ApiError(response.status, null);
-      }
-      return data;
-    },
+    queryFn: ({ signal }) => loadCustomer(value ?? 0, signal),
     enabled: value !== null,
   });
   const knownName = known !== undefined && known.id === value ? known.name : undefined;

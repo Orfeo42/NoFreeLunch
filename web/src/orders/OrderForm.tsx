@@ -21,6 +21,7 @@ import { i18n } from "../i18n/i18n";
 import { OrderInvoices } from "../invoices/OrderInvoices";
 import { DateInput } from "../ui/DateInput";
 import { DateText } from "../ui/DateText";
+import { HINT_BELOW } from "../ui/hintBelow";
 import { formatStockQuantity } from "../ui/format";
 import { PageHeader } from "../ui/PageHeader";
 import { RecordActions } from "../ui/RecordActions";
@@ -38,12 +39,6 @@ import { OrderStatusBadge } from "./OrderStatusBadge";
 const NOTES_LENGTH = 2000;
 const NOTES_ROWS = 3;
 const FIRST_LINE_KEY = "first";
-const HINT_BELOW: ("label" | "input" | "description" | "error")[] = [
-  "label",
-  "input",
-  "description",
-  "error",
-];
 
 type OrderValues = {
   customer_id: string;

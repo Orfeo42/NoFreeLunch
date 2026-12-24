@@ -32,6 +32,7 @@ import { AnnounceContext } from "../ui/announce";
 import { DateInput } from "../ui/DateInput";
 import { parseDecimal } from "../ui/decimal";
 import { formatStockQuantity } from "../ui/format";
+import { HINT_BELOW } from "../ui/hintBelow";
 import { PageHeader } from "../ui/PageHeader";
 import { RecordActions } from "../ui/RecordActions";
 import { RecordForm } from "../ui/RecordForm";
@@ -338,7 +339,8 @@ export const InvoiceForm = ({ invoice, query, rates, order }: Props): JSX.Elemen
                   required
                   data-path="customer_id"
                   value={customerId}
-                  knownName={invoice.customer_name}
+                  inputWrapperOrder={HINT_BELOW}
+                  known={{ id: invoice.customer_id, name: invoice.customer_name }}
                   error={form.errors.customer_id}
                   onChange={(id) => {
                     form.setFieldValue("customer_id", id === null ? "" : String(id));
@@ -366,6 +368,7 @@ export const InvoiceForm = ({ invoice, query, rates, order }: Props): JSX.Elemen
                 {...form.getInputProps("due_date")}
                 label={t("invoicesPage.dueDate")}
                 description={hint}
+                inputWrapperOrder={HINT_BELOW}
                 value={form.values.due_date ?? proposed}
                 onChange={(value) => {
                   form.setFieldValue("due_date", value);
