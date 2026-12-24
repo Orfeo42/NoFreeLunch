@@ -19,8 +19,10 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/health"
 	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
 	"github.com/Orfeo42/NoFreeLunch/internal/postgres"
+	"github.com/Orfeo42/NoFreeLunch/internal/product"
 	"github.com/Orfeo42/NoFreeLunch/internal/server"
 	"github.com/Orfeo42/NoFreeLunch/internal/settings"
+	"github.com/Orfeo42/NoFreeLunch/internal/vatrate"
 	"github.com/Orfeo42/NoFreeLunch/internal/webui"
 )
 
@@ -89,6 +91,8 @@ func registrars(db *sqlx.DB) []httpapi.Registrar {
 		settingsService.Register,
 		company.NewService(db).Register,
 		customer.NewService(db).Register,
+		vatrate.NewService(db).Register,
+		product.NewService(db).Register,
 	}
 }
 

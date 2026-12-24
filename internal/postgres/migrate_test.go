@@ -43,6 +43,8 @@ const (
 	companyQuery   = "SELECT to_regclass('company_profile') IS NOT NULL AND to_regclass('company_logo') IS NOT NULL"
 	customersQuery = "SELECT to_regclass('customers') IS NOT NULL " +
 		"AND to_regclass('customers_active_vat_number') IS NOT NULL"
+	catalogueQuery = "SELECT to_regclass('vat_rates') IS NOT NULL AND to_regclass('products') IS NOT NULL " +
+		"AND to_regclass('vat_rates_active_key') IS NOT NULL AND to_regclass('products_code_key') IS NOT NULL"
 	searchQuery = "SELECT EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'contains_all_words')"
 )
 
@@ -55,6 +57,7 @@ func TestMigrate(t *testing.T) {
 		assert.True(t, exists(t, db, settingsQuery))
 		assert.True(t, exists(t, db, companyQuery))
 		assert.True(t, exists(t, db, customersQuery))
+		assert.True(t, exists(t, db, catalogueQuery))
 		assert.True(t, exists(t, db, searchQuery))
 
 		provider, err := newProvider(db)
@@ -65,6 +68,7 @@ func TestMigrate(t *testing.T) {
 		assert.False(t, exists(t, db, settingsQuery))
 		assert.False(t, exists(t, db, companyQuery))
 		assert.False(t, exists(t, db, customersQuery))
+		assert.False(t, exists(t, db, catalogueQuery))
 		assert.False(t, exists(t, db, searchQuery))
 
 		require.NoError(t, Migrate(t.Context(), db))
@@ -72,6 +76,7 @@ func TestMigrate(t *testing.T) {
 		assert.True(t, exists(t, db, settingsQuery))
 		assert.True(t, exists(t, db, companyQuery))
 		assert.True(t, exists(t, db, customersQuery))
+		assert.True(t, exists(t, db, catalogueQuery))
 		assert.True(t, exists(t, db, searchQuery))
 	})
 
@@ -97,6 +102,19 @@ func TestMigrate(t *testing.T) {
 			require.NoError(t, err)
 		}
 		assert.True(t, exists(t, db, collationQuery))
+	})
+
+	t.Run("creates the Italian vat rates once", func(t *testing.T) {
+		db := emptyDatabase(t)
+		require.NoError(t, Migrate(t.Context(), db))
+
+		var rates []string
+		require.NoError(t, db.SelectContext(t.Context(), &rates,
+			"SELECT percentage || ' ' || description FROM vat_rates ORDER BY percentage DESC"))
+
+		assert.Equal(t, []string{
+			"2200 Aliquota ordinaria", "1000 Aliquota ridotta 10%", "500 Aliquota ridotta 5%", "400 Aliquota minima 4%",
+		}, rates)
 	})
 
 	t.Run("search wants every word without case, accents or wildcards", func(t *testing.T) {
