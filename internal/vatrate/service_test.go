@@ -210,6 +210,7 @@ func TestCreate(t *testing.T) {
 	})
 
 	t.Run("same rate created at the same moment", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := reset(t, db)
 		holder := begin(t, db, "INSERT INTO vat_rates (percentage, description) VALUES (2200, 'ordinary')")
 		done := make(chan error, 1)
@@ -311,6 +312,7 @@ func TestUpdate(t *testing.T) {
 	})
 
 	t.Run("a product that starts using the rate at the same moment", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := reset(t, db)
 		rate := create(t, service, ordinary())
 		holder := begin(t, db, useRate)
@@ -328,6 +330,7 @@ func TestUpdate(t *testing.T) {
 	})
 
 	t.Run("an order line that starts using the rate at the same moment", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := reset(t, db)
 		rate := create(t, service, ordinary())
 		holder := begin(t, db, useRateOnOrder)
@@ -367,6 +370,7 @@ func TestUpdate(t *testing.T) {
 	})
 
 	t.Run("archived at the same moment", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := reset(t, db)
 		rate := create(t, service, ordinary())
 		holder := begin(t, db, "UPDATE vat_rates SET archived_at = now(), version = version + 1")
@@ -410,6 +414,7 @@ func TestArchive(t *testing.T) {
 	})
 
 	t.Run("keeps a change saved at the same moment", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := reset(t, db)
 		rate := create(t, service, ordinary())
 		holder := begin(t, db, "UPDATE vat_rates SET description = 'Changed', version = version + 1")

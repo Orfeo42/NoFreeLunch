@@ -12,6 +12,7 @@ func TestWaitForLock(t *testing.T) {
 	db := testdb.New(t)
 
 	t.Run("returns when a statement waits for a lock", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		holder, err := db.BeginTxx(t.Context(), nil)
 		require.NoError(t, err)
 		_, err = holder.ExecContext(t.Context(), "LOCK TABLE settings IN ACCESS EXCLUSIVE MODE")

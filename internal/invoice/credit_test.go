@@ -419,6 +419,7 @@ func TestIssueCreditNote(t *testing.T) {
 	})
 
 	t.Run("an invoice and a credit note with the same number at the same time", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := ready(t, db)
 		source := billedInvoice(t, service, 1, free("1"))
 		note := create(t, service, noteOf(source, noteLine(source.Lines[0], "1")))
@@ -434,6 +435,7 @@ func TestIssueCreditNote(t *testing.T) {
 	})
 
 	t.Run("two at the same time above the invoice", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := ready(t, db)
 		source := billedInvoice(t, service, 1, free("10"))
 		first := create(t, service, noteOf(source, noteLine(source.Lines[0], "6")))
@@ -786,6 +788,7 @@ func TestCreditRounding(t *testing.T) {
 	})
 
 	t.Run("two at once", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service, source := billed(t, "10.03")
 		first := create(t, service, noteOf(source, priced(noteLine(source.Lines[0], "1"), "10.03")))
 		second := create(t, service, noteOf(source, priced(noteLine(source.Lines[1], "1"), "10.03")))

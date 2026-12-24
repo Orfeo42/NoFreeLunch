@@ -175,10 +175,12 @@ func TestUpdate(t *testing.T) {
 	})
 
 	t.Run("two first saves at once", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		assertOneWins(t, concurrentResults(t, reset(t, db), 0))
 	})
 
 	t.Run("two later saves at once", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := reset(t, db)
 		require.NoError(t, service.Update(t.Context(), profile(), 0))
 
@@ -342,6 +344,7 @@ func TestSaveLogo(t *testing.T) {
 	})
 
 	t.Run("two uploads at once", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := reset(t, db)
 		first, second := pngImage(t, side, side), pngImage(t, side, 1)
 		var wg sync.WaitGroup

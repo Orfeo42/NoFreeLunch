@@ -202,6 +202,7 @@ func TestIssue(t *testing.T) {
 	})
 
 	t.Run("two at the same time with the same number", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := ready(t, db)
 		stocked := addStocked(t, db, "10")
 		first := create(t, service, draft(selling(stocked, "1")))
@@ -218,6 +219,7 @@ func TestIssue(t *testing.T) {
 	})
 
 	t.Run("the same draft twice at the same time", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := ready(t, db)
 		stocked := addStocked(t, db, "10")
 		created := create(t, service, draft(selling(stocked, "1")))
@@ -233,6 +235,7 @@ func TestIssue(t *testing.T) {
 	})
 
 	t.Run("two at the same time beyond the stock", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := ready(t, db)
 		stocked := addStocked(t, db, "10")
 		execute(t, db, forbidNegative)
@@ -714,6 +717,7 @@ func TestCancel(t *testing.T) {
 	})
 
 	t.Run("two at the same time", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := ready(t, db)
 		stocked := addStocked(t, db, "10")
 		created := create(t, service, draft(selling(stocked, "3")))

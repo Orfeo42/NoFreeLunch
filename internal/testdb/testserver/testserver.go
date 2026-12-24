@@ -26,6 +26,7 @@ const (
 	adminName          = "postgres"
 	reservedCharacters = "p@ss:w/rd?#% x"
 	sslMode            = "disable"
+	maxConnections     = 20
 )
 
 func NewDatabase(t *testing.T) config.Postgres {
@@ -78,5 +79,7 @@ func NewDatabase(t *testing.T) config.Postgres {
 		Password: password,
 		Database: name,
 		SSLMode:  sslMode,
+
+		MaxConnections: maxConnections,
 	}
 }

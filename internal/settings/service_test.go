@@ -298,6 +298,7 @@ func TestUpdate(t *testing.T) {
 	})
 
 	t.Run("concurrent updates keep an unbroken history", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := reset(t, db)
 		results := make(chan error, writers)
 		var wg sync.WaitGroup

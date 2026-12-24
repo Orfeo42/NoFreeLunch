@@ -252,6 +252,7 @@ func TestCreate(t *testing.T) {
 	})
 
 	t.Run("refuses a VAT number taken at the same moment", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := reset(t, db)
 		holder := begin(t, db, insertHolder)
 		done := make(chan error, 1)
@@ -349,6 +350,7 @@ func TestUpdate(t *testing.T) {
 	})
 
 	t.Run("is outdated after an archive at the same moment", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := reset(t, db)
 		created := create(t, service, named("Example"))
 		holder := begin(t, db, archiveAll)
@@ -386,6 +388,7 @@ func TestArchive(t *testing.T) {
 	})
 
 	t.Run("keeps a change saved at the same moment", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := reset(t, db)
 		created := create(t, service, named("Example"))
 		holder := begin(t, db, renameAll)

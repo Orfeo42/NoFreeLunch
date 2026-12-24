@@ -177,6 +177,7 @@ func TestImport(t *testing.T) {
 
 	t.Run("refuses the second of two imports at the same moment", func(t *testing.T) {
 		made := newSystem(t)
+		testdb.AllowParallel(t, made.db)
 		file := sample(t)
 		holder, err := made.db.BeginTxx(t.Context(), nil)
 		require.NoError(t, err)

@@ -419,6 +419,7 @@ func TestCreate(t *testing.T) {
 	})
 
 	t.Run("simultaneous creates never exceed the ordered quantity", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := reset(t, db)
 		source := place(t, db, ordered("10"))
 		made := from(source, linked(source.Lines[0], "6"))

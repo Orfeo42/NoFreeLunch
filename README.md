@@ -49,7 +49,7 @@ The container image contains the built interface and the application serves it.
 | Command | Expected result |
 | --- | --- |
 | `curl -i http://localhost:8101/healthz` | 200, the process is up |
-| `curl -i http://localhost:8101/readyz` | 200, the database is reachable (503 otherwise) |
+| `curl -i http://localhost:8101/readyz` | 200, the database answers and a connection is free within 2 seconds (503 otherwise) |
 | `curl -i http://localhost:8100/api/v1/version` | 200, the version (`dev` locally) |
 
 The ports are the ones set in `.env.example`.
@@ -70,6 +70,7 @@ The health port must not be exposed publicly.
 | `POSTGRES_PASSWORD` | yes | | Database password |
 | `POSTGRES_DB` | yes | | Database name |
 | `POSTGRES_SSLMODE` | no | `require` | TLS mode of the database connection |
+| `POSTGRES_MAX_CONNECTIONS` | no | `20` | Most database connections one instance opens, at least 1; idle ones are closed after 5 minutes |
 | `S3_HOST` | yes | | Object storage host, reached over plain HTTP with path-style addresses |
 | `S3_PORT` | yes | | Object storage port |
 | `S3_REGION` | yes | | Object storage region |
