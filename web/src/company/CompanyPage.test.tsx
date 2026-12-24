@@ -16,6 +16,7 @@ const CONFLICT = 409;
 const TOO_LARGE = 413;
 const UNPROCESSABLE = 422;
 const SERVER_ERROR = 500;
+const UNAVAILABLE = 503;
 const MAX_LOGO_BYTES = 1_048_576;
 const WEBSITE_LENGTH = 200;
 
@@ -409,6 +410,38 @@ describe("CompanyPage", () => {
     fireEvent.error(image ?? document.body);
 
     expect(within(logoCard()).getByRole("alert")).toHaveTextContent("potrebbe essere danneggiato");
+    expect(preview()).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sostituisci logo" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Rimuovi logo" })).toBeEnabled();
+    expect(within(logoCard()).queryByText("Nessun logo")).not.toBeInTheDocument();
+  });
+
+  it("shows the logo again after a successful upload of the same content", async () => {
+    const user = userEvent.setup();
+    server.company = { ...stored, logo_version: "logo-1" };
+    await open();
+    fireEvent.error(preview() ?? document.body);
+
+    await user.upload(picker(), file("image/png"));
+
+    await waitFor(() => {
+      expect(preview()).toBeInTheDocument();
+    });
+    expect(within(logoCard()).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("keeps the shown logo when the storage refuses an upload", async () => {
+    const user = userEvent.setup();
+    server.company = { ...stored, logo_version: "first" };
+    server.logo = () => problem(UNAVAILABLE, "storage_unavailable");
+    await open();
+
+    await user.upload(picker(), file("image/png"));
+
+    expect(await within(logoCard()).findByRole("alert")).toHaveTextContent(
+      "Archivio immagini non raggiungibile. Riprova più tardi.",
+    );
+    expect(preview()).toHaveAttribute("src", "/api/v1/company/logo?v=first");
   });
 
   it("uploads and replaces the logo without touching the unsaved input", async () => {

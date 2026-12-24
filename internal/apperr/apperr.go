@@ -28,6 +28,7 @@ const (
 	ErrPayloadTooLarge      CodeError = "payload_too_large"
 	ErrUnsupportedMediaType CodeError = "unsupported_media_type"
 	ErrValidation           CodeError = "validation_failed"
+	ErrStorageUnavailable   CodeError = "storage_unavailable"
 	ErrInternal             CodeError = "internal_error"
 )
 
@@ -45,6 +46,7 @@ func Codes() []CodeError {
 		ErrPayloadTooLarge,
 		ErrUnsupportedMediaType,
 		ErrValidation,
+		ErrStorageUnavailable,
 		ErrInternal,
 	}
 	slices.Sort(codes)

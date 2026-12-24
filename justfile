@@ -15,12 +15,34 @@ check-env:
     fi
 
 [group('stack')]
-up: check-env
+up: check-env && garage-bootstrap
     docker compose up -d --wait
 
 [group('stack')]
 down: check-env
     docker compose down
+
+[private]
+garage-bootstrap: check-env
+    #!/usr/bin/env bash
+    set -euo pipefail
+    access_key_id="${S3_ACCESS_KEY_ID:?}"
+    secret_access_key="${S3_SECRET_ACCESS_KEY:?}"
+    bucket="${S3_BUCKET:?}"
+    garage=(docker compose exec -T garage /garage)
+    layout="$("${garage[@]}" layout show)"
+    if [[ "${layout}" == *"Current cluster layout version: 0"* ]]; then
+        node_id="$("${garage[@]}" node id -q)"
+        "${garage[@]}" layout assign -z dev -c 1G "${node_id}"
+        "${garage[@]}" layout apply --version 1
+    fi
+    if ! "${garage[@]}" key info "${access_key_id}" >/dev/null 2>&1; then
+        "${garage[@]}" key import --yes -n "${bucket}-key" "${access_key_id}" "${secret_access_key}" >/dev/null
+    fi
+    if ! "${garage[@]}" bucket info "${bucket}" >/dev/null 2>&1; then
+        "${garage[@]}" bucket create "${bucket}"
+    fi
+    "${garage[@]}" bucket allow --read --write "${bucket}" --key "${access_key_id}"
 
 [group('app')]
 build:
@@ -143,6 +165,14 @@ kind-deploy: kind-up image
     if ! kubectl -n "${namespace}" get secret "${secret}" >/dev/null 2>&1; then
         password="$(openssl rand -hex 24)"
         kubectl -n "${namespace}" create secret generic "${secret}" --from-literal=db-password="${password}"
+    fi
+    key_id="$(kubectl -n "${namespace}" get secret "${secret}" -o jsonpath='{.data.s3-access-key-id}')"
+    key="$(kubectl -n "${namespace}" get secret "${secret}" -o jsonpath='{.data.s3-secret-access-key}')"
+    if [[ -z "${key_id}" || -z "${key}" ]]; then
+        key_id="GK$(openssl rand -hex 12)"
+        key="$(openssl rand -hex 32)"
+        kubectl -n "${namespace}" patch secret "${secret}" --type merge \
+            -p "{\"stringData\":{\"s3-access-key-id\":\"${key_id}\",\"s3-secret-access-key\":\"${key}\"}}"
     fi
     helm repo add bjw-s https://bjw-s-labs.github.io/helm-charts/ --force-update
     helm dependency build deploy/chart

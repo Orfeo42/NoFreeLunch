@@ -51,7 +51,10 @@ export const LogoCard = ({ logoVersion }: Props): JSX.Element => {
       }
       return data;
     },
-    onSuccess: showLogo,
+    onSuccess: async (company) => {
+      setUnreadable(null);
+      await showLogo(company);
+    },
   });
 
   const remove = useMutation({
@@ -97,7 +100,9 @@ export const LogoCard = ({ logoVersion }: Props): JSX.Element => {
 
   return (
     <TitledCard title={t("companyPage.logo")}>
-      {present ? (
+      {!present ? (
+        <Text c="dimmed">{t("companyPage.noLogo")}</Text>
+      ) : damaged === null ? (
         <Box bg="gray.1" p="md" bdrs="md">
           <Image
             src={`/api/v1/company/logo?v=${encodeURIComponent(logoVersion)}`}
@@ -109,9 +114,7 @@ export const LogoCard = ({ logoVersion }: Props): JSX.Element => {
             }}
           />
         </Box>
-      ) : (
-        <Text c="dimmed">{t("companyPage.noLogo")}</Text>
-      )}
+      ) : null}
       <Text size="sm" c="dimmed">
         {t("companyPage.logoHelp")}
       </Text>

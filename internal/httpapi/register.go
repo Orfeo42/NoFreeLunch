@@ -52,6 +52,7 @@ func failure(ctx context.Context, operationID string, err error) error {
 		apperr.ErrPayloadTooLarge:      http.StatusRequestEntityTooLarge,
 		apperr.ErrUnsupportedMediaType: http.StatusUnsupportedMediaType,
 		apperr.ErrValidation:           http.StatusUnprocessableEntity,
+		apperr.ErrStorageUnavailable:   http.StatusServiceUnavailable,
 		apperr.ErrInternal:             http.StatusInternalServerError,
 	}[code]
 	if !listed {

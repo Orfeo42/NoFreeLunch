@@ -25,6 +25,7 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/server"
 	"github.com/Orfeo42/NoFreeLunch/internal/settings"
 	"github.com/Orfeo42/NoFreeLunch/internal/stock"
+	"github.com/Orfeo42/NoFreeLunch/internal/storage"
 	"github.com/Orfeo42/NoFreeLunch/internal/vatrate"
 	"github.com/Orfeo42/NoFreeLunch/internal/webui"
 )
@@ -74,7 +75,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 	case command == migrateCommand:
 		return migrate(ctx)
 	case command == openAPICommand:
-		_, spec := httpapi.New(openAPIVersion, registrars(nil)...)
+		_, spec := httpapi.New(openAPIVersion, registrars(nil, nil)...)
 		document, err := spec.YAML()
 		if err != nil {
 			return apperr.Wrap(err, "encode openapi document")
@@ -88,11 +89,11 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 	}
 }
 
-func registrars(db *sqlx.DB) []httpapi.Registrar {
+func registrars(db *sqlx.DB, store *storage.Store) []httpapi.Registrar {
 	settingsService := settings.NewService(db)
 	return []httpapi.Registrar{
 		settingsService.Register,
-		company.NewService(db).Register,
+		company.NewService(db, store).Register,
 		customer.NewService(db).Register,
 		vatrate.NewService(db).Register,
 		product.NewService(db).Register,
@@ -119,7 +120,7 @@ func serve(ctx context.Context) error {
 	if err := postgres.CheckMigrated(ctx, db); err != nil {
 		return apperr.Wrap(errors.Join(err, db.Close()), "check database")
 	}
-	handler, _ := httpapi.New(cfg.Version, registrars(db)...)
+	handler, _ := httpapi.New(cfg.Version, registrars(db, storage.New(cfg.S3))...)
 	if ui != nil {
 		mux := http.NewServeMux()
 		mux.Handle("/api/", handler)

@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Orfeo42/NoFreeLunch/internal/company"
 	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
 	"github.com/Orfeo42/NoFreeLunch/internal/testdb"
 	"github.com/Orfeo42/NoFreeLunch/internal/testutil"
@@ -229,6 +230,23 @@ func TestRegister(t *testing.T) {
 		response := send(t, handler, http.MethodPut, logoPath, "image/png", body)
 
 		assertProblem(t, response, http.StatusRequestEntityTooLarge, "payload_too_large")
+	})
+
+	t.Run("answers 503 when the storage is gone and keeps the rest", func(t *testing.T) {
+		testutil.CaptureLogs(t)
+		require.NoError(t, reset(t, db).SaveLogo(t.Context(), "image/png", pngImage(t, side, side)))
+		broken, _ := httpapi.New("test", company.NewService(db, unreachableStore(t)).Register)
+
+		logo := send(t, broken, http.MethodGet, logoPath, "", nil)
+		upload := putLogo(t, broken, "image/jpeg", jpegImage(t))
+		get := send(t, broken, http.MethodGet, companyPath, "", nil)
+		update := putCompany(t, broken, validInput)
+
+		assertProblem(t, logo, http.StatusServiceUnavailable, "storage_unavailable")
+		assertProblem(t, upload, http.StatusServiceUnavailable, "storage_unavailable")
+		assert.Equal(t, http.StatusOK, get.Code)
+		assert.NotContains(t, get.Body.String(), `"logo_version":""`)
+		assert.Equal(t, http.StatusOK, update.Code)
 	})
 
 	t.Run("answers a problem when the database is gone", func(t *testing.T) {

@@ -22,7 +22,7 @@ just up
 just run
 ```
 
-`just up` starts PostgreSQL. `just run` applies the pending migrations, then serves the application. With `WEB_DIR` unset, as in `.env.example`, only the API is served.
+`just up` starts PostgreSQL and [Garage](https://garagehq.deuxfleurs.fr), the S3 object storage of the images, and creates the Garage layout, key and bucket when they are missing. A `.env` made before the `S3_*` and `GARAGE_*` variables needs them copied from `.env.example`. `just run` applies the pending migrations, then serves the application. With `WEB_DIR` unset, as in `.env.example`, only the API is served.
 
 ## Web interface
 
@@ -70,21 +70,35 @@ The health port must not be exposed publicly.
 | `POSTGRES_PASSWORD` | yes | | Database password |
 | `POSTGRES_DB` | yes | | Database name |
 | `POSTGRES_SSLMODE` | no | `require` | TLS mode of the database connection |
+| `S3_HOST` | yes | | Object storage host, reached over plain HTTP with path-style addresses |
+| `S3_PORT` | yes | | Object storage port |
+| `S3_REGION` | yes | | Object storage region |
+| `S3_ACCESS_KEY_ID` | yes | | Access key of the object storage |
+| `S3_SECRET_ACCESS_KEY` | yes | | Secret of the access key |
+| `S3_BUCKET` | yes | | Bucket of the images |
+
+`GARAGE_RPC_SECRET` and `GARAGE_ADMIN_TOKEN` are read by Garage in the compose stack, not by the application. The values in `.env.example` are for local use only.
+
+## Images
+
+The company logo is stored in the object storage; the database keeps its key, type and checksum. The browser never talks to the storage, the application reads and writes the images. Without a reachable storage the application still starts and works, and only the logo fails.
+
+Images are not in a database backup: back up the bucket separately. The application never deletes images, so replaced and removed logos stay in the bucket.
 
 ## Commands
 
 The binary takes one optional argument:
 
 - none or `serve`: serves the application, and exits with an error when the database has pending migrations
-- `migrate`: waits up to 2 minutes for the database, applies the pending migrations and exits (0 on success, 1 on failure); it needs only the `POSTGRES_*` variables
+- `migrate`: waits up to 2 minutes for the database, applies the pending migrations and exits (0 on success, 1 on failure); it needs only the `POSTGRES_*` variables, not the `S3_*` ones
 - `openapi`: prints the OpenAPI document as YAML, without any environment
 
 ## Recipes
 
 | Recipe | What it does |
 | --- | --- |
-| `just up` | Starts PostgreSQL and waits until it is healthy |
-| `just down` | Stops it, the data volume is kept |
+| `just up` | Starts PostgreSQL and Garage, waits until they are healthy, and creates the Garage layout, key and bucket if missing; it can be run again |
+| `just down` | Stops them, the data volumes are kept |
 | `just build` | Builds `bin/nofreelunch` |
 | `just run` | Applies the pending migrations, then runs the application |
 | `just openapi` | Prints the OpenAPI document |
@@ -139,7 +153,9 @@ A rollback does not revert migrations: the older version then runs on the newer 
 The cluster must provide:
 
 - a namespace for the release
-- in that namespace, the Secret `nofreelunch-secrets` with the key `db-password`
+- in that namespace, the Secret `nofreelunch-secrets` with the keys `db-password`, `s3-access-key-id` and `s3-secret-access-key`
+- an S3 object storage (Garage) with a bucket and a key that can read and write it; the chart values `s3.host`, `s3.port`, `s3.region` and `s3.bucket` point to it, by default `garage.garage.svc.cluster.local:3900`, region `garage`, bucket `nofreelunch-images`
+- network access from the application pod to Garage on port 3900
 - a default StorageClass, or set `persistence.pgdata.storageClass`
 - an Ingress controller, only if the Ingress is enabled with `ingress.main.enabled=true`; set `host` to the host name. The annotations and class are for Traefik.
 
@@ -196,7 +212,7 @@ A local [kind](https://kind.sigs.k8s.io) cluster named `nofreelunch`, with its o
 | `just kind-deploy` | Builds the image, loads it, and installs or upgrades the chart |
 | `just kind-down` | Deletes the cluster and its data |
 
-`just kind-deploy` creates the database Secret with a random password the first time.
+`just kind-deploy` creates the Secret with random values the first time, and adds the two object storage keys to a Secret that lacks them. There is no Garage in the kind cluster, so images do not work there.
 
 To use `kubectl` or `helm` on this cluster, set its kubeconfig in that shell:
 

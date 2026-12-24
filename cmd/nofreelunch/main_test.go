@@ -50,9 +50,19 @@ func assertNeedsConfiguration(t *testing.T, args ...string) {
 	require.ErrorContains(t, run(t.Context(), args, io.Discard), "load configuration")
 }
 
+func setUnreachableStorage(t *testing.T) {
+	t.Helper()
+	t.Setenv("S3_HOST", testutil.Loopback)
+	t.Setenv("S3_PORT", strconv.Itoa(int(testutil.FreePort(t))))
+	t.Setenv("S3_REGION", "garage")
+	t.Setenv("S3_ACCESS_KEY_ID", "id")
+	t.Setenv("S3_SECRET_ACCESS_KEY", "secret")
+	t.Setenv("S3_BUCKET", "bucket")
+}
+
 func TestRegistrars(t *testing.T) {
 	t.Run("registers without a database", func(t *testing.T) {
-		_, spec := httpapi.New(openAPIVersion, registrars(nil)...)
+		_, spec := httpapi.New(openAPIVersion, registrars(nil, nil)...)
 
 		assert.Contains(t, spec.Paths, "/api/v1/settings")
 		assert.Contains(t, spec.Paths, "/api/v1/company")
@@ -111,6 +121,7 @@ func TestRun(t *testing.T) {
 		t.Setenv("POSTGRES_PASSWORD", "app")
 		t.Setenv("POSTGRES_DB", "billing")
 		t.Setenv("WEB_DIR", t.TempDir())
+		setUnreachableStorage(t)
 
 		require.ErrorContains(t, run(t.Context(), []string{"serve"}, io.Discard), "open web interface")
 	})
@@ -133,6 +144,7 @@ func TestMigrateThenServe(t *testing.T) {
 	t.Setenv("POSTGRES_PASSWORD", database.Password)
 	t.Setenv("POSTGRES_DB", database.Database)
 	t.Setenv("POSTGRES_SSLMODE", database.SSLMode)
+	setUnreachableStorage(t)
 
 	t.Run("serve refuses pending migrations", func(t *testing.T) {
 		t.Setenv("HTTP_PORT", strconv.Itoa(int(testutil.FreePort(t))))
