@@ -21,11 +21,6 @@ import (
 )
 
 const (
-	beforeEveryInvoice = "1999-12-31"
-	afterEveryInvoice  = "9999-12-31"
-)
-
-const (
 	statusColumn = `CASE WHEN i.cancelled_at IS NOT NULL THEN 'cancelled'
 			WHEN i.issued_at IS NOT NULL THEN 'issued' ELSE 'draft' END`
 	customerName = `coalesce(i.document_customer_name, c.name)`
@@ -237,13 +232,14 @@ func (s *Service) List(ctx context.Context, filter Filter) (Page, error) {
 	if err != nil {
 		return Page{}, err
 	}
+	from, to := documentline.DateRange(filter.From, filter.To)
 	bound := listQuery{
 		Search:     filter.Search,
 		CustomerID: filter.CustomerID,
 		OrderID:    filter.OrderID,
 		Status:     filter.Status,
-		From:       beforeEveryInvoice,
-		To:         afterEveryInvoice,
+		From:       from,
+		To:         to,
 		Sort:       filter.Sort,
 		Direction:  filter.Direction,
 		Limit:      filter.Paging.Limit(),
@@ -251,12 +247,6 @@ func (s *Service) List(ctx context.Context, filter Filter) (Page, error) {
 
 		PaymentStatus: filter.PaymentStatus,
 		Today:         today,
-	}
-	if filter.From != "" {
-		bound.From = max(filter.From, beforeEveryInvoice)
-	}
-	if filter.To != "" {
-		bound.To = max(filter.To, beforeEveryInvoice)
 	}
 	query, args, err := s.db.BindNamed(countInvoices, bound)
 	if err != nil {

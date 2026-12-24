@@ -75,7 +75,9 @@ export const Shell = (): JSX.Element => {
           <AppShell.Section grow>
             {SECTIONS.map((section) => {
               const exact = location.pathname === section.path;
-              const within = location.pathname.startsWith(`${section.path}/`);
+              const within =
+                location.pathname.startsWith(`${section.path}/`) ||
+                location.pathname === section.alsoAt;
               return (
                 <NavLink
                   key={section.key}

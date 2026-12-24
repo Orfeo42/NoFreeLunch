@@ -23,6 +23,7 @@ import { InvoiceFilters } from "./InvoiceFilters";
 import phone from "./InvoicesPage.module.css";
 import { InvoiceStatusBadge } from "./InvoiceStatusBadge";
 import { PaymentStatusBadge } from "./PaymentStatusBadge";
+import { RevenueTabs } from "./RevenueTabs";
 
 const ICON_SIZE = 28;
 
@@ -177,6 +178,7 @@ export const InvoicesPage = (): JSX.Element => {
   return (
     <ListPage
       title={t("invoicesPage.title")}
+      tabs={<RevenueTabs />}
       newLabel={t("invoicesPage.newInvoice")}
       newPath={`/invoices/${NEW_ID}`}
       searchLabel={t("invoicesPage.search")}

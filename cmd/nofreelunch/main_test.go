@@ -70,6 +70,7 @@ func TestRegistrars(t *testing.T) {
 		assert.Contains(t, spec.Paths, "/api/v1/vat-rates")
 		assert.Contains(t, spec.Paths, "/api/v1/products")
 		assert.Contains(t, spec.Paths, "/api/v1/stock")
+		assert.Contains(t, spec.Paths, "/api/v1/cash-receipts")
 	})
 }
 

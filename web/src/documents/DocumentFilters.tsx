@@ -14,10 +14,16 @@ const ICON_SIZE = 16;
 type Props = {
   list: ListState;
   otherActive?: number;
+  withCustomer?: boolean;
   children?: ReactNode;
 };
 
-export const DocumentFilters = ({ list, otherActive = 0, children }: Props): JSX.Element => {
+export const DocumentFilters = ({
+  list,
+  otherActive = 0,
+  withCustomer = true,
+  children,
+}: Props): JSX.Element => {
   const { t } = useTranslation();
   const [opened, { toggle }] = useDisclosure(false);
   const panel = useId();
@@ -44,18 +50,20 @@ export const DocumentFilters = ({ list, otherActive = 0, children }: Props): JSX
         gap="md"
       >
         {children}
-        <div className={classes.customer}>
-          <CustomerPicker
-            label={t("documents.customer")}
-            placeholder={t("documents.anyCustomer")}
-            clearable
-            withArchived
-            value={customer === "" ? null : Number(customer)}
-            onChange={(id) => {
-              list.setFilter("customer_id", id === null ? "" : String(id));
-            }}
-          />
-        </div>
+        {withCustomer ? (
+          <div className={classes.customer}>
+            <CustomerPicker
+              label={t("documents.customer")}
+              placeholder={t("documents.anyCustomer")}
+              clearable
+              withArchived
+              value={customer === "" ? null : Number(customer)}
+              onChange={(id) => {
+                list.setFilter("customer_id", id === null ? "" : String(id));
+              }}
+            />
+          </div>
+        ) : null}
         <DateInput
           label={t("documents.from")}
           value={from}

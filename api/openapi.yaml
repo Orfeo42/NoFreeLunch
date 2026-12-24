@@ -39,6 +39,16 @@ components:
         - line_net_cents
         - totals
       type: object
+    CancelCashReceiptBody:
+      additionalProperties: false
+      properties:
+        reason:
+          maxLength: 500
+          minLength: 1
+          type: string
+      required:
+        - reason
+      type: object
     CancelInvoiceBody:
       additionalProperties: false
       properties:
@@ -53,6 +63,119 @@ components:
       required:
         - reason
         - version
+      type: object
+    CashReceipt:
+      additionalProperties: false
+      properties:
+        cancel_reason:
+          type: string
+        cancelled_at:
+          format: date-time
+          type:
+            - string
+            - "null"
+        date:
+          format: date
+          type: string
+        gross_cents:
+          format: int64
+          type: integer
+        id:
+          format: int64
+          type: integer
+        method:
+          enum:
+            - bank_transfer
+            - bank_receipt
+            - card
+            - cash
+            - check
+            - other
+          type: string
+        net_cents:
+          format: int64
+          type:
+            - integer
+            - "null"
+        note:
+          type: string
+        recorded_at:
+          format: date-time
+          type: string
+        vat_cents:
+          format: int64
+          type:
+            - integer
+            - "null"
+        vat_rate:
+          anyOf:
+            - $ref: "#/components/schemas/VatRate"
+            - type: "null"
+      required:
+        - id
+        - date
+        - gross_cents
+        - vat_cents
+        - net_cents
+        - vat_rate
+        - method
+        - note
+        - recorded_at
+        - cancelled_at
+        - cancel_reason
+      type: object
+    CashReceiptInput:
+      additionalProperties: false
+      properties:
+        date:
+          format: date
+          type: string
+        gross_cents:
+          format: int64
+          maximum: 99999999999
+          minimum: 1
+          type: integer
+        method:
+          enum:
+            - bank_transfer
+            - bank_receipt
+            - card
+            - cash
+            - check
+            - other
+          type: string
+        note:
+          maxLength: 500
+          type: string
+        vat_rate_id:
+          format: int64
+          type:
+            - integer
+            - "null"
+      required:
+        - date
+        - gross_cents
+        - vat_rate_id
+        - method
+        - note
+      type: object
+    CashReceiptPage:
+      additionalProperties: false
+      properties:
+        gross_cents:
+          format: int64
+          type: integer
+        items:
+          items:
+            $ref: "#/components/schemas/CashReceipt"
+          type: array
+        total:
+          format: int64
+          type: integer
+      required:
+        - items
+        - total
+        - gross_cents
       type: object
     Company:
       additionalProperties: false
@@ -1128,6 +1251,7 @@ components:
             - order_not_open
             - outdated
             - payload_too_large
+            - receipt_cancelled
             - request_timeout
             - storage_unavailable
             - unauthorized
@@ -1695,6 +1819,161 @@ info:
   version: dev
 openapi: 3.1.0
 paths:
+  /api/v1/cash-receipts:
+    get:
+      operationId: list-cash-receipts
+      parameters:
+        - explode: false
+          in: query
+          name: search
+          schema:
+            maxLength: 100
+            type: string
+        - explode: false
+          in: query
+          name: status
+          schema:
+            default: all
+            enum:
+              - active
+              - all
+              - cancelled
+            type: string
+        - explode: false
+          in: query
+          name: from
+          schema:
+            format: date
+            type: string
+        - explode: false
+          in: query
+          name: to
+          schema:
+            format: date
+            type: string
+        - explode: false
+          in: query
+          name: sort
+          schema:
+            default: date
+            enum:
+              - date
+              - gross
+            type: string
+        - explode: false
+          in: query
+          name: direction
+          schema:
+            default: desc
+            enum:
+              - asc
+              - desc
+            type: string
+        - explode: false
+          in: query
+          name: page
+          schema:
+            default: 1
+            format: int64
+            minimum: 1
+            type: integer
+        - explode: false
+          in: query
+          name: page_size
+          schema:
+            default: 20
+            format: int64
+            maximum: 100
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CashReceiptPage"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+    post:
+      operationId: create-cash-receipt
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CashReceiptInput"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CashReceipt"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+  /api/v1/cash-receipts/{id}:
+    get:
+      operationId: get-cash-receipt
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CashReceipt"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+  /api/v1/cash-receipts/{id}/cancel:
+    post:
+      operationId: cancel-cash-receipt
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelCashReceiptBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CashReceipt"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
   /api/v1/company:
     get:
       operationId: get-company
