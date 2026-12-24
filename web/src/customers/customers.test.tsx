@@ -493,6 +493,7 @@ describe("customer record", () => {
       "Pagamento",
       "Note",
       "Ordini",
+      "Saldo",
       "Fatture",
     ]);
     expect(within(form).getByRole("region", { name: "Note" })).toHaveAttribute("data-wide");
