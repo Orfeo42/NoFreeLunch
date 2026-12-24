@@ -284,7 +284,7 @@ export const english: typeof italian = {
     limit: "A document can have at most {{max}} lines.",
     linesRequired: "Add at least one line.",
     productOption: "{{code}} - {{name}}",
-    archivedOption: "{{label}} (archived)",
+    archivedCustomer: "Archived customer",
     archivedRateOption: "{{label}} (archived)",
     totals: "Totals",
     net: "Net",

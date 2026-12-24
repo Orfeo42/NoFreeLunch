@@ -91,7 +91,7 @@ func TestList(t *testing.T) {
 		asked := filter()
 		asked.Sort = order.SortCustomer
 
-		assertListed(t, service, asked, 3, 2, 1, 3)
+		assertListed(t, service, asked, 3, 2, 3, 1)
 	})
 
 	t.Run("by gross", func(t *testing.T) {
@@ -176,6 +176,24 @@ func TestList(t *testing.T) {
 		asked.Paging = httpapi.Paging{Page: 2, PageSize: 2}
 
 		assertListed(t, service, asked, 3, 3)
+	})
+
+	t.Run("breaks ties of date, customer and amount in the direction asked", func(t *testing.T) {
+		equal := testdb.New(t)
+		tied := reset(t, equal)
+		create(t, tied, dated(today))
+		create(t, tied, dated(today))
+		descending, ascending := filter(), filter()
+		ascending.Direction = httpapi.Ascending
+
+		assertListed(t, tied, descending, 2, 2, 1)
+		assertListed(t, tied, ascending, 2, 1, 2)
+		descending.Sort, ascending.Sort = order.SortCustomer, order.SortCustomer
+		assertListed(t, tied, descending, 2, 2, 1)
+		assertListed(t, tied, ascending, 2, 1, 2)
+		descending.Sort, ascending.Sort = order.SortGross, order.SortGross
+		assertListed(t, tied, descending, 2, 2, 1)
+		assertListed(t, tied, ascending, 2, 1, 2)
 	})
 
 	t.Run("fails without a database", func(t *testing.T) {

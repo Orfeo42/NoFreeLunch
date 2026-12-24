@@ -22,11 +22,11 @@ const (
 	useRateOnOrder = `WITH buyer AS (
 			INSERT INTO customers (kind, name) VALUES ('business', 'Acme Example') RETURNING id
 		), made AS (
-			INSERT INTO orders (year, number, customer_id, order_date, net_cents, vat_cents, gross_cents)
-			SELECT 2026, 1, id, DATE '2026-03-10', 1, 0, 1 FROM buyer RETURNING id
+			INSERT INTO orders (year, number, customer_id, order_date, gross_cents)
+			SELECT 2026, 1, id, DATE '2026-03-10', 1 FROM buyer RETURNING id
 		)
-		INSERT INTO order_lines (order_id, position, description, quantity, net_unit_price, vat_rate_id, net_cents)
-		SELECT id, 0, 'Widget', 1000, 100, 1, 1 FROM made`
+		INSERT INTO order_lines (order_id, position, description, quantity, net_unit_price, vat_rate_id)
+		SELECT id, 0, 'Widget', 1000, 100, 1 FROM made`
 )
 
 func reset(t *testing.T, db *sqlx.DB) *vatrate.Service {

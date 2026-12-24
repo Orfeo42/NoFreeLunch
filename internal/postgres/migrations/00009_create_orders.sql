@@ -15,8 +15,6 @@ CREATE TABLE IF NOT EXISTS orders (
     expected_delivery_date date,
     notes text NOT NULL DEFAULT '',
     cancelled_at timestamptz,
-    net_cents bigint NOT NULL,
-    vat_cents bigint NOT NULL,
     gross_cents bigint NOT NULL,
     version bigint NOT NULL DEFAULT 1,
     created_at timestamptz NOT NULL DEFAULT now(),
@@ -37,8 +35,7 @@ CREATE TABLE IF NOT EXISTS order_lines (
     quantity bigint NOT NULL CHECK (quantity > 0),
     unit text NOT NULL DEFAULT '',
     net_unit_price bigint NOT NULL CHECK (net_unit_price BETWEEN 0 AND 99999999999),
-    vat_rate_id bigint NOT NULL REFERENCES vat_rates (id),
-    net_cents bigint NOT NULL
+    vat_rate_id bigint NOT NULL REFERENCES vat_rates (id)
 );
 
 CREATE INDEX IF NOT EXISTS order_lines_order ON order_lines (order_id, position);

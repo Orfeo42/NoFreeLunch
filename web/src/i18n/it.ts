@@ -309,7 +309,7 @@ export const italian = {
     limit: "Un documento può avere al massimo {{max}} righe.",
     linesRequired: "Aggiungi almeno una riga.",
     productOption: "{{code}} - {{name}}",
-    archivedOption: "{{label}} (archiviato)",
+    archivedCustomer: "Cliente archiviato",
     archivedRateOption: "{{label}} (archiviata)",
     totals: "Totali",
     net: "Imponibile",

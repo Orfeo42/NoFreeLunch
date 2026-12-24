@@ -39,30 +39,29 @@ const (
 		ON CONFLICT (kind, year) DO UPDATE SET last_number = document_numbers.last_number + 1
 		RETURNING last_number`
 	insertOrder = `INSERT INTO orders (year, number, customer_id, order_date, expected_delivery_date, notes,
-			net_cents, vat_cents, gross_cents)
+			gross_cents)
 		VALUES (:year, :number, :customer_id, :order_date, :expected_delivery_date, :notes,
-			:net_cents, :vat_cents, :gross_cents)
+			:gross_cents)
 		RETURNING id`
 	updateOrder = `UPDATE orders SET customer_id = :customer_id, order_date = :order_date,
-			expected_delivery_date = :expected_delivery_date, notes = :notes, net_cents = :net_cents,
-			vat_cents = :vat_cents, gross_cents = :gross_cents, version = version + 1, updated_at = now()
+			expected_delivery_date = :expected_delivery_date, notes = :notes,
+			gross_cents = :gross_cents, version = version + 1, updated_at = now()
 		WHERE id = :id`
 	cancelOrder = `UPDATE orders SET cancelled_at = now(), version = version + 1, updated_at = now()
 		WHERE id = :id AND cancelled_at IS NULL`
 
 	deleteLines = `DELETE FROM order_lines WHERE order_id = :id AND NOT (id = ANY(:ids))`
 	updateLines = `INSERT INTO order_lines (id, order_id, position, product_id, description, quantity, unit,
-			net_unit_price, vat_rate_id, net_cents)
+			net_unit_price, vat_rate_id)
 		VALUES (:id, :order_id, :position, :product_id, :description, :quantity, :unit,
-			:net_unit_price, :vat_rate_id, :net_cents)
+			:net_unit_price, :vat_rate_id)
 		ON CONFLICT (id) DO UPDATE SET position = excluded.position, product_id = excluded.product_id,
 			description = excluded.description, quantity = excluded.quantity, unit = excluded.unit,
-			net_unit_price = excluded.net_unit_price, vat_rate_id = excluded.vat_rate_id,
-			net_cents = excluded.net_cents`
+			net_unit_price = excluded.net_unit_price, vat_rate_id = excluded.vat_rate_id`
 	insertLines = `INSERT INTO order_lines (order_id, position, product_id, description, quantity, unit,
-			net_unit_price, vat_rate_id, net_cents)
+			net_unit_price, vat_rate_id)
 		VALUES (:order_id, :position, :product_id, :description, :quantity, :unit,
-			:net_unit_price, :vat_rate_id, :net_cents)`
+			:net_unit_price, :vat_rate_id)`
 )
 
 type Draft struct {
@@ -91,8 +90,6 @@ type header struct {
 	Date                 string       `db:"order_date"`
 	ExpectedDeliveryDate *string      `db:"expected_delivery_date"`
 	Notes                string       `db:"notes"`
-	NetCents             amount.Money `db:"net_cents"`
-	VATCents             amount.Money `db:"vat_cents"`
 	GrossCents           amount.Money `db:"gross_cents"`
 	Version              int64        `db:"version"`
 	Cancelled            bool         `db:"cancelled"`
@@ -114,7 +111,6 @@ type lineRecord struct {
 	Unit         string           `db:"unit"`
 	NetUnitPrice amount.UnitPrice `db:"net_unit_price"`
 	VatRateID    int64            `db:"vat_rate_id"`
-	NetCents     amount.Money     `db:"net_cents"`
 }
 
 type stored struct {
@@ -312,11 +308,6 @@ func prepare(ctx context.Context, tx *sqlx.Tx, draft Draft, current stored,
 	if err != nil {
 		return prepared{}, err
 	}
-	for index := range lines {
-		lines[index].NetCents = calculation.LineNetCents[index]
-	}
-	next.NetCents = calculation.Totals.NetCents
-	next.VATCents = calculation.Totals.VATCents
 	next.GrossCents = calculation.Totals.GrossCents
 	return prepared{header: next, lines: lines}, nil
 }

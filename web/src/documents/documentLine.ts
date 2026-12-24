@@ -2,13 +2,13 @@ import type { components } from "../api/schema";
 import { i18n } from "../i18n/i18n";
 import { decimalText, parseDecimal } from "../ui/decimal";
 import { decimalError } from "../ui/decimalError";
+import { defaultVatRate } from "../vatRates/defaultVatRate";
 
 export const MAX_LINES = 200;
 export const DESCRIPTION_LENGTH = 500;
 export const UNIT_LENGTH = 20;
 export const QUANTITY_DECIMALS = 3;
 export const PRICE_DECIMALS = 4;
-const DEFAULT_PERCENTAGE = "22";
 const DEFAULT_QUANTITY = "1";
 
 export type DocumentLine = components["schemas"]["OrderLine"];
@@ -46,7 +46,7 @@ let lineCount = 0;
 
 export const blankLine = (rates: VatRate[], key?: string): LineValues => {
   lineCount += 1;
-  const rate = rates.find((item) => !item.archived && item.percentage === DEFAULT_PERCENTAGE);
+  const rate = defaultVatRate(rates);
   return {
     key: key ?? `new-${String(lineCount)}`,
     id: null,

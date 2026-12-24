@@ -73,6 +73,8 @@ const server = {
   sent: [] as TotalsInput[],
   held: [] as (() => void)[],
   hold: false,
+  holdReads: false,
+  failRecords: false,
 };
 
 const totalsFor = (body: TotalsInput): Response => {
@@ -111,6 +113,14 @@ const respond = async (request: Request): Promise<Response> => {
     }
     return totalsFor(body);
   }
+  if (server.holdReads) {
+    await new Promise<void>((resolve) => {
+      server.held.push(resolve);
+    });
+  }
+  if (server.failRecords && /\/(customers|products)\/\d+$/.test(url.pathname)) {
+    return new Response(null, { status: 500 });
+  }
   if (url.pathname === "/api/v1/products") {
     server.queries.push(url.search);
     return Response.json({ items: [SCREW], total: 1 });
@@ -140,6 +150,8 @@ beforeEach(() => {
   server.sent = [];
   server.held = [];
   server.hold = false;
+  server.holdReads = false;
+  server.failRecords = false;
   renders.clear();
   vi.mocked(fetch).mockImplementation((input) => {
     if (!(input instanceof Request)) {
@@ -236,7 +248,7 @@ describe("DocumentLines", () => {
     expect(field("Prezzo netto, riga 1")).toHaveValue("1,2345");
     expect(rates(1)).toHaveDisplayValue("10%");
     expect(field("Quantità, riga 1")).toHaveValue("3");
-    expect(product(1)).toHaveValue("V1 - Vite");
+    expect(product(1)).toHaveValue("V1");
     expect(server.queries).toContain("?status=active&page_size=20");
 
     await user.clear(product(1));
@@ -247,16 +259,50 @@ describe("DocumentLines", () => {
     expect(field("Prezzo netto, riga 1")).toHaveValue("1,2345");
   });
 
-  it("shows the code of a saved product and its name once the field has the focus", async () => {
+  it("searches for what is typed on a saved line, without asking for its product", async () => {
     const user = userEvent.setup();
     testRender(<Editor initial={[line({ product_id: 7, product_code: "V1" })]} />);
     expect(product(1)).toHaveValue("V1");
 
-    await user.click(product(1));
+    await user.tab();
+    await pause();
+    expect(product(1)).toHaveFocus();
+    expect(product(1)).toHaveValue("V1");
+    await user.keyboard("vite");
 
     await waitFor(() => {
-      expect(product(1)).toHaveValue("V1 - Vite");
+      expect(server.queries.at(-1)).toBe("?search=vite&status=active&page_size=20");
     });
+    expect(product(1)).toHaveValue("vite");
+    expect(vi.mocked(fetch).mock.calls.map(([input]) => (input as Request).url)).not.toContainEqual(
+      expect.stringContaining("/api/v1/products/7"),
+    );
+  });
+
+  it("keeps what is typed on a saved line when an answer arrives", async () => {
+    const user = userEvent.setup();
+    testRender(<Editor initial={[line({ product_id: 7, product_code: "V1" })]} />);
+    server.holdReads = true;
+
+    await user.tab();
+    await user.keyboard("vi");
+    await waitFor(() => {
+      expect(server.held.length).toBeGreaterThan(0);
+    });
+    server.holdReads = false;
+    await act(async () => {
+      server.held.forEach((release) => {
+        release();
+      });
+      await Promise.resolve();
+    });
+    await screen.findByRole("option", { name: "V1 - Vite" });
+    await user.keyboard("te");
+
+    await waitFor(() => {
+      expect(server.queries.at(-1)).toBe("?search=vite&status=active&page_size=20");
+    });
+    expect(product(1)).toHaveValue("vite");
   });
 
   it("keeps the archived rate of a saved line, without offering it to other lines", () => {
@@ -370,12 +416,24 @@ describe("document totals", () => {
   });
 });
 
-const Chooser = ({ initial }: { initial: number | null }): JSX.Element => {
+const Chooser = ({
+  initial,
+  knownName,
+}: {
+  initial: number | null;
+  knownName?: string;
+}): JSX.Element => {
   const [value, setValue] = useState(initial);
 
   return (
     <>
-      <CustomerPicker label="Cliente" clearable value={value} onChange={setValue} />
+      <CustomerPicker
+        label="Cliente"
+        clearable
+        value={value}
+        knownName={knownName}
+        onChange={setValue}
+      />
       <output>{String(value)}</output>
     </>
   );
@@ -419,12 +477,13 @@ describe("CustomerPicker", () => {
     expect(screen.getAllByRole("option")).toHaveLength(PICKER_SIZE + 1);
   });
 
-  it("shows an archived choice by name and can empty it", async () => {
+  it("shows an archived choice by name, says so beside it and can empty it", async () => {
     const user = userEvent.setup();
     testRender(<Chooser initial={3} />);
     await waitFor(() => {
-      expect(picker()).toHaveValue("Vecchio (archiviato)");
+      expect(picker()).toHaveAccessibleDescription("Cliente archiviato");
     });
+    expect(picker()).toHaveValue("Vecchio");
 
     await user.click(picker());
     await screen.findByRole("option", { name: "Alfa" });
@@ -432,5 +491,93 @@ describe("CustomerPicker", () => {
     await user.tab();
 
     expect(screen.getByRole("status")).toHaveTextContent("null");
+  });
+
+  it("cannot be typed in until the name of its choice is known", async () => {
+    server.holdReads = true;
+    testRender(<Chooser initial={1} />);
+    expect(picker()).toBeDisabled();
+    await waitFor(() => {
+      expect(server.held).toHaveLength(1);
+    });
+
+    await act(async () => {
+      server.held[0]?.();
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(picker()).toHaveValue("Alfa");
+    });
+    expect(picker()).toBeEnabled();
+  });
+
+  it("searches for what is typed over a saved choice", async () => {
+    const user = userEvent.setup();
+    testRender(<Chooser initial={1} knownName="Alfa" />);
+    expect(picker()).toHaveValue("Alfa");
+
+    await user.tab();
+    await pause();
+    await user.keyboard("be");
+
+    await waitFor(() => {
+      expect(server.queries.at(-1)).toBe("?search=be&status=active&page_size=20");
+    });
+    expect(picker()).toHaveValue("be");
+  });
+
+  it("keeps what is typed over a saved choice when its record arrives", async () => {
+    const user = userEvent.setup();
+    server.holdReads = true;
+    testRender(<Chooser initial={3} knownName="Vecchio" />);
+
+    await user.tab();
+    await user.keyboard("b");
+    await waitFor(() => {
+      expect(server.held.length).toBeGreaterThan(0);
+    });
+    server.holdReads = false;
+    await act(async () => {
+      server.held.forEach((release) => {
+        release();
+      });
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(picker()).toHaveAccessibleDescription("Cliente archiviato");
+    });
+    await user.keyboard("e");
+
+    await waitFor(() => {
+      expect(server.queries.at(-1)).toBe("?search=be&status=active&page_size=20");
+    });
+    expect(picker()).toHaveValue("be");
+  });
+
+  it("shows the chosen name at once, before its record answers", async () => {
+    const user = userEvent.setup();
+    testRender(<Chooser initial={null} />);
+    await user.click(picker());
+    const option = await screen.findByRole("option", { name: "Beta" });
+    server.holdReads = true;
+
+    await user.click(option);
+
+    expect(picker()).toHaveValue("Beta");
+    expect(picker()).toBeEnabled();
+  });
+
+  it("shows the chosen name when its record cannot be read", async () => {
+    const user = userEvent.setup();
+    server.failRecords = true;
+    testRender(<Chooser initial={null} />);
+
+    await user.click(picker());
+    await user.click(await screen.findByRole("option", { name: "Beta" }));
+    await pause();
+
+    expect(picker()).toHaveValue("Beta");
+    expect(screen.getByRole("status")).toHaveTextContent("2");
   });
 });

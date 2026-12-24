@@ -1,12 +1,13 @@
-import { Select } from "@mantine/core";
+import { CheckIcon, Select } from "@mantine/core";
 import type { JSX, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { PickerSearch } from "./usePickerSearch";
 
 const MORE_VALUE = "more";
 const DROPDOWN_WIDTH = 320;
+const CHECK_SIZE = 12;
 
-export type SearchSelectOption = { value: string; label: string };
+export type SearchSelectOption = { value: string; label: string; text?: string };
 
 export type SearchSelectProps = {
   label: string;
@@ -17,9 +18,12 @@ export type SearchSelectProps = {
   required?: boolean;
   clearable?: boolean;
   size?: string;
+  inputWrapperOrder?: ("label" | "input" | "description" | "error")[];
 };
 
 type Props = SearchSelectProps & {
+  disabled?: boolean;
+  description?: ReactNode;
   picker: PickerSearch;
   selected: SearchSelectOption | null;
   results: SearchSelectOption[];
@@ -44,13 +48,14 @@ export const SearchSelect = ({
   const { t } = useTranslation();
   const listed = selected === null || results.some((item) => item.value === selected.value);
   const data = [
-    ...results.map((item) => (item.value === selected?.value ? selected : item)),
+    ...results.map((item) =>
+      item.value === selected?.value ? { value: item.value, label: selected.label } : item,
+    ),
     ...(listed ? [] : [selected]),
     ...(total > results.length
       ? [{ value: MORE_VALUE, label: t("picker.more"), disabled: true }]
       : []),
   ];
-  const searching = picker.search !== "" && picker.search !== selected?.label;
 
   return (
     <Select
@@ -75,10 +80,16 @@ export const SearchSelect = ({
         picker.setOpened(false);
       }}
       filter={({ options }) =>
-        !listed && searching
-          ? options.filter((option) => !("value" in option) || option.value !== selected.value)
-          : options
+        listed
+          ? options
+          : options.filter((option) => !("value" in option) || option.value !== selected.value)
       }
+      renderOption={({ option, checked }) => (
+        <>
+          {checked ? <CheckIcon size={CHECK_SIZE} aria-hidden /> : null}
+          <span>{results.find((item) => item.value === option.value)?.text ?? option.label}</span>
+        </>
+      )}
       comboboxProps={{ width: DROPDOWN_WIDTH, position: "bottom-start" }}
       nothingFoundMessage={failure ?? t(loading ? "common.loading" : "picker.none")}
       onFocus={(event) => {

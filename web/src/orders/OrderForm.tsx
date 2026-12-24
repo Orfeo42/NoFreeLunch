@@ -36,6 +36,12 @@ import { OrderStatusBadge } from "./OrderStatusBadge";
 const NOTES_LENGTH = 2000;
 const NOTES_ROWS = 3;
 const FIRST_LINE_KEY = "first";
+const HINT_BELOW: ("label" | "input" | "description" | "error")[] = [
+  "label",
+  "input",
+  "description",
+  "error",
+];
 
 type OrderValues = {
   customer_id: string;
@@ -261,8 +267,13 @@ export const OrderForm = ({ order, query, rates }: Props): JSX.Element => {
                   label={t("ordersPage.customer")}
                   required
                   data-path="customer_id"
+                  inputWrapperOrder={HINT_BELOW}
                   value={form.values.customer_id === "" ? null : Number(form.values.customer_id)}
-                  knownName={order.customer_name}
+                  knownName={
+                    form.values.customer_id === String(order.customer_id)
+                      ? order.customer_name
+                      : undefined
+                  }
                   error={form.errors.customer_id}
                   onChange={(id) => {
                     form.setFieldValue("customer_id", id === null ? "" : String(id));
