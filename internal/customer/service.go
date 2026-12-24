@@ -7,18 +7,17 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jmoiron/sqlx"
 
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
 	"github.com/Orfeo42/NoFreeLunch/internal/check"
 	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
+	"github.com/Orfeo42/NoFreeLunch/internal/postgres"
 )
 
 const (
-	codeUniqueViolation = "23505"
-	vatNumberIndex      = "customers_active_vat_number"
-	vatNumberLocation   = "body.vat_number"
+	vatNumberIndex    = "customers_active_vat_number"
+	vatNumberLocation = "body.vat_number"
 )
 
 const (
@@ -49,9 +48,7 @@ const (
 		AND NOT EXISTS (SELECT 1 FROM customers WHERE id = :id AND archived_at IS NOT NULL)`
 	listedCustomers = ` FROM customers
 		WHERE (:status = 'all' OR (archived_at IS NOT NULL) = (:status = 'archived'))
-			AND NOT EXISTS (SELECT 1 FROM unnest(CAST(:words AS text[])) AS word
-				WHERE strpos(lower(unaccent(concat_ws(' ', name, vat_number, tax_code, email, city))),
-					lower(unaccent(word))) = 0)`
+			AND contains_all_words(concat_ws(' ', name, vat_number, tax_code, email, city), :search)`
 	countCustomers  = "SELECT count(*)" + listedCustomers
 	selectCustomers = "SELECT " + customerColumns + listedCustomers + `
 		ORDER BY
@@ -111,7 +108,7 @@ type Page struct {
 }
 
 type listParameters struct {
-	Words     []string          `db:"words"`
+	Search    string            `db:"search"`
 	Status    httpapi.Status    `db:"status"`
 	Sort      Sort              `db:"sort"`
 	Direction httpapi.Direction `db:"direction"`
@@ -134,7 +131,7 @@ func NewService(db *sqlx.DB, defaults DefaultPaymentTerms) *Service {
 
 func (s *Service) List(ctx context.Context, filter Filter) (Page, error) {
 	parameters := listParameters{
-		Words:     strings.Fields(filter.Search),
+		Search:    filter.Search,
 		Status:    filter.Status,
 		Sort:      filter.Sort,
 		Direction: filter.Direction,
@@ -178,7 +175,7 @@ func (s *Service) Create(ctx context.Context, details Details, version int64) (C
 		return Customer{}, s.refusal(ctx, Customer{Details: normalized}, fields)
 	}
 	customer, err := s.queryOne(ctx, insertCustomer, Customer{Details: normalized})
-	if isVATNumberTaken(err) {
+	if postgres.IsUniqueViolation(err, vatNumberIndex) {
 		return Customer{}, apperr.NewValidation("customer VAT number taken",
 			[]apperr.FieldError{{Location: vatNumberLocation, Code: apperr.FieldAlreadyUsed}})
 	}
@@ -193,7 +190,7 @@ func (s *Service) Update(ctx context.Context, id int64, details Details, version
 	}
 	customer, err := s.queryOne(ctx, updateCustomer, next)
 	switch {
-	case isVATNumberTaken(err):
+	case postgres.IsUniqueViolation(err, vatNumberIndex):
 		return Customer{}, apperr.NewValidation("customer VAT number taken",
 			[]apperr.FieldError{{Location: vatNumberLocation, Code: apperr.FieldAlreadyUsed}})
 	case errors.Is(err, sql.ErrNoRows):
@@ -217,7 +214,7 @@ func (s *Service) Archive(ctx context.Context, id int64) (Customer, error) {
 func (s *Service) Restore(ctx context.Context, id int64) (Customer, error) {
 	customer, err := s.queryOne(ctx, restoreCustomer, Customer{ID: id})
 	switch {
-	case isVATNumberTaken(err):
+	case postgres.IsUniqueViolation(err, vatNumberIndex):
 		return Customer{}, apperr.New(apperr.ErrVATNumberInUse, "an active customer has the same VAT number")
 	case errors.Is(err, sql.ErrNoRows):
 		return s.Get(ctx, id)
@@ -271,11 +268,6 @@ func (s *Service) refusal(ctx context.Context, refused Customer, fields []apperr
 		}
 	}
 	return apperr.NewValidation("invalid customer", fields)
-}
-
-func isVATNumberTaken(err error) bool {
-	violation, ok := errors.AsType[*pgconn.PgError](err)
-	return ok && violation.Code == codeUniqueViolation && violation.ConstraintName == vatNumberIndex
 }
 
 func normalize(details Details) (Details, []apperr.FieldError) {

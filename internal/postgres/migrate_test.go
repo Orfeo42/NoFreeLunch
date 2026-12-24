@@ -43,7 +43,7 @@ const (
 	companyQuery   = "SELECT to_regclass('company_profile') IS NOT NULL AND to_regclass('company_logo') IS NOT NULL"
 	customersQuery = "SELECT to_regclass('customers') IS NOT NULL " +
 		"AND to_regclass('customers_active_vat_number') IS NOT NULL"
-	unaccentQuery = "SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'unaccent')"
+	searchQuery = "SELECT EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'contains_all_words')"
 )
 
 func TestMigrate(t *testing.T) {
@@ -55,7 +55,7 @@ func TestMigrate(t *testing.T) {
 		assert.True(t, exists(t, db, settingsQuery))
 		assert.True(t, exists(t, db, companyQuery))
 		assert.True(t, exists(t, db, customersQuery))
-		assert.True(t, exists(t, db, unaccentQuery))
+		assert.True(t, exists(t, db, searchQuery))
 
 		provider, err := newProvider(db)
 		require.NoError(t, err)
@@ -65,13 +65,14 @@ func TestMigrate(t *testing.T) {
 		assert.False(t, exists(t, db, settingsQuery))
 		assert.False(t, exists(t, db, companyQuery))
 		assert.False(t, exists(t, db, customersQuery))
-		assert.True(t, exists(t, db, unaccentQuery))
+		assert.False(t, exists(t, db, searchQuery))
 
 		require.NoError(t, Migrate(t.Context(), db))
 		assert.True(t, exists(t, db, collationQuery))
 		assert.True(t, exists(t, db, settingsQuery))
 		assert.True(t, exists(t, db, companyQuery))
 		assert.True(t, exists(t, db, customersQuery))
+		assert.True(t, exists(t, db, searchQuery))
 	})
 
 	t.Run("up twice", func(t *testing.T) {
@@ -96,6 +97,21 @@ func TestMigrate(t *testing.T) {
 			require.NoError(t, err)
 		}
 		assert.True(t, exists(t, db, collationQuery))
+	})
+
+	t.Run("search wants every word without case, accents or wildcards", func(t *testing.T) {
+		db := emptyDatabase(t)
+		require.NoError(t, Migrate(t.Context(), db))
+
+		var found []bool
+		require.NoError(t, db.SelectContext(t.Context(), &found,
+			`SELECT contains_all_words(document, words) FROM (VALUES
+				(1, 'Caffè in grani', 'GRANI caffe'), (2, 'Caffe', 'CAFFÈ'), (3, 'abc', ''), (4, 'abc', '   '),
+				(5, 'Caffè in grani', 'grani latte'), (6, 'abc', '%'), (7, 'abc', '_'), (8, 'abc', 'a\c'),
+				(9, '50% a_b c\d', '% _ \'), (10, 'Caffè in grani', U&'grani\00A0caffe\00A0')
+			) AS t(position, document, words) ORDER BY position`))
+
+		assert.Equal(t, []bool{true, true, true, true, false, false, false, false, true, true}, found)
 	})
 
 	t.Run("italian collation sorts accented names", func(t *testing.T) {

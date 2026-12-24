@@ -55,7 +55,6 @@ type FieldCode string
 
 const (
 	FieldAlreadyUsed     FieldCode = "already_used"
-	FieldInUse           FieldCode = "in_use"
 	FieldInvalid         FieldCode = "invalid"
 	FieldOutOfRange      FieldCode = "out_of_range"
 	FieldRequired        FieldCode = "required"
@@ -66,7 +65,6 @@ const (
 func FieldCodes() []FieldCode {
 	codes := []FieldCode{
 		FieldAlreadyUsed,
-		FieldInUse,
 		FieldInvalid,
 		FieldOutOfRange,
 		FieldRequired,

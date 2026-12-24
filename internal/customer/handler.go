@@ -32,9 +32,9 @@ type customerInput struct {
 
 type listInput struct {
 	Search string `query:"search" maxLength:"100"`
-	httpapi.StatusInput
+	httpapi.StatusFilter
 	Sort Sort `query:"sort" default:"name" enum:"city,name"`
-	httpapi.DirectionInput
+	httpapi.SortDirection
 	httpapi.Paging
 }
 

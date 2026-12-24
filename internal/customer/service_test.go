@@ -1,7 +1,6 @@
 package customer_test
 
 import (
-	"sync"
 	"testing"
 
 	"github.com/jmoiron/sqlx"
@@ -17,11 +16,14 @@ import (
 )
 
 const (
-	vatNumber  = "12345678903"
-	missingID  = 999999
-	pageSize   = 20
-	concurrent = 2
-	rounds     = 10
+	vatNumber = "12345678903"
+	missingID = 999999
+	pageSize  = 20
+
+	insertHolder = "INSERT INTO customers (kind, name, vat_number, country) " +
+		"VALUES ('business', 'Holder', '12345678903', 'IT')"
+	archiveAll = "UPDATE customers SET archived_at = now(), version = version + 1"
+	renameAll  = "UPDATE customers SET name = 'Changed', version = version + 1"
 )
 
 func reset(t *testing.T, db *sqlx.DB) *customer.Service {
@@ -65,7 +67,7 @@ func filter() customer.Filter {
 	return customer.Filter{
 		Status:    httpapi.StatusActive,
 		Sort:      customer.SortName,
-		Direction: httpapi.DirectionAscending,
+		Direction: httpapi.Ascending,
 		Paging:    httpapi.Paging{Page: 1, PageSize: pageSize},
 	}
 }
@@ -86,6 +88,15 @@ func search(t *testing.T, service *customer.Service, text string) []string {
 	wanted := filter()
 	wanted.Search = text
 	return names(t, service, wanted)
+}
+
+func begin(t *testing.T, db *sqlx.DB, statement string) *sqlx.Tx {
+	t.Helper()
+	tx, err := db.BeginTxx(t.Context(), nil)
+	require.NoError(t, err)
+	_, err = tx.ExecContext(t.Context(), statement)
+	require.NoError(t, err)
+	return tx
 }
 
 func assertFields(t *testing.T, err error, fields ...apperr.FieldError) {
@@ -192,23 +203,19 @@ func TestCreate(t *testing.T) {
 		create(t, service, taxed("Second", vatNumber))
 	})
 
-	t.Run("lets one of two simultaneous creates win", func(t *testing.T) {
-		for range rounds {
-			service := reset(t, db)
-			var wg sync.WaitGroup
-			results := make([]error, concurrent)
-			for index := range concurrent {
-				wg.Go(func() { _, results[index] = service.Create(t.Context(), taxed("Example", vatNumber), 0) })
-			}
-			wg.Wait()
+	t.Run("refuses a VAT number taken at the same moment", func(t *testing.T) {
+		service := reset(t, db)
+		holder := begin(t, db, insertHolder)
+		done := make(chan error, 1)
+		go func() {
+			_, err := service.Create(t.Context(), taxed("Example", vatNumber), 0)
+			done <- err
+		}()
 
-			first, second := results[0], results[1]
-			if first != nil {
-				first, second = second, first
-			}
-			require.NoError(t, first)
-			assertFields(t, second, taken())
-		}
+		testdb.WaitForLock(t, db)
+		require.NoError(t, holder.Commit())
+
+		assertFields(t, <-done, taken())
 	})
 }
 
@@ -293,28 +300,23 @@ func TestUpdate(t *testing.T) {
 		assert.Equal(t, "Changed", updated.Name)
 	})
 
-	t.Run("does not lose a simultaneous archive", func(t *testing.T) {
+	t.Run("is outdated after an archive at the same moment", func(t *testing.T) {
 		service := reset(t, db)
-		for range rounds {
-			created := create(t, service, named("Example"))
-			var wg sync.WaitGroup
-			var updateErr, archiveErr error
-			wg.Go(func() { _, updateErr = service.Update(t.Context(), created.ID, named("Changed"), created.Version) })
-			wg.Go(func() { _, archiveErr = service.Archive(t.Context(), created.ID) })
-			wg.Wait()
+		created := create(t, service, named("Example"))
+		holder := begin(t, db, archiveAll)
+		done := make(chan error, 1)
+		go func() {
+			_, err := service.Update(t.Context(), created.ID, named("Changed"), created.Version)
+			done <- err
+		}()
 
-			require.NoError(t, archiveErr)
-			found := get(t, service, created.ID)
-			assert.True(t, found.Archived)
-			if updateErr == nil {
-				assert.Equal(t, "Changed", found.Name)
-				assert.Equal(t, int64(3), found.Version)
-				continue
-			}
-			require.ErrorIs(t, updateErr, apperr.ErrOutdated)
-			assert.Equal(t, "Example", found.Name)
-			assert.Equal(t, int64(2), found.Version)
-		}
+		testdb.WaitForLock(t, db)
+		require.NoError(t, holder.Commit())
+
+		require.ErrorIs(t, <-done, apperr.ErrOutdated)
+		found := get(t, service, created.ID)
+		assert.True(t, found.Archived)
+		assert.Equal(t, "Example", found.Name)
 	})
 }
 
@@ -333,6 +335,26 @@ func TestArchive(t *testing.T) {
 		assert.True(t, first.Archived)
 		assert.Equal(t, int64(2), first.Version)
 		assert.Equal(t, first, second)
+	})
+
+	t.Run("keeps a change saved at the same moment", func(t *testing.T) {
+		service := reset(t, db)
+		created := create(t, service, named("Example"))
+		holder := begin(t, db, renameAll)
+		done := make(chan customer.Customer, 1)
+		go func() {
+			archived, err := service.Archive(t.Context(), created.ID)
+			assert.NoError(t, err)
+			done <- archived
+		}()
+
+		testdb.WaitForLock(t, db)
+		require.NoError(t, holder.Commit())
+		got := <-done
+
+		assert.Equal(t, "Changed", got.Name)
+		assert.True(t, got.Archived)
+		assert.Equal(t, int64(3), got.Version)
 	})
 
 	t.Run("unknown id", func(t *testing.T) {
@@ -426,7 +448,7 @@ func TestList(t *testing.T) {
 		create(t, service, named("Èlite"))
 		create(t, service, named("elica"))
 		descending := filter()
-		descending.Direction = httpapi.DirectionDescending
+		descending.Direction = httpapi.Descending
 
 		assert.Equal(t, []string{"elica", "Èlite", "elmo"}, names(t, service, filter()))
 		assert.Equal(t, []string{"elmo", "Èlite", "elica"}, names(t, service, descending))
@@ -441,7 +463,7 @@ func TestList(t *testing.T) {
 		ascending := filter()
 		ascending.Sort = customer.SortCity
 		descending := ascending
-		descending.Direction = httpapi.DirectionDescending
+		descending.Direction = httpapi.Descending
 
 		assert.Equal(t, []string{"c", "a", "b", "d"}, names(t, service, ascending))
 		assert.Equal(t, []string{"b", "d", "a", "c"}, names(t, service, descending))
