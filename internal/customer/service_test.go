@@ -1,0 +1,535 @@
+package customer_test
+
+import (
+	"sync"
+	"testing"
+
+	"github.com/jmoiron/sqlx"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
+	"github.com/Orfeo42/NoFreeLunch/internal/check"
+	"github.com/Orfeo42/NoFreeLunch/internal/customer"
+	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
+	"github.com/Orfeo42/NoFreeLunch/internal/settings"
+	"github.com/Orfeo42/NoFreeLunch/internal/testdb"
+)
+
+const (
+	vatNumber  = "12345678903"
+	missingID  = 999999
+	pageSize   = 20
+	concurrent = 2
+	rounds     = 10
+)
+
+func reset(t *testing.T, db *sqlx.DB) *customer.Service {
+	t.Helper()
+	_, err := db.ExecContext(t.Context(), "TRUNCATE customers, settings, setting_changes")
+	require.NoError(t, err)
+	return customer.NewService(db, settings.NewService(db))
+}
+
+func named(name string) customer.Details {
+	return customer.Details{Kind: customer.KindBusiness, Name: name, Address: check.Address{Country: "IT"}}
+}
+
+func taxed(name, number string) customer.Details {
+	details := named(name)
+	details.VATNumber = number
+	return details
+}
+
+func located(name, city string) customer.Details {
+	details := named(name)
+	details.Address.City = city
+	return details
+}
+
+func create(t *testing.T, service *customer.Service, details customer.Details) customer.Customer {
+	t.Helper()
+	created, err := service.Create(t.Context(), details, 0)
+	require.NoError(t, err)
+	return created
+}
+
+func get(t *testing.T, service *customer.Service, id int64) customer.Customer {
+	t.Helper()
+	found, err := service.Get(t.Context(), id)
+	require.NoError(t, err)
+	return found
+}
+
+func filter() customer.Filter {
+	return customer.Filter{
+		Status:    httpapi.StatusActive,
+		Sort:      customer.SortName,
+		Direction: httpapi.DirectionAscending,
+		Paging:    httpapi.Paging{Page: 1, PageSize: pageSize},
+	}
+}
+
+func names(t *testing.T, service *customer.Service, wanted customer.Filter) []string {
+	t.Helper()
+	page, err := service.List(t.Context(), wanted)
+	require.NoError(t, err)
+	found := make([]string, 0, len(page.Items))
+	for _, item := range page.Items {
+		found = append(found, item.Name)
+	}
+	return found
+}
+
+func search(t *testing.T, service *customer.Service, text string) []string {
+	t.Helper()
+	wanted := filter()
+	wanted.Search = text
+	return names(t, service, wanted)
+}
+
+func assertFields(t *testing.T, err error, fields ...apperr.FieldError) {
+	t.Helper()
+	var invalid *apperr.ValidationError
+	require.ErrorAs(t, err, &invalid)
+	assert.ElementsMatch(t, fields, invalid.Fields)
+}
+
+func field(location string, code apperr.FieldCode) apperr.FieldError {
+	return apperr.FieldError{Location: location, Code: code}
+}
+
+func taken() apperr.FieldError {
+	return field("body.vat_number", apperr.FieldAlreadyUsed)
+}
+
+func TestCreate(t *testing.T) {
+	db := testdb.New(t)
+
+	t.Run("needs only the name", func(t *testing.T) {
+		service := reset(t, db)
+
+		created := create(t, service, named("Example"))
+
+		assert.Equal(t, int64(1), created.Version)
+		assert.False(t, created.Archived)
+		assert.Nil(t, created.PaymentTermsDays)
+		assert.Equal(t, created, get(t, service, created.ID))
+	})
+
+	t.Run("trims the texts and keeps the inner line breaks", func(t *testing.T) {
+		service := reset(t, db)
+		details := customer.Details{
+			Kind: customer.KindPerson, Name: "  Example ", VATNumber: " it 123 456 789 03 ",
+			TaxCode: " 12345678903 ", Email: " info@example.com ", Phone: " 000 ",
+			Notes:            "\n first\nsecond \n",
+			PaymentTermsDays: new(0),
+			Address:          check.Address{Street: " Street 1 ", City: " Town ", Country: "IT", Province: "xx"},
+		}
+
+		created := create(t, service, details)
+
+		assert.Equal(t, customer.Details{
+			Kind: customer.KindPerson, Name: "Example", VATNumber: vatNumber, TaxCode: vatNumber,
+			Email: "info@example.com", Phone: "000", Notes: "first\nsecond", PaymentTermsDays: new(0),
+			Address: check.Address{Street: "Street 1", City: "Town", Country: "IT", Province: "XX"},
+		}, created.Details)
+	})
+
+	t.Run("reports every problem together", func(t *testing.T) {
+		service := reset(t, db)
+		details := taxed("   ", "1")
+		details.TaxCode = "x"
+		details.Email = "x"
+		details.Address.PostalCode = "x"
+
+		_, err := service.Create(t.Context(), details, 1)
+
+		assertFields(t, err,
+			field("body.name", apperr.FieldRequired),
+			field("body.vat_number", apperr.FieldInvalid),
+			field("body.tax_code", apperr.FieldInvalid),
+			field("body.email", apperr.FieldInvalid),
+			field("body.address.postal_code", apperr.FieldInvalid),
+			field("body.version", apperr.FieldInvalid),
+		)
+	})
+
+	t.Run("refuses the VAT number of an active customer", func(t *testing.T) {
+		service := reset(t, db)
+		create(t, service, taxed("First", vatNumber))
+
+		_, err := service.Create(t.Context(), taxed("Second", "IT"+vatNumber), 0)
+
+		assertFields(t, err, taken())
+		assert.Equal(t, []string{"First"}, search(t, service, ""))
+	})
+
+	t.Run("reports the taken VAT number with the other problems", func(t *testing.T) {
+		service := reset(t, db)
+		create(t, service, taxed("First", vatNumber))
+
+		_, err := service.Create(t.Context(), taxed(" ", vatNumber), 0)
+
+		assertFields(t, err, field("body.name", apperr.FieldRequired), taken())
+	})
+
+	t.Run("accepts the same VAT number in another country", func(t *testing.T) {
+		service := reset(t, db)
+		create(t, service, taxed("First", vatNumber))
+		foreign := taxed("Second", vatNumber)
+		foreign.Address.Country = "DE"
+
+		create(t, service, foreign)
+	})
+
+	t.Run("accepts the VAT number of an archived customer", func(t *testing.T) {
+		service := reset(t, db)
+		first := create(t, service, taxed("First", vatNumber))
+		_, err := service.Archive(t.Context(), first.ID)
+		require.NoError(t, err)
+
+		create(t, service, taxed("Second", vatNumber))
+	})
+
+	t.Run("lets one of two simultaneous creates win", func(t *testing.T) {
+		for range rounds {
+			service := reset(t, db)
+			var wg sync.WaitGroup
+			results := make([]error, concurrent)
+			for index := range concurrent {
+				wg.Go(func() { _, results[index] = service.Create(t.Context(), taxed("Example", vatNumber), 0) })
+			}
+			wg.Wait()
+
+			first, second := results[0], results[1]
+			if first != nil {
+				first, second = second, first
+			}
+			require.NoError(t, first)
+			assertFields(t, second, taken())
+		}
+	})
+}
+
+func TestGet(t *testing.T) {
+	db := testdb.New(t)
+
+	t.Run("unknown id", func(t *testing.T) {
+		_, err := reset(t, db).Get(t.Context(), missingID)
+
+		require.ErrorIs(t, err, apperr.ErrNotFound)
+	})
+}
+
+func TestUpdate(t *testing.T) {
+	db := testdb.New(t)
+
+	t.Run("stores the loaded version once", func(t *testing.T) {
+		service := reset(t, db)
+		created := create(t, service, taxed("Example", vatNumber))
+		details := taxed("Changed", vatNumber)
+		details.PaymentTermsDays = new(60)
+
+		updated, err := service.Update(t.Context(), created.ID, details, created.Version)
+		require.NoError(t, err)
+		_, again := service.Update(t.Context(), created.ID, details, created.Version)
+
+		assert.Equal(t, "Changed", updated.Name)
+		assert.Equal(t, int64(2), updated.Version)
+		assert.Equal(t, updated, get(t, service, created.ID))
+		require.ErrorIs(t, again, apperr.ErrOutdated)
+	})
+
+	t.Run("unknown id", func(t *testing.T) {
+		_, err := reset(t, db).Update(t.Context(), missingID, named("Example"), 1)
+
+		require.ErrorIs(t, err, apperr.ErrNotFound)
+	})
+
+	t.Run("refuses the VAT number of another active customer", func(t *testing.T) {
+		service := reset(t, db)
+		create(t, service, taxed("First", vatNumber))
+		second := create(t, service, taxed("Second", ""))
+
+		_, err := service.Update(t.Context(), second.ID, taxed("Second", vatNumber), second.Version)
+
+		assertFields(t, err, taken())
+		assert.Equal(t, second, get(t, service, second.ID))
+	})
+
+	t.Run("reports the taken VAT number with the other problems", func(t *testing.T) {
+		service := reset(t, db)
+		create(t, service, taxed("First", vatNumber))
+		second := create(t, service, named("Second"))
+
+		_, err := service.Update(t.Context(), second.ID, taxed("", vatNumber), second.Version)
+
+		assertFields(t, err, field("body.name", apperr.FieldRequired), taken())
+	})
+
+	t.Run("does not count the customer's own VAT number", func(t *testing.T) {
+		service := reset(t, db)
+		created := create(t, service, taxed("Example", vatNumber))
+
+		_, err := service.Update(t.Context(), created.ID, taxed("", vatNumber), created.Version)
+
+		assertFields(t, err, field("body.name", apperr.FieldRequired))
+	})
+
+	t.Run("edits an archived customer without conflict", func(t *testing.T) {
+		service := reset(t, db)
+		first := create(t, service, taxed("First", vatNumber))
+		archived, err := service.Archive(t.Context(), first.ID)
+		require.NoError(t, err)
+		create(t, service, taxed("Second", vatNumber))
+
+		_, invalid := service.Update(t.Context(), first.ID, taxed("", vatNumber), archived.Version)
+		updated, err := service.Update(t.Context(), first.ID, taxed("Changed", vatNumber), archived.Version)
+
+		assertFields(t, invalid, field("body.name", apperr.FieldRequired))
+		require.NoError(t, err)
+		assert.True(t, updated.Archived)
+		assert.Equal(t, "Changed", updated.Name)
+	})
+
+	t.Run("does not lose a simultaneous archive", func(t *testing.T) {
+		service := reset(t, db)
+		for range rounds {
+			created := create(t, service, named("Example"))
+			var wg sync.WaitGroup
+			var updateErr, archiveErr error
+			wg.Go(func() { _, updateErr = service.Update(t.Context(), created.ID, named("Changed"), created.Version) })
+			wg.Go(func() { _, archiveErr = service.Archive(t.Context(), created.ID) })
+			wg.Wait()
+
+			require.NoError(t, archiveErr)
+			found := get(t, service, created.ID)
+			assert.True(t, found.Archived)
+			if updateErr == nil {
+				assert.Equal(t, "Changed", found.Name)
+				assert.Equal(t, int64(3), found.Version)
+				continue
+			}
+			require.ErrorIs(t, updateErr, apperr.ErrOutdated)
+			assert.Equal(t, "Example", found.Name)
+			assert.Equal(t, int64(2), found.Version)
+		}
+	})
+}
+
+func TestArchive(t *testing.T) {
+	db := testdb.New(t)
+
+	t.Run("raises the version once", func(t *testing.T) {
+		service := reset(t, db)
+		created := create(t, service, named("Example"))
+
+		first, err := service.Archive(t.Context(), created.ID)
+		require.NoError(t, err)
+		second, err := service.Archive(t.Context(), created.ID)
+		require.NoError(t, err)
+
+		assert.True(t, first.Archived)
+		assert.Equal(t, int64(2), first.Version)
+		assert.Equal(t, first, second)
+	})
+
+	t.Run("unknown id", func(t *testing.T) {
+		_, err := reset(t, db).Archive(t.Context(), missingID)
+
+		require.ErrorIs(t, err, apperr.ErrNotFound)
+	})
+}
+
+func TestRestore(t *testing.T) {
+	db := testdb.New(t)
+
+	t.Run("raises the version once", func(t *testing.T) {
+		service := reset(t, db)
+		created := create(t, service, named("Example"))
+		_, err := service.Archive(t.Context(), created.ID)
+		require.NoError(t, err)
+
+		first, err := service.Restore(t.Context(), created.ID)
+		require.NoError(t, err)
+		second, err := service.Restore(t.Context(), created.ID)
+		require.NoError(t, err)
+
+		assert.False(t, first.Archived)
+		assert.Equal(t, int64(3), first.Version)
+		assert.Equal(t, first, second)
+	})
+
+	t.Run("refuses a VAT number in use and changes nothing", func(t *testing.T) {
+		service := reset(t, db)
+		first := create(t, service, taxed("First", vatNumber))
+		archived, err := service.Archive(t.Context(), first.ID)
+		require.NoError(t, err)
+		create(t, service, taxed("Second", vatNumber))
+
+		_, err = service.Restore(t.Context(), first.ID)
+
+		require.ErrorIs(t, err, apperr.ErrVATNumberInUse)
+		assert.Equal(t, archived, get(t, service, first.ID))
+	})
+
+	t.Run("unknown id", func(t *testing.T) {
+		_, err := reset(t, db).Restore(t.Context(), missingID)
+
+		require.ErrorIs(t, err, apperr.ErrNotFound)
+	})
+}
+
+func TestList(t *testing.T) {
+	db := testdb.New(t)
+
+	t.Run("empty list", func(t *testing.T) {
+		page, err := reset(t, db).List(t.Context(), filter())
+
+		require.NoError(t, err)
+		assert.Equal(t, customer.Page{Items: []customer.Customer{}}, page)
+	})
+
+	t.Run("pages with the total", func(t *testing.T) {
+		service := reset(t, db)
+		create(t, service, named("a"))
+		create(t, service, named("b"))
+		create(t, service, named("c"))
+		wanted := filter()
+		wanted.Paging = httpapi.Paging{Page: 2, PageSize: 2}
+
+		page, err := service.List(t.Context(), wanted)
+
+		require.NoError(t, err)
+		assert.Equal(t, 3, page.Total)
+		assert.Equal(t, []string{"c"}, names(t, service, wanted))
+	})
+
+	t.Run("filters by status", func(t *testing.T) {
+		service := reset(t, db)
+		create(t, service, named("active"))
+		old := create(t, service, named("old"))
+		_, err := service.Archive(t.Context(), old.ID)
+		require.NoError(t, err)
+		archived, all := filter(), filter()
+		archived.Status, all.Status = httpapi.StatusArchived, httpapi.StatusAll
+
+		assert.Equal(t, []string{"active"}, names(t, service, filter()))
+		assert.Equal(t, []string{"old"}, names(t, service, archived))
+		assert.Equal(t, []string{"active", "old"}, names(t, service, all))
+	})
+
+	t.Run("sorts by name with the italian collation", func(t *testing.T) {
+		service := reset(t, db)
+		create(t, service, named("elmo"))
+		create(t, service, named("Èlite"))
+		create(t, service, named("elica"))
+		descending := filter()
+		descending.Direction = httpapi.DirectionDescending
+
+		assert.Equal(t, []string{"elica", "Èlite", "elmo"}, names(t, service, filter()))
+		assert.Equal(t, []string{"elmo", "Èlite", "elica"}, names(t, service, descending))
+	})
+
+	t.Run("sorts by city then name", func(t *testing.T) {
+		service := reset(t, db)
+		create(t, service, located("d", "Zeta"))
+		create(t, service, located("c", "Èra"))
+		create(t, service, located("b", "Zeta"))
+		create(t, service, located("a", "Eta"))
+		ascending := filter()
+		ascending.Sort = customer.SortCity
+		descending := ascending
+		descending.Direction = httpapi.DirectionDescending
+
+		assert.Equal(t, []string{"c", "a", "b", "d"}, names(t, service, ascending))
+		assert.Equal(t, []string{"b", "d", "a", "c"}, names(t, service, descending))
+	})
+
+	t.Run("keeps equal names in id order", func(t *testing.T) {
+		service := reset(t, db)
+		first := create(t, service, named("same"))
+		second := create(t, service, named("same"))
+
+		page, err := service.List(t.Context(), filter())
+
+		require.NoError(t, err)
+		assert.Equal(t, []customer.Customer{first, second}, page.Items)
+	})
+
+	t.Run("searches every word in every column ignoring case and accents", func(t *testing.T) {
+		service := reset(t, db)
+		details := located("Società Àlfa", "Forlì")
+		details.VATNumber = vatNumber
+		details.Email = "info@example.com"
+		create(t, service, details)
+		person := named("Beta")
+		person.TaxCode = "RSSMRA80A01H501U"
+		create(t, service, person)
+
+		assert.Equal(t, []string{"Società Àlfa"}, search(t, service, "  alfa SOCIETA "))
+		assert.Equal(t, []string{"Società Àlfa"}, search(t, service, "456789"))
+		assert.Equal(t, []string{"Società Àlfa"}, search(t, service, "example.com forli"))
+		assert.Equal(t, []string{"Beta"}, search(t, service, "mra80"))
+		assert.Empty(t, search(t, service, "alfa beta"))
+		assert.Equal(t, []string{"Beta", "Società Àlfa"}, search(t, service, "   "))
+	})
+
+	t.Run("takes pattern characters literally", func(t *testing.T) {
+		service := reset(t, db)
+		create(t, service, named("100% a_b c\\d"))
+		create(t, service, named("1000 axb cd"))
+
+		assert.Equal(t, []string{"100% a_b c\\d"}, search(t, service, "0%"))
+		assert.Equal(t, []string{"100% a_b c\\d"}, search(t, service, "a_b"))
+		assert.Equal(t, []string{"100% a_b c\\d"}, search(t, service, "c\\d"))
+	})
+}
+
+func TestPaymentTermsDays(t *testing.T) {
+	db := testdb.New(t)
+
+	t.Run("own terms", func(t *testing.T) {
+		service := reset(t, db)
+		details := named("Example")
+		details.PaymentTermsDays = new(0)
+		created := create(t, service, details)
+
+		days, err := service.PaymentTermsDays(t.Context(), created.ID)
+
+		require.NoError(t, err)
+		assert.Zero(t, days)
+	})
+
+	t.Run("falls back to the settings", func(t *testing.T) {
+		service := reset(t, db)
+		created := create(t, service, named("Example"))
+		require.NoError(t, settings.NewService(db).Update(t.Context(), []settings.Update{
+			{Key: settings.KeyPaymentTermsDays, Value: settings.Integer(45)},
+		}))
+
+		days, err := service.PaymentTermsDays(t.Context(), created.ID)
+
+		require.NoError(t, err)
+		assert.Equal(t, 45, days)
+	})
+
+	t.Run("unknown id", func(t *testing.T) {
+		_, err := reset(t, db).PaymentTermsDays(t.Context(), missingID)
+
+		require.ErrorIs(t, err, apperr.ErrNotFound)
+	})
+
+	t.Run("settings not readable", func(t *testing.T) {
+		service := reset(t, db)
+		created := create(t, service, named("Example"))
+		closed := testdb.New(t)
+		require.NoError(t, closed.Close())
+		broken := customer.NewService(db, settings.NewService(closed))
+
+		_, err := broken.PaymentTermsDays(t.Context(), created.ID)
+
+		require.ErrorContains(t, err, "read default payment terms")
+	})
+}

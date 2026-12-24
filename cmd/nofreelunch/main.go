@@ -15,6 +15,7 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
 	"github.com/Orfeo42/NoFreeLunch/internal/company"
 	"github.com/Orfeo42/NoFreeLunch/internal/config"
+	"github.com/Orfeo42/NoFreeLunch/internal/customer"
 	"github.com/Orfeo42/NoFreeLunch/internal/health"
 	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
 	"github.com/Orfeo42/NoFreeLunch/internal/postgres"
@@ -83,9 +84,11 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 }
 
 func registrars(db *sqlx.DB) []httpapi.Registrar {
+	settingsService := settings.NewService(db)
 	return []httpapi.Registrar{
-		settings.NewService(db).Register,
+		settingsService.Register,
 		company.NewService(db).Register,
+		customer.NewService(db, settingsService).Register,
 	}
 }
 

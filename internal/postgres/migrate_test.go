@@ -40,7 +40,10 @@ const (
 	versionTableQuery = "SELECT to_regclass('goose_db_version') IS NOT NULL"
 	settingsQuery     = "SELECT to_regclass('settings') IS NOT NULL AND to_regclass('setting_changes') IS NOT NULL " +
 		"AND to_regclass('setting_changes_newest') IS NOT NULL"
-	companyQuery = "SELECT to_regclass('company_profile') IS NOT NULL AND to_regclass('company_logo') IS NOT NULL"
+	companyQuery   = "SELECT to_regclass('company_profile') IS NOT NULL AND to_regclass('company_logo') IS NOT NULL"
+	customersQuery = "SELECT to_regclass('customers') IS NOT NULL " +
+		"AND to_regclass('customers_active_vat_number') IS NOT NULL"
+	unaccentQuery = "SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'unaccent')"
 )
 
 func TestMigrate(t *testing.T) {
@@ -51,6 +54,8 @@ func TestMigrate(t *testing.T) {
 		assert.True(t, exists(t, db, collationQuery))
 		assert.True(t, exists(t, db, settingsQuery))
 		assert.True(t, exists(t, db, companyQuery))
+		assert.True(t, exists(t, db, customersQuery))
+		assert.True(t, exists(t, db, unaccentQuery))
 
 		provider, err := newProvider(db)
 		require.NoError(t, err)
@@ -59,11 +64,14 @@ func TestMigrate(t *testing.T) {
 		assert.False(t, exists(t, db, collationQuery))
 		assert.False(t, exists(t, db, settingsQuery))
 		assert.False(t, exists(t, db, companyQuery))
+		assert.False(t, exists(t, db, customersQuery))
+		assert.True(t, exists(t, db, unaccentQuery))
 
 		require.NoError(t, Migrate(t.Context(), db))
 		assert.True(t, exists(t, db, collationQuery))
 		assert.True(t, exists(t, db, settingsQuery))
 		assert.True(t, exists(t, db, companyQuery))
+		assert.True(t, exists(t, db, customersQuery))
 	})
 
 	t.Run("up twice", func(t *testing.T) {
