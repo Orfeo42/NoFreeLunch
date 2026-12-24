@@ -322,14 +322,14 @@ func lockStored(ctx context.Context, tx *sqlx.Tx, id, version int64) (stored, er
 	if locked.Version != version {
 		return stored{}, apperr.New(apperr.ErrOutdated, "invoice changed since it was loaded")
 	}
+	return readDraftLines(ctx, tx, locked)
+}
+
+func readDraftLines(ctx context.Context, tx *sqlx.Tx, locked header) (stored, error) {
 	if locked.Status != StatusDraft {
 		return stored{}, apperr.New(apperr.ErrInvoiceNotDraft, "invoice is not a draft")
 	}
 	current := stored{header: locked}
-	return readStoredLines(ctx, tx, current)
-}
-
-func readStoredLines(ctx context.Context, tx *sqlx.Tx, current stored) (stored, error) {
 	query, args, err := tx.BindNamed(selectLineKeys, current.header)
 	if err != nil {
 		return stored{}, apperr.Wrap(err, "bind invoice line keys")

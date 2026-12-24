@@ -81,6 +81,22 @@ func TestInvoiceableLines(t *testing.T) {
 		require.ErrorIs(t, unknown, apperr.ErrNotFound)
 	})
 
+	t.Run("an invoice that is issued or cancelled", func(t *testing.T) {
+		service := ready(t, db)
+		source := place(t, db, ordered("10"))
+		made := create(t, service, from(source, linked(source.Lines[0], "4")))
+
+		issue(t, service, made.ID, 1)
+		_, issued := service.InvoiceableLines(t.Context(), source.ID, made.ID)
+		assertAvailable(t, service, source.ID, 0, "6")
+		cancel(t, service, made.ID)
+		_, cancelled := service.InvoiceableLines(t.Context(), source.ID, made.ID)
+
+		require.ErrorIs(t, issued, apperr.ErrInvoiceNotDraft)
+		require.ErrorIs(t, cancelled, apperr.ErrInvoiceNotDraft)
+		assertAvailable(t, service, source.ID, 0, "10")
+	})
+
 	t.Run("fails without a database", func(t *testing.T) {
 		closed := testdb.New(t)
 		require.NoError(t, closed.Close())

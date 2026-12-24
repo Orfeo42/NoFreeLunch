@@ -575,8 +575,8 @@ func TestDatabaseKeepsIssuedFinal(t *testing.T) {
 		issuedFromOrder(t, db)
 
 		assertRefused(t, db, `INSERT INTO invoice_lines
-			(invoice_id, position, description, quantity, net_unit_price, vat_rate_id, net_cents)
-			SELECT id, 9, 'x', 1, 1, 1, 0 FROM invoices`, refusedLine)
+			(invoice_id, position, description, quantity, net_unit_price, vat_rate_id)
+			SELECT id, 9, 'x', 1, 1, 1 FROM invoices`, refusedLine)
 	})
 
 	t.Run("no lines removed", func(t *testing.T) {

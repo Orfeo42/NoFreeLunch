@@ -115,9 +115,9 @@ func TestMigrate(t *testing.T) {
 			INSERT INTO customers (kind, name) VALUES ('business', 'Acme Example');
 			INSERT INTO products (code, name, net_unit_price, vat_rate_id, kind, track_stock)
 				VALUES ('A', 'Alpha', 1, 1, 'goods', true);
-			INSERT INTO invoices (customer_id, invoice_date, due_date, net_cents, vat_cents, gross_cents,
+			INSERT INTO invoices (customer_id, invoice_date, due_date, gross_cents,
 					number, year, issued_at, document)
-				VALUES (1, DATE '2026-03-10', DATE '2026-03-10', 0, 0, 0, 1, 2026, now(), '{}');
+				VALUES (1, DATE '2026-03-10', DATE '2026-03-10', 0, 1, 2026, now(), '{}');
 			INSERT INTO stock_movements (product_id, kind, movement_date, quantity, invoice_id)
 				VALUES (1, 'sale', DATE '2026-03-10', -1000, 1);`)
 		require.NoError(t, err)
