@@ -31,6 +31,10 @@ run: migrate
     go run ./cmd/nofreelunch
 
 [group('app')]
+import file *flags: check-env
+    go run ./cmd/nofreelunch import {{ flags }} < {{ quote(file) }}
+
+[group('app')]
 openapi:
     go run ./cmd/nofreelunch openapi
 

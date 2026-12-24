@@ -44,6 +44,7 @@ const invoice = (payments: Payment[] = [], change: Partial<Invoice> = {}): Invoi
     year: 2026,
     issued_at: "2026-03-10T10:00:00Z",
     totals: { net_cents: 100000, vat_cents: 22000, gross_cents: 122000, vat_summary: [] },
+    gross_cents: 122000,
     version: 2,
     payments,
     paid_cents: paid,
@@ -66,6 +67,8 @@ const summary = (id: number, change: Partial<InvoiceSummary> = {}): InvoiceSumma
   status: "issued",
   gross_cents: 122000,
   number: id,
+  number_mark: "",
+  imported: false,
   year: 2026,
   owed_cents: 122000,
   payment_status: "unpaid",
@@ -518,6 +521,19 @@ describe("customer balance", () => {
     expect(server.queries).toContain(
       "?customer_id=1&payment_status=owed&sort=due_date&direction=asc&page_size=5",
     );
+  });
+
+  it("leaves out the due date of an invoice that has none", async () => {
+    server.summaries = [summary(4, { number_mark: "E", imported: true, due_date: null })];
+
+    testRoutes(routes, "/customers/1");
+
+    const list = await screen.findByRole("list", { name: "Fatture da incassare" });
+    expect(within(list).getByRole("link", { name: "4/E/2026" })).toHaveAttribute(
+      "href",
+      "/invoices/4",
+    );
+    expect(list).not.toHaveTextContent("Scadenza");
   });
 
   it("says when nothing is owed", async () => {

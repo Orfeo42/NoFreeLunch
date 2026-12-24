@@ -40,14 +40,14 @@ func answersOK(ctx context.Context, url string) bool {
 
 func assertUsageError(t *testing.T, args ...string) {
 	t.Helper()
-	require.ErrorIs(t, run(t.Context(), args, io.Discard), errUsage)
+	require.ErrorIs(t, run(t.Context(), args, nil, io.Discard), errUsage)
 }
 
 func assertNeedsConfiguration(t *testing.T, args ...string) {
 	t.Helper()
 	t.Setenv("POSTGRES_HOST", "")
 
-	require.ErrorContains(t, run(t.Context(), args, io.Discard), "load configuration")
+	require.ErrorContains(t, run(t.Context(), args, nil, io.Discard), "load configuration")
 }
 
 func setUnreachableStorage(t *testing.T) {
@@ -79,7 +79,7 @@ func TestRun(t *testing.T) {
 		t.Setenv("POSTGRES_HOST", "")
 		stdout := &bytes.Buffer{}
 
-		require.NoError(t, run(t.Context(), []string{"openapi"}, stdout))
+		require.NoError(t, run(t.Context(), []string{"openapi"}, nil, stdout))
 
 		assert.Contains(t, stdout.String(), "title: NoFreeLunch")
 		assert.Contains(t, stdout.String(), "/api/v1/version")
@@ -124,7 +124,7 @@ func TestRun(t *testing.T) {
 		t.Setenv("WEB_DIR", t.TempDir())
 		setUnreachableStorage(t)
 
-		require.ErrorContains(t, run(t.Context(), []string{"serve"}, io.Discard), "open web interface")
+		require.ErrorContains(t, run(t.Context(), []string{"serve"}, nil, io.Discard), "open web interface")
 	})
 
 	t.Run("serve command needs the configuration", func(t *testing.T) {
@@ -133,6 +133,22 @@ func TestRun(t *testing.T) {
 
 	t.Run("migrate command needs the configuration", func(t *testing.T) {
 		assertNeedsConfiguration(t, "migrate")
+	})
+
+	t.Run("import needs the configuration", func(t *testing.T) {
+		assertNeedsConfiguration(t, "import")
+	})
+
+	t.Run("confirmed import needs the configuration", func(t *testing.T) {
+		assertNeedsConfiguration(t, "import", "--confirm")
+	})
+
+	t.Run("import refuses another flag", func(t *testing.T) {
+		assertUsageError(t, "import", "--force")
+	})
+
+	t.Run("confirm belongs to import only", func(t *testing.T) {
+		assertUsageError(t, "serve", "--confirm")
 	})
 }
 
@@ -151,7 +167,7 @@ func TestMigrateThenServe(t *testing.T) {
 		t.Setenv("HTTP_PORT", strconv.Itoa(int(testutil.FreePort(t))))
 		t.Setenv("HEALTH_PORT", strconv.Itoa(int(testutil.FreePort(t))))
 
-		require.ErrorIs(t, run(t.Context(), []string{"serve"}, io.Discard), apperr.ErrConflict)
+		require.ErrorIs(t, run(t.Context(), []string{"serve"}, nil, io.Discard), apperr.ErrConflict)
 	})
 
 	t.Run("migrate ignores the server ports and logs once", func(t *testing.T) {
@@ -159,9 +175,15 @@ func TestMigrateThenServe(t *testing.T) {
 		t.Setenv("HEALTH_PORT", "not-a-port")
 		logs := testutil.CaptureLogs(t)
 
-		require.NoError(t, run(t.Context(), []string{"migrate"}, io.Discard))
+		require.NoError(t, run(t.Context(), []string{"migrate"}, nil, io.Discard))
 
 		assert.Equal(t, 1, strings.Count(logs.String(), "database migrations applied"))
+	})
+
+	t.Run("import refuses a file that is not a workbook", func(t *testing.T) {
+		err := run(t.Context(), []string{"import"}, strings.NewReader("nothing"), io.Discard)
+
+		require.ErrorContains(t, err, "open workbook")
 	})
 
 	t.Run("serve with a web directory answers both the api and the interface", func(t *testing.T) {
@@ -173,7 +195,7 @@ func TestMigrateThenServe(t *testing.T) {
 		t.Setenv("WEB_DIR", dir)
 		ctx, cancel := context.WithCancel(t.Context())
 		result := make(chan error, 1)
-		go func() { result <- run(ctx, nil, io.Discard) }()
+		go func() { result <- run(ctx, nil, nil, io.Discard) }()
 
 		require.Eventually(t, func() bool {
 			return answersOK(t.Context(), "http://127.0.0.1:"+httpPort+"/api/v1/version") &&
@@ -196,7 +218,7 @@ func TestMigrateThenServe(t *testing.T) {
 		t.Setenv("HEALTH_PORT", healthPort)
 		ctx, cancel := context.WithCancel(t.Context())
 		result := make(chan error, 1)
-		go func() { result <- run(ctx, nil, io.Discard) }()
+		go func() { result <- run(ctx, nil, nil, io.Discard) }()
 
 		require.Eventually(t, func() bool {
 			return answersOK(t.Context(), "http://127.0.0.1:"+httpPort+"/api/v1/version") &&

@@ -28,7 +28,11 @@ export const CreditUses = ({ invoice, reversing, onReverse }: Props): JSX.Elemen
       return (
         <Anchor component={Link} to={`/invoices/${String(use.credit_note_id)}`}>
           {t("creditNotes.name", {
-            number: invoiceNumber({ number: use.credit_note_number, year: use.credit_note_year }),
+            number: invoiceNumber({
+              number: use.credit_note_number,
+              number_mark: use.credit_note_number_mark,
+              year: use.credit_note_year,
+            }),
           })}
         </Anchor>
       );
@@ -37,7 +41,11 @@ export const CreditUses = ({ invoice, reversing, onReverse }: Props): JSX.Elemen
       return (
         <Anchor component={Link} to={`/invoices/${String(use.invoice_id)}`}>
           {t("invoicesPage.name", {
-            number: invoiceNumber({ number: use.invoice_number, year: use.invoice_year }),
+            number: invoiceNumber({
+              number: use.invoice_number,
+              number_mark: use.invoice_number_mark,
+              year: use.invoice_year,
+            }),
           })}
         </Anchor>
       );

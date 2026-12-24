@@ -265,6 +265,7 @@ export const OrderForm = ({ order, query, rates }: Props): JSX.Element => {
             ]}
             lines={order.lines}
             totals={order.totals}
+            grossCents={order.totals.gross_cents}
             notes={order.notes}
             lineNotes={progress}
           />

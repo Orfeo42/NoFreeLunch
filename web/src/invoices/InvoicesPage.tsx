@@ -121,7 +121,7 @@ export const InvoicesPage = (): JSX.Element => {
           <Text size="sm" c="dimmed" hiddenFrom="md">
             <DateText value={invoice.date} />
           </Text>
-          {invoice.kind === "credit_note" ? null : (
+          {invoice.kind === "credit_note" || invoice.due_date === null ? null : (
             <Text size="sm" c="dimmed" hiddenFrom="md">
               {t("invoicesPage.dueDate")}: <DateText value={invoice.due_date} />
             </Text>
@@ -161,7 +161,9 @@ export const InvoicesPage = (): JSX.Element => {
       sortable: true,
       visibleMediaQuery: wideScreen,
       render: (invoice) =>
-        invoice.kind === "credit_note" ? null : <DateText value={invoice.due_date} />,
+        invoice.kind === "credit_note" || invoice.due_date === null ? null : (
+          <DateText value={invoice.due_date} />
+        ),
     },
     {
       accessor: "status",

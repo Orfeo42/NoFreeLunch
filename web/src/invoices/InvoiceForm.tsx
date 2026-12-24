@@ -550,7 +550,12 @@ export const InvoiceForm = ({
             {...totals}
             {...(creating || state.changed
               ? {}
-              : { totals: invoice.totals, incomplete: false, updating: false, failure: null })}
+              : {
+                  totals: invoice.totals ?? undefined,
+                  incomplete: false,
+                  updating: false,
+                  failure: null,
+                })}
           />
         </RecordForm>
         {issuing ? (

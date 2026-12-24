@@ -31,7 +31,9 @@ export const AttentionLists = ({ overview }: Props): JSX.Element => {
           label: invoice.customer_name,
           description: [
             t("invoicesPage.name", { number: invoiceNumber(invoice) }),
-            t("home.dueOn", { date: formatDate(invoice.due_date) }),
+            ...(invoice.due_date === null
+              ? []
+              : [t("home.dueOn", { date: formatDate(invoice.due_date) })]),
           ].join(" · "),
           value: <Amount cents={invoice.owed_cents} />,
         }))}

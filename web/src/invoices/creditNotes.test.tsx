@@ -56,6 +56,7 @@ const issuedInvoice = (change: Partial<Invoice> = {}): Invoice => ({
   issued_at: "2026-03-10T10:00:00Z",
   lines: [line(1), line(2, { product_id: null, product_code: "", description: "Posa" })],
   totals: { net_cents: 1600, vat_cents: 352, gross_cents: 1952, vat_summary: [] },
+  gross_cents: 1952,
   owed_cents: 1952,
   payment_status: "unpaid",
   version: 2,
@@ -67,9 +68,11 @@ const creditUse = (change: Partial<CreditUse> = {}): CreditUse => ({
   id: 3,
   credit_note_id: 9,
   credit_note_number: 13,
+  credit_note_number_mark: "",
   credit_note_year: 2026,
   invoice_id: 7,
   invoice_number: 12,
+  invoice_number_mark: "",
   invoice_year: 2026,
   date: "2026-03-20",
   amount_cents: 500,
@@ -86,9 +89,10 @@ const creditNote = (change: Partial<Invoice> = {}): Invoice => ({
   kind: "credit_note",
   can_credit: false,
   number: 13,
-  credited_invoice: { id: 7, number: 12, year: 2026, date: "2026-03-10" },
+  credited_invoice: { id: 7, number: 12, number_mark: "", year: 2026, date: "2026-03-10" },
   lines: [line(11, { credited_line_id: 1, returned: true })],
   totals: { net_cents: 800, vat_cents: 176, gross_cents: 976, vat_summary: [] },
+  gross_cents: -976,
   owed_cents: -476,
   credited_cents: 500,
   payment_status: "credit_left",
@@ -109,6 +113,8 @@ const owedSummary = (id: number, owed: number): InvoiceSummary => ({
   status: "issued",
   gross_cents: 1952,
   number: id,
+  number_mark: "",
+  imported: false,
   year: 2026,
   owed_cents: owed,
   payment_status: "unpaid",
@@ -474,6 +480,7 @@ describe("issuing and cancelling", () => {
         {
           id: 9,
           number: 13,
+          number_mark: "",
           year: 2026,
           date: "2026-03-12",
           status: "issued",
@@ -892,5 +899,90 @@ describe("list and customer", () => {
       "href",
       "/invoices/new?kind=credit_note&customer=1",
     );
+  });
+});
+
+describe("imported documents and marked numbers", () => {
+  it("shows the marks of the invoice and of the uses on a credit note", async () => {
+    server.records[9] = creditNote({
+      number_mark: "E",
+      credited_invoice: {
+        id: 7,
+        number: 12,
+        number_mark: "bis",
+        year: 2026,
+        date: "2026-03-10",
+      },
+      credit_uses: [creditUse({ invoice_number_mark: "bis" })],
+    });
+
+    await openPage("/invoices/9", "Nota di credito 13/E/2026");
+
+    expect(screen.getAllByRole("link", { name: "Fattura 12/bis/2026" })).toHaveLength(2);
+  });
+
+  it("shows the marks of the credit notes and of the uses on an invoice", async () => {
+    server.records[7] = issuedInvoice({
+      number_mark: "bis",
+      credit_notes: [
+        {
+          id: 9,
+          number: 13,
+          number_mark: "E",
+          year: 2026,
+          date: "2026-03-12",
+          status: "issued",
+          gross_cents: -976,
+        },
+      ],
+      credit_uses: [creditUse({ credit_note_number_mark: "E" })],
+    });
+
+    await openPage("/invoices/7", "Fattura 12/bis/2026");
+
+    expect(
+      within(region("Note di credito")).getByRole("link", { name: "13/E/2026" }),
+    ).toHaveAttribute("href", "/invoices/9");
+    expect(screen.getByRole("link", { name: "Nota di credito 13/E/2026" })).toHaveAttribute(
+      "href",
+      "/invoices/9",
+    );
+  });
+
+  it("shows an imported credit note with its total only", async () => {
+    server.records[9] = creditNote({
+      imported: true,
+      credited_invoice: null,
+      lines: [],
+      due_date: null,
+      totals: null,
+      gross_cents: -976,
+    });
+
+    await openPage("/invoices/9", "Nota di credito 13/2026");
+
+    expect(screen.getByText("Importata dal foglio Excel")).toBeInTheDocument();
+    expect(region("Totale")).toHaveTextContent("9,76");
+    expect(region("Totale")).not.toHaveTextContent("-9,76");
+    expect(region("Credito")).toHaveTextContent("9,76");
+    expect(region("Credito")).not.toHaveTextContent("-9,76");
+    expect(screen.queryByRole("region", { name: "Righe" })).not.toBeInTheDocument();
+    expect(button("Usa il credito")).toBeInTheDocument();
+  });
+
+  it("offers an invoice without a due date for the credit", async () => {
+    const user = userEvent.setup();
+    server.summaries = [
+      { ...owedSummary(8, 300), number_mark: "E", imported: true, due_date: null },
+      owedSummary(10, 900),
+    ];
+    await openPage("/invoices/9", "Nota di credito 13/2026");
+
+    await user.click(button("Usa il credito"));
+
+    const select = await screen.findByRole("combobox", { name: "Fattura da pagare" });
+    const [undated, dated] = within(select).getAllByRole("option");
+    expect(undated).toHaveTextContent(/^8\/E\/2026 · 3,00\s€$/);
+    expect(dated).toHaveTextContent(/^10\/2026 · 9,00\s€ · 09\/04\/2026$/);
   });
 });

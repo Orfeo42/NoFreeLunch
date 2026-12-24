@@ -71,6 +71,8 @@ const overview = (change: Partial<Overview> = {}): Overview => ({
         gross_cents: 90000,
         payment_status: "overdue",
         kind: "invoice",
+        number_mark: "",
+        imported: false,
         owed_cents: 50000,
       },
     ],
@@ -261,6 +263,21 @@ describe("overview page", () => {
     const products = card("Prodotti sotto scorta");
     expect(products).toHaveTextContent("Giacenza 2 pz, minima 10 pz");
     expect(hrefs(products)).toEqual(["/products/31", "/stock?below_minimum=true&sort=on_hand"]);
+  });
+
+  it("leaves out a due date that the list does not give", async () => {
+    const { overdue: listed } = overview();
+    answer(
+      overview({
+        overdue: { ...listed, items: listed.items.map((item) => ({ ...item, due_date: null })) },
+      }),
+    );
+
+    testRoutes(routes, "/");
+
+    const overdue = await screen.findByRole("region", { name: "Fatture scadute" });
+    expect(overdue).toHaveTextContent("Fattura 3/2026");
+    expect(overdue).not.toHaveTextContent("Scadenza");
   });
 
   it("opens the orders still to invoice with the same filter", async () => {

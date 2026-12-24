@@ -808,6 +808,7 @@ export interface components {
             id: number;
             /** Format: int64 */
             number: number | null;
+            number_mark: string;
             /** @enum {string} */
             status: "cancelled" | "draft" | "issued";
             /** Format: int64 */
@@ -820,6 +821,7 @@ export interface components {
             credit_note_id: number;
             /** Format: int64 */
             credit_note_number: number;
+            credit_note_number_mark: string;
             /** Format: int64 */
             credit_note_year: number;
             /** Format: date */
@@ -830,6 +832,7 @@ export interface components {
             invoice_id: number | null;
             /** Format: int64 */
             invoice_number: number | null;
+            invoice_number_mark: string;
             /** Format: int64 */
             invoice_year: number | null;
             /** @enum {string|null} */
@@ -871,6 +874,7 @@ export interface components {
             id: number;
             /** Format: int64 */
             number: number;
+            number_mark: string;
             /** Format: int64 */
             year: number;
         };
@@ -958,9 +962,12 @@ export interface components {
             /** Format: date */
             date: string;
             /** Format: date */
-            due_date: string;
+            due_date: string | null;
+            /** Format: int64 */
+            gross_cents: number;
             /** Format: int64 */
             id: number;
+            imported: boolean;
             /** Format: date-time */
             issued_at: string | null;
             /** @enum {string} */
@@ -969,6 +976,7 @@ export interface components {
             notes: string;
             /** Format: int64 */
             number: number | null;
+            number_mark: string;
             /** Format: int64 */
             order_id: number | null;
             /** Format: int64 */
@@ -984,7 +992,7 @@ export interface components {
             payments: components["schemas"]["Payment"][];
             /** @enum {string} */
             status: "cancelled" | "draft" | "issued";
-            totals: components["schemas"]["DocumentTotals"];
+            totals: components["schemas"]["DocumentTotals"] | null;
             /** Format: int64 */
             version: number;
             /** Format: int64 */
@@ -1083,15 +1091,17 @@ export interface components {
             /** Format: date */
             date: string;
             /** Format: date */
-            due_date: string;
+            due_date: string | null;
             /** Format: int64 */
             gross_cents: number;
             /** Format: int64 */
             id: number;
+            imported: boolean;
             /** @enum {string} */
             kind: "invoice" | "credit_note";
             /** Format: int64 */
             number: number | null;
+            number_mark: string;
             /** Format: int64 */
             order_id: number | null;
             /** Format: int64 */

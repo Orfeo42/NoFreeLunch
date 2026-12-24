@@ -19,6 +19,7 @@ const (
 	methodLocation    = "body.method"
 
 	selectNoteUses = `SELECT u.id, u.credit_note_id, n.number AS credit_note_number, n.year AS credit_note_year,
+			n.number_mark AS credit_note_number_mark, coalesce(t.number_mark, '') AS invoice_number_mark,
 			u.invoice_id, t.number AS invoice_number, t.year AS invoice_year,
 			to_char(u.used_on, 'YYYY-MM-DD') AS used_on, u.amount_cents, u.method, u.note, u.recorded_at,
 			u.reversed_at
@@ -59,6 +60,9 @@ type CreditUse struct {
 	Note             string          `json:"note" db:"note"`
 	RecordedAt       time.Time       `json:"recorded_at" db:"recorded_at"`
 	ReversedAt       *time.Time      `json:"reversed_at" db:"reversed_at"`
+
+	CreditNoteNumberMark string `json:"credit_note_number_mark" db:"credit_note_number_mark"`
+	InvoiceNumberMark    string `json:"invoice_number_mark" db:"invoice_number_mark"`
 }
 
 type CreditUseDraft struct {

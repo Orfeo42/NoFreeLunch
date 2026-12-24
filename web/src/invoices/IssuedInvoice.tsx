@@ -79,6 +79,7 @@ export const IssuedInvoice = ({ invoice, query, focusActions }: Props): JSX.Elem
 
   const buyer = invoice.customer;
   const seller = invoice.company;
+  const buyerAddress = buyer === null ? "" : addressLines(buyer.address);
   const buyerDetails =
     buyer === null
       ? []
@@ -87,7 +88,7 @@ export const IssuedInvoice = ({ invoice, query, focusActions }: Props): JSX.Elem
           { label: t("customersPage.taxCode"), value: buyer.tax_code },
           {
             label: t("customersPage.address"),
-            value: <span className={classes.text}>{addressLines(buyer.address)}</span>,
+            value: buyerAddress === "" ? "" : <span className={classes.text}>{buyerAddress}</span>,
           },
         ].filter((detail) => detail.value !== "");
   const sellerDetails =
@@ -112,6 +113,7 @@ export const IssuedInvoice = ({ invoice, query, focusActions }: Props): JSX.Elem
       <Stack gap="lg">
         <Group ref={actions} gap="sm" tabIndex={-1}>
           <InvoiceStatusBadge status={invoice.status} />
+          {invoice.imported ? <Text size="sm">{t("invoicesPage.imported")}</Text> : null}
           {cancellable ? (
             <Button
               variant="default"
@@ -172,7 +174,7 @@ export const IssuedInvoice = ({ invoice, query, focusActions }: Props): JSX.Elem
             { label: t("invoicesPage.customer"), value: invoice.customer_name },
             ...buyerDetails,
             { label: t("invoicesPage.date"), value: <DateText value={invoice.date} /> },
-            ...(creditNote
+            ...(creditNote || invoice.due_date === null
               ? []
               : [
                   {
@@ -217,6 +219,7 @@ export const IssuedInvoice = ({ invoice, query, focusActions }: Props): JSX.Elem
             )
           }
           totals={invoice.totals}
+          grossCents={Math.abs(invoice.gross_cents)}
           notes={invoice.notes}
         />
         {sellerDetails.length === 0 ? null : (

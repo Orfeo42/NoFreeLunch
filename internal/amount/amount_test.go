@@ -60,6 +60,16 @@ func assertPercentageRefused(t *testing.T, text string, want apperr.FieldCode) {
 	assert.Equal(t, want, code)
 }
 
+func TestMoneyString(t *testing.T) {
+	t.Run("two decimals", func(t *testing.T) {
+		assert.Equal(t, "12.00", amount.Money(1200).String())
+	})
+
+	t.Run("negative cents", func(t *testing.T) {
+		assert.Equal(t, "-0.05", amount.Money(-5).String())
+	})
+}
+
 func TestParseUnitPrice(t *testing.T) {
 	t.Run("every amount from 0.00 to 999.99 reads back the same", func(t *testing.T) {
 		for cents := range amount.UnitPrice(centsBelowThousand) {

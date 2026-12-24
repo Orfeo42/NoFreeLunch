@@ -90,7 +90,7 @@ func TestCreditNoteDraft(t *testing.T) {
 		assert.Equal(t, invoice.KindCreditNote, created.Kind)
 		assert.Equal(t, &invoice.CreditedInvoice{ID: source.ID, Number: 1, Year: issuedYear, Date: today},
 			created.CreditedInvoice)
-		assert.Equal(t, today, created.DueDate)
+		assert.Equal(t, new(today), created.DueDate)
 		assert.Equal(t, gross, created.Totals.GrossCents)
 		assert.Equal(t, &source.Lines[0].ID, created.Lines[0].CreditedLineID)
 		assert.Nil(t, created.PaymentStatus)
@@ -776,8 +776,13 @@ func TestCreditRounding(t *testing.T) {
 		issuedNote(t, service, noteOf(source, priced(noteLine(source.Lines[0], "1"), "10.03")), 2)
 
 		assertGross(t, later, 221, 1224)
-		assertGross(t, get(t, service, later.ID), 220, 1223)
-		assertGross(t, issue(t, service, later.ID, 3), 220, 1223)
+		assert.Equal(t, amount.Money(-1224), later.GrossCents)
+		saved := get(t, service, later.ID)
+		assertGross(t, saved, 220, 1223)
+		assert.Equal(t, amount.Money(-1223), saved.GrossCents)
+		issued := issue(t, service, later.ID, 3)
+		assertGross(t, issued, 220, 1223)
+		assert.Equal(t, amount.Money(-1223), issued.GrossCents)
 	})
 
 	t.Run("two at once", func(t *testing.T) {

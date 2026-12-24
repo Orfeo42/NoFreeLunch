@@ -20,6 +20,7 @@ const (
 	priceMinDecimals   = 2
 	quantityDecimals   = 3
 	percentageDecimals = 2
+	moneyDecimals      = 2
 
 	maxUnitPrice  UnitPrice  = 99_999_999_999
 	maxQuantity   Quantity   = 9_999_999_999
@@ -47,6 +48,10 @@ func ParseQuantity(text string) (Quantity, apperr.FieldCode) {
 func ParsePercentage(text string) (Percentage, apperr.FieldCode) {
 	value, code := parseScaled(text, percentageDecimals, int64(maxPercentage))
 	return Percentage(value), code
+}
+
+func (m Money) String() string {
+	return formatScaled(int64(m), moneyDecimals, moneyDecimals)
 }
 
 func (p UnitPrice) String() string {

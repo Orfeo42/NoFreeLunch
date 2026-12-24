@@ -78,6 +78,7 @@ export const OrphanCreditDraft = ({ invoice, credited }: Props): JSX.Element => 
           ]}
           lines={invoice.lines}
           totals={invoice.totals}
+          grossCents={Math.abs(invoice.gross_cents)}
           notes={invoice.notes}
         />
       </Stack>

@@ -110,6 +110,9 @@ linters:
       statements: 40
     gocognit:
       min-complexity: 15
+    misspell:
+      ignore-rules:
+        - contanti
     nakedret:
       max-func-lines: 0
     nestif:
