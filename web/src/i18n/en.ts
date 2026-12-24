@@ -299,8 +299,8 @@ export const english: typeof italian = {
     dueBeforeDate: "The due date cannot be before the date.",
     lineRemaining: "Ordered {{ordered}}, to invoice {{remaining}}",
     missing: "Order lines left out",
-    restore: "Add back",
-    restoreOf: "Add back: {{description}}",
+    restore: "Add",
+    restoreOf: "Add: {{description}}",
     delete: "Delete draft",
     deleteTitle: "Delete the draft?",
     deleteMessage:

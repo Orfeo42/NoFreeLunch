@@ -59,7 +59,10 @@ export const InvoicesPage = (): JSX.Element => {
     placeholderData: keepPreviousData,
   });
 
-  const orderLink = (invoice: InvoiceSummary): JSX.Element | null =>
+  const orderLink = (
+    invoice: InvoiceSummary,
+    label: (number: string) => string,
+  ): JSX.Element | null =>
     invoice.order_id === null ||
     invoice.order_number === null ||
     invoice.order_year === null ? null : (
@@ -71,7 +74,7 @@ export const InvoicesPage = (): JSX.Element => {
           event.stopPropagation();
         }}
       >
-        {orderNumber({ number: invoice.order_number, year: invoice.order_year })}
+        {label(orderNumber({ number: invoice.order_number, year: invoice.order_year }))}
       </Anchor>
     );
 
@@ -91,7 +94,7 @@ export const InvoicesPage = (): JSX.Element => {
             {t("invoicesPage.dueDate")}: <DateText value={invoice.due_date} />
           </Text>
           <Text size="sm" hiddenFrom="md">
-            {orderLink(invoice)}
+            {orderLink(invoice, (number) => t("ordersPage.name", { number }))}
           </Text>
           <Text component="div" hiddenFrom="md">
             <InvoiceStatusBadge />
@@ -104,7 +107,7 @@ export const InvoicesPage = (): JSX.Element => {
       title: t("invoicesPage.order"),
       visibleMediaQuery: wideScreen,
       noWrap: true,
-      render: orderLink,
+      render: (invoice) => orderLink(invoice, (number) => number),
     },
     {
       accessor: "date",

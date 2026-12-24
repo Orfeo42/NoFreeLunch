@@ -441,7 +441,7 @@ describe("draft from an order", () => {
     expect(screen.getByRole("region", { name: "Righe dell'ordine non incluse" })).toHaveTextContent(
       "Lavoro 2 (10 pz)",
     );
-    await user.click(button("Aggiungi di nuovo: Lavoro 2"));
+    await user.click(button("Aggiungi: Lavoro 2"));
 
     expect(field("Quantità, riga 2")).toHaveFocus();
     expect(
