@@ -5,6 +5,14 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
+const TEXT_PROPERTIES =
+  "/^(title|label|placeholder|description|message|text|emptyText|confirmLabel|header|footer)$/";
+const TEXT_PROPERTY = `Property:matches([key.name=${TEXT_PROPERTIES}], [key.value=${TEXT_PROPERTIES}])`;
+const TITLE_CALL = "CallExpression[callee.name='useDocumentTitle']";
+const UNTRANSLATED_TEMPLATE =
+  ":not(:has(CallExpression:matches([callee.name='t'], [callee.property.name='t'])))";
+const UNTRANSLATED_MESSAGE = "User-visible text must come from a translation.";
+
 export default tseslint.config(
   { ignores: ["dist/**", "node_modules/**", "src/api/schema.d.ts"] },
   js.configs.recommended,
@@ -49,6 +57,21 @@ export default tseslint.config(
             ],
           },
         },
+      ],
+    },
+  },
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/**/*.test.{ts,tsx}", "src/dev/**", "src/i18n/**", "src/api/schema.d.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        ...[
+          `${TEXT_PROPERTY} > Literal.value[value=/\\S/]`,
+          `${TEXT_PROPERTY} > TemplateLiteral.value${UNTRANSLATED_TEMPLATE}`,
+          `${TITLE_CALL} > Literal.arguments:first-child`,
+          `${TITLE_CALL} > TemplateLiteral.arguments:first-child${UNTRANSLATED_TEMPLATE}`,
+        ].map((selector) => ({ selector, message: UNTRANSLATED_MESSAGE })),
       ],
     },
   },

@@ -76,6 +76,36 @@ describe("Shell", () => {
     expect(skipLink).toHaveAttribute("data-covered");
   });
 
+  it("does not reopen the menu through back and forward", async () => {
+    const user = userEvent.setup();
+    const { router } = testRoutes(routes);
+    await screen.findByRole("heading", { name: "Home" });
+    await act(() => router.navigate("/nope"));
+    const burger = screen.getByLabelText("Apri o chiudi il menu");
+    await user.click(burger);
+
+    await act(() => router.navigate(-1));
+    expect(burger).toHaveAttribute("aria-expanded", "false");
+    await act(() => router.navigate(1));
+
+    expect(burger).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("moves the focus to the content after a navigation, not on the first load", async () => {
+    const user = userEvent.setup();
+    const { router } = testRoutes(routes, "/nope");
+    await screen.findByRole("heading", { name: "Pagina non trovata" });
+    expect(document.body).toHaveFocus();
+
+    await user.click(homeLink());
+    expect(screen.getByRole("main")).toHaveFocus();
+
+    await user.click(screen.getByLabelText("Apri o chiudi il menu"));
+    await act(() => router.navigate(-1));
+
+    expect(screen.getByRole("main")).toHaveFocus();
+  });
+
   it("keeps the navigation when a page fails and recovers after navigating", async () => {
     const user = userEvent.setup();
     home.broken = true;

@@ -1,5 +1,6 @@
 import { AppShell, Burger, Group, NavLink, Title } from "@mantine/core";
-import { useState } from "react";
+import { useDisclosure } from "@mantine/hooks";
+import { useEffect, useRef } from "react";
 import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Outlet, useLocation } from "react-router";
@@ -17,8 +18,21 @@ const MAIN_ID = "main-content";
 export const Shell = (): JSX.Element => {
   const { t } = useTranslation();
   const location = useLocation();
-  const [openedAt, setOpenedAt] = useState<string | null>(null);
-  const opened = openedAt === location.key;
+  const [opened, { toggle, close }] = useDisclosure(false);
+  const main = useRef<HTMLElement>(null);
+  const focusedPath = useRef(location.pathname);
+
+  useEffect(() => {
+    close();
+  }, [location.key, close]);
+
+  useEffect(() => {
+    if (opened || focusedPath.current === location.pathname) {
+      return;
+    }
+    focusedPath.current = location.pathname;
+    main.current?.focus({ preventScroll: true });
+  }, [opened, location.pathname]);
 
   return (
     <>
@@ -34,9 +48,7 @@ export const Shell = (): JSX.Element => {
           <Group h="100%" px="md" gap="sm">
             <Burger
               opened={opened}
-              onClick={() => {
-                setOpenedAt(opened ? null : location.key);
-              }}
+              onClick={toggle}
               hiddenFrom="sm"
               aria-label={t("shell.toggleNavigation")}
               aria-expanded={opened}
@@ -62,9 +74,7 @@ export const Shell = (): JSX.Element => {
                 leftSection={<section.icon size={ICON_SIZE} aria-hidden />}
                 active={location.pathname === section.path}
                 aria-current={location.pathname === section.path ? "page" : undefined}
-                onClick={() => {
-                  setOpenedAt(null);
-                }}
+                onClick={close}
               />
             ))}
           </AppShell.Section>
@@ -74,6 +84,7 @@ export const Shell = (): JSX.Element => {
           </AppShell.Section>
         </AppShell.Navbar>
         <AppShell.Main
+          ref={main}
           id={MAIN_ID}
           tabIndex={-1}
           className={classes.main}
