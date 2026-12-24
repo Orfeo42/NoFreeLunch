@@ -64,7 +64,10 @@ const (
 			AND (:search = '' OR
 				contains_all_words(concat_ws(' ', ` + customerName + `, i.notes,
 					` + orderNumber + ` || '/' || ` + orderYear + `, i.number || '/' || i.year), :search))`
-	countInvoices  = "SELECT count(*)" + listedInvoices
+	countInvoices = `SELECT count(*) AS total,
+			CAST(coalesce(sum(i.gross_cents) FILTER (WHERE ` + statusColumn + ` = 'issued'), 0) AS bigint)
+				AS gross_cents,
+			CAST(coalesce(sum(b.owed_cents), 0) AS bigint) AS owed_cents` + listedInvoices
 	selectInvoices = "SELECT " + invoiceColumns + ", i.gross_cents" + listedInvoices + `
 		ORDER BY
 			CASE WHEN :sort = 'date' AND :direction = 'asc' THEN i.invoice_date END ASC,
@@ -202,8 +205,10 @@ type Filter struct {
 }
 
 type Page struct {
-	Items []Summary
-	Total int64
+	Items      []Summary    `db:"-"`
+	Total      int64        `db:"total"`
+	GrossCents amount.Money `db:"gross_cents"`
+	OwedCents  amount.Money `db:"owed_cents"`
 }
 
 type listQuery struct {
@@ -254,7 +259,7 @@ func (s *Service) List(ctx context.Context, filter Filter) (Page, error) {
 	}
 	page := Page{Items: []Summary{}}
 	planned := append([]any{pgx.QueryExecModeCacheDescribe}, args...)
-	if err := s.db.GetContext(ctx, &page.Total, query, planned...); err != nil {
+	if err := s.db.GetContext(ctx, &page, query, planned...); err != nil {
 		return Page{}, apperr.Wrap(err, "count invoices")
 	}
 	query, args, err = s.db.BindNamed(selectInvoices, bound)

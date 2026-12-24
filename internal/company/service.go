@@ -94,6 +94,28 @@ type logoEntity struct {
 	SHA256    string `db:"sha256"`
 }
 
+func (c Company) MissingForInvoice() []apperr.FieldError {
+	country := c.Address.Country
+	if c.Version == 0 {
+		country = ""
+	}
+	required := []struct{ location, value string }{
+		{location: "company.name", value: c.Name},
+		{location: "company.vat_number", value: c.VATNumber},
+		{location: "company.address.street", value: c.Address.Street},
+		{location: "company.address.postal_code", value: c.Address.PostalCode},
+		{location: "company.address.city", value: c.Address.City},
+		{location: "company.address.country", value: country},
+	}
+	var fields []apperr.FieldError
+	for _, needed := range required {
+		if needed.value == "" {
+			fields = append(fields, apperr.FieldError{Location: needed.location, Code: apperr.FieldRequired})
+		}
+	}
+	return fields
+}
+
 func (e logoEntity) etag() string {
 	return `"` + e.SHA256 + `"`
 }

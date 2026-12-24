@@ -13,6 +13,7 @@ import (
 )
 
 const (
+	selectAny    = "SELECT EXISTS (SELECT 1 FROM orders)"
 	orderColumns = `o.id, o.number, o.year, o.customer_id, c.name AS customer_name,
 			to_char(o.order_date, 'YYYY-MM-DD') AS order_date,
 			to_char(o.expected_delivery_date, 'YYYY-MM-DD') AS expected_delivery_date,
@@ -40,7 +41,8 @@ const (
 		JOIN customers AS c ON c.id = o.customer_id
 		JOIN order_statuses AS s ON s.order_id = o.id
 		WHERE (CAST(:customer_id AS bigint) = 0 OR o.customer_id = :customer_id)
-			AND (:status = 'all' OR s.status = :status)
+			AND (:status = 'all' OR s.status = :status
+				OR (:status = 'to_invoice' AND s.status IN ('open', 'partly_invoiced')))
 			AND o.order_date BETWEEN CAST(:from_date AS date) AND CAST(:to_date AS date)
 			AND (:search = '' OR
 				contains_all_words(concat_ws(' ', o.number, concat(o.number, '/', o.year), c.name, o.notes), :search))`
@@ -71,6 +73,7 @@ const (
 	StatusInvoiced       Status = "invoiced"
 	StatusOpen           Status = "open"
 	StatusPartlyInvoiced Status = "partly_invoiced"
+	StatusToInvoice      Status = "to_invoice"
 )
 
 type Sort string
@@ -180,6 +183,14 @@ func (s *Service) List(ctx context.Context, filter Filter) (Page, error) {
 		return Page{}, apperr.Wrap(err, "read orders")
 	}
 	return page, nil
+}
+
+func (s *Service) Exists(ctx context.Context) (bool, error) {
+	var found bool
+	if err := s.db.GetContext(ctx, &found, selectAny); err != nil {
+		return false, apperr.Wrap(err, "look up orders")
+	}
+	return found, nil
 }
 
 func (s *Service) Get(ctx context.Context, id int64) (Order, error) {

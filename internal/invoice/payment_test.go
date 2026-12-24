@@ -545,6 +545,70 @@ func TestCustomerBalance(t *testing.T) {
 	})
 }
 
+func TestListSums(t *testing.T) {
+	db := testdb.New(t)
+	sums := func(t *testing.T, service *invoice.Service, asked invoice.Filter) (amount.Money, amount.Money) {
+		t.Helper()
+		page, err := service.List(t.Context(), asked)
+		require.NoError(t, err)
+		return page.GrossCents, page.OwedCents
+	}
+
+	t.Run("gross of issued and owed, without drafts and cancelled", func(t *testing.T) {
+		billed, owed := sums(t, seedPaid(t, db), filter())
+
+		assert.Equal(t, 4*gross, billed)
+		assert.Equal(t, 2*gross+rest, owed)
+	})
+
+	t.Run("over every page of the filtered rows", func(t *testing.T) {
+		asked := filter()
+		asked.Paging.PageSize = 1
+
+		billed, owed := sums(t, seedPaid(t, db), asked)
+
+		assert.Equal(t, 4*gross, billed)
+		assert.Equal(t, 2*gross+rest, owed)
+	})
+
+	t.Run("drafts only", func(t *testing.T) {
+		asked := filter()
+		asked.Status = invoice.StatusDraft
+
+		billed, owed := sums(t, seedPaid(t, db), asked)
+
+		assert.Zero(t, billed)
+		assert.Zero(t, owed)
+	})
+
+	t.Run("paid only", func(t *testing.T) {
+		asked := filter()
+		asked.PaymentStatus = invoice.PaymentStatusPaid
+
+		billed, owed := sums(t, seedPaid(t, db), asked)
+
+		assert.Equal(t, gross, billed)
+		assert.Zero(t, owed)
+	})
+
+	t.Run("overdue grows when more invoices pass their due date", func(t *testing.T) {
+		asked := filter()
+		asked.PaymentStatus = invoice.PaymentStatusOverdue
+		seedPaid(t, db)
+
+		_, owed := sums(t, on(t, db, "2026-04-10"), asked)
+
+		assert.Equal(t, 2*gross+rest, owed)
+	})
+
+	t.Run("nothing to sum", func(t *testing.T) {
+		billed, owed := sums(t, ready(t, db), filter())
+
+		assert.Zero(t, billed)
+		assert.Zero(t, owed)
+	})
+}
+
 func TestPaymentsAreFinal(t *testing.T) {
 	db := testdb.New(t)
 	service := ready(t, db)

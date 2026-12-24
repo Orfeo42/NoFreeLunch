@@ -388,6 +388,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get-overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/payments/{id}/reverse": {
         parameters: {
             query?: never;
@@ -907,7 +923,11 @@ export interface components {
             vat_rate_id: number;
         };
         InvoicePage: {
+            /** Format: int64 */
+            gross_cents: number;
             items: components["schemas"]["InvoiceSummary"][];
+            /** Format: int64 */
+            owed_cents: number;
             /** Format: int64 */
             total: number;
         };
@@ -1046,6 +1066,45 @@ export interface components {
             status: "cancelled" | "closed" | "invoiced" | "open" | "partly_invoiced";
             /** Format: int64 */
             year: number;
+        };
+        Overview: {
+            below_minimum: components["schemas"]["StockLevelPage"];
+            month: components["schemas"]["OverviewPeriod"];
+            months: components["schemas"]["OverviewMonth"][];
+            overdue: components["schemas"]["InvoicePage"];
+            setup: components["schemas"]["OverviewSetup"];
+            to_invoice: components["schemas"]["OrderPage"];
+            year: components["schemas"]["OverviewPeriod"];
+        };
+        OverviewMonth: {
+            /** Format: int64 */
+            collected_cents: number;
+            /** Format: int64 */
+            invoiced_cents: number;
+            month: string;
+            /** Format: int64 */
+            receipts_cents: number;
+        };
+        OverviewPeriod: {
+            /** Format: int64 */
+            collected_cents: number;
+            /** Format: date */
+            from: string;
+            /** Format: int64 */
+            invoiced_cents: number;
+            /** Format: int64 */
+            owed_cents: number;
+            /** Format: int64 */
+            receipts_cents: number;
+            /** Format: date */
+            to: string;
+        };
+        OverviewSetup: {
+            company: boolean;
+            customers: boolean;
+            figures: boolean;
+            orders: boolean;
+            products: boolean;
         };
         Payment: {
             /** Format: int64 */
@@ -2173,7 +2232,7 @@ export interface operations {
                 page_size?: number;
                 search?: string;
                 customer_id?: number;
-                status?: "all" | "cancelled" | "closed" | "invoiced" | "open" | "partly_invoiced";
+                status?: "all" | "cancelled" | "closed" | "invoiced" | "open" | "partly_invoiced" | "to_invoice";
                 from?: string;
                 to?: string;
                 sort?: "customer" | "date" | "gross" | "number";
@@ -2417,6 +2476,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Order"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Overview"];
                 };
             };
             /** @description Error */

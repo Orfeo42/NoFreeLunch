@@ -489,3 +489,65 @@ func TestList(t *testing.T) {
 		require.Error(t, err)
 	})
 }
+
+func TestMonthlyTotals(t *testing.T) {
+	db := testdb.New(t)
+
+	t.Run("sums by month what is not cancelled within the range", func(t *testing.T) {
+		service := reset(t, db)
+		record(t, service, dated(yesterday, 300, ""))
+		record(t, service, dated(today, 100, ""))
+		record(t, service, dated("2026-01-31", 400, ""))
+		record(t, service, dated("2025-12-31", 500, ""))
+		record(t, service, dated(today, 200, ""))
+		_, err := service.Cancel(t.Context(), 5, "wrong day")
+		require.NoError(t, err)
+
+		found, err := service.MonthlyTotals(t.Context(), "2026-01-01", "2026-12-31")
+
+		require.NoError(t, err)
+		assert.Equal(t, []cashreceipt.MonthlyTotal{
+			{FirstDay: "2026-01-01", GrossCents: 400}, {FirstDay: "2026-03-01", GrossCents: 400},
+		}, found)
+	})
+
+	t.Run("fails without a database", func(t *testing.T) {
+		closed := testdb.New(t)
+		require.NoError(t, closed.Close())
+
+		_, err := cashreceipt.NewService(closed, stocks(closed)).MonthlyTotals(t.Context(), today, today)
+
+		require.Error(t, err)
+	})
+}
+
+func TestHasActive(t *testing.T) {
+	db := testdb.New(t)
+
+	t.Run("only a receipt that is not cancelled counts", func(t *testing.T) {
+		service := reset(t, db)
+		none, err := service.HasActive(t.Context())
+		require.NoError(t, err)
+		record(t, service, taking())
+		one, err := service.HasActive(t.Context())
+		require.NoError(t, err)
+		_, err = service.Cancel(t.Context(), 1, "wrong day")
+		require.NoError(t, err)
+
+		cancelled, err := service.HasActive(t.Context())
+
+		require.NoError(t, err)
+		assert.False(t, none)
+		assert.True(t, one)
+		assert.False(t, cancelled)
+	})
+
+	t.Run("fails without a database", func(t *testing.T) {
+		closed := testdb.New(t)
+		require.NoError(t, closed.Close())
+
+		_, err := cashreceipt.NewService(closed, stocks(closed)).HasActive(t.Context())
+
+		require.Error(t, err)
+	})
+}

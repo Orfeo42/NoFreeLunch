@@ -431,3 +431,39 @@ func TestDeleteLogo(t *testing.T) {
 		require.NoError(t, reset(t, db).DeleteLogo(t.Context()))
 	})
 }
+
+func TestMissingForInvoice(t *testing.T) {
+	missing := func(locations ...string) []apperr.FieldError {
+		fields := make([]apperr.FieldError, 0, len(locations))
+		for _, location := range locations {
+			fields = append(fields, apperr.FieldError{Location: location, Code: apperr.FieldRequired})
+		}
+		return fields
+	}
+	complete := company.Company{
+		Profile: company.Profile{
+			Name: "Example Seller", VATNumber: "12345678903",
+			Address: check.Address{Street: "Via Esempio 1", PostalCode: "00100", City: "Roma", Country: "IT"},
+		},
+		Version: 1,
+	}
+
+	t.Run("complete", func(t *testing.T) {
+		assert.Empty(t, complete.MissingForInvoice())
+	})
+
+	t.Run("never saved", func(t *testing.T) {
+		unsaved := company.Company{Profile: company.Profile{Address: check.Address{Country: "IT"}}}
+
+		assert.Equal(t, missing("company.name", "company.vat_number", "company.address.street",
+			"company.address.postal_code", "company.address.city", "company.address.country"),
+			unsaved.MissingForInvoice())
+	})
+
+	t.Run("saved without VAT number and city", func(t *testing.T) {
+		partial := complete
+		partial.VATNumber, partial.Address.City = "", ""
+
+		assert.Equal(t, missing("company.vat_number", "company.address.city"), partial.MissingForInvoice())
+	})
+}

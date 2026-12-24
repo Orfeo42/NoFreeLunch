@@ -9,6 +9,7 @@ export const ORDER_LIST_KEY = [...ORDERS_KEY, "list"] as const;
 
 export const ORDER_STATUSES = [
   "all",
+  "to_invoice",
   "open",
   "partly_invoiced",
   "invoiced",

@@ -48,9 +48,11 @@ type invoiceInput struct {
 
 type invoiceSummary Summary
 
-type invoicePage struct {
-	Items []invoiceSummary `json:"items" nullable:"false"`
-	Total int64            `json:"total"`
+type InvoicePage struct {
+	Items      []invoiceSummary `json:"items" nullable:"false"`
+	Total      int64            `json:"total"`
+	GrossCents amount.Money     `json:"gross_cents"`
+	OwedCents  amount.Money     `json:"owed_cents"`
 }
 
 type listInput struct {
@@ -171,7 +173,7 @@ type invoiceOutput struct {
 }
 
 type pageOutput struct {
-	Body invoicePage
+	Body InvoicePage
 }
 
 func (s *Service) Register(api huma.API) {
@@ -193,11 +195,7 @@ func (s *Service) Register(api huma.API) {
 			if err != nil {
 				return nil, err
 			}
-			items := make([]invoiceSummary, 0, len(page.Items))
-			for _, summary := range page.Items {
-				items = append(items, invoiceSummary(summary))
-			}
-			return &pageOutput{Body: invoicePage{Items: items, Total: page.Total}}, nil
+			return &pageOutput{Body: ToInvoicePage(page)}, nil
 		})
 	httpapi.Register(api, huma.Operation{
 		OperationID: "create-invoice", Method: http.MethodPost, Path: listPath, DefaultStatus: http.StatusCreated,
@@ -326,6 +324,14 @@ func (s *Service) registerPayments(api huma.API) {
 		}
 		return &balanceOutput{Body: found}, nil
 	})
+}
+
+func ToInvoicePage(page Page) InvoicePage {
+	items := make([]invoiceSummary, 0, len(page.Items))
+	for _, summary := range page.Items {
+		items = append(items, invoiceSummary(summary))
+	}
+	return InvoicePage{Items: items, Total: page.Total, GrossCents: page.GrossCents, OwedCents: page.OwedCents}
 }
 
 func toDraft(input invoiceInput) Draft {

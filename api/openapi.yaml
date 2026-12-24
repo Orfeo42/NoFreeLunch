@@ -775,16 +775,24 @@ components:
     InvoicePage:
       additionalProperties: false
       properties:
+        gross_cents:
+          format: int64
+          type: integer
         items:
           items:
             $ref: "#/components/schemas/InvoiceSummary"
           type: array
+        owed_cents:
+          format: int64
+          type: integer
         total:
           format: int64
           type: integer
       required:
         - items
         - total
+        - gross_cents
+        - owed_cents
       type: object
     InvoiceSummary:
       additionalProperties: false
@@ -1164,6 +1172,106 @@ components:
         - expected_delivery_date
         - status
         - gross_cents
+      type: object
+    Overview:
+      additionalProperties: false
+      properties:
+        below_minimum:
+          $ref: "#/components/schemas/StockLevelPage"
+        month:
+          $ref: "#/components/schemas/OverviewPeriod"
+        months:
+          items:
+            $ref: "#/components/schemas/OverviewMonth"
+          maxItems: 12
+          minItems: 12
+          type: array
+        overdue:
+          $ref: "#/components/schemas/InvoicePage"
+        setup:
+          $ref: "#/components/schemas/OverviewSetup"
+        to_invoice:
+          $ref: "#/components/schemas/OrderPage"
+        year:
+          $ref: "#/components/schemas/OverviewPeriod"
+      required:
+        - month
+        - year
+        - months
+        - overdue
+        - to_invoice
+        - below_minimum
+        - setup
+      type: object
+    OverviewMonth:
+      additionalProperties: false
+      properties:
+        collected_cents:
+          format: int64
+          type: integer
+        invoiced_cents:
+          format: int64
+          type: integer
+        month:
+          pattern: ^[0-9]{4}-[0-9]{2}$
+          type: string
+        receipts_cents:
+          format: int64
+          type: integer
+      required:
+        - month
+        - invoiced_cents
+        - receipts_cents
+        - collected_cents
+      type: object
+    OverviewPeriod:
+      additionalProperties: false
+      properties:
+        collected_cents:
+          format: int64
+          type: integer
+        from:
+          format: date
+          type: string
+        invoiced_cents:
+          format: int64
+          type: integer
+        owed_cents:
+          format: int64
+          type: integer
+        receipts_cents:
+          format: int64
+          type: integer
+        to:
+          format: date
+          type: string
+      required:
+        - from
+        - to
+        - invoiced_cents
+        - receipts_cents
+        - collected_cents
+        - owed_cents
+      type: object
+    OverviewSetup:
+      additionalProperties: false
+      properties:
+        company:
+          type: boolean
+        customers:
+          type: boolean
+        figures:
+          type: boolean
+        orders:
+          type: boolean
+        products:
+          type: boolean
+      required:
+        - company
+        - customers
+        - products
+        - orders
+        - figures
       type: object
     Payment:
       additionalProperties: false
@@ -2703,6 +2811,7 @@ paths:
               - invoiced
               - open
               - partly_invoiced
+              - to_invoice
             type: string
         - explode: false
           in: query
@@ -2919,6 +3028,22 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Order"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+  /api/v1/overview:
+    get:
+      operationId: get-overview
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Overview"
           description: OK
         default:
           content:

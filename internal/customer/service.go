@@ -21,6 +21,7 @@ const (
 )
 
 const (
+	selectAny       = "SELECT EXISTS (SELECT 1 FROM customers)"
 	customerColumns = `id, kind, name, vat_number, tax_code,
 		street AS "address.street", postal_code AS "address.postal_code", city AS "address.city",
 		province AS "address.province", country AS "address.country",
@@ -154,6 +155,14 @@ func (s *Service) List(ctx context.Context, filter Filter) (Page, error) {
 		return Page{}, apperr.Wrap(err, "read customers")
 	}
 	return page, nil
+}
+
+func (s *Service) Exists(ctx context.Context) (bool, error) {
+	var found bool
+	if err := s.db.GetContext(ctx, &found, selectAny); err != nil {
+		return false, apperr.Wrap(err, "look up customers")
+	}
+	return found, nil
 }
 
 func (s *Service) Get(ctx context.Context, id int64) (Customer, error) {

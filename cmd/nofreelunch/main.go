@@ -23,6 +23,7 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
 	"github.com/Orfeo42/NoFreeLunch/internal/invoice"
 	"github.com/Orfeo42/NoFreeLunch/internal/order"
+	"github.com/Orfeo42/NoFreeLunch/internal/overview"
 	"github.com/Orfeo42/NoFreeLunch/internal/postgres"
 	"github.com/Orfeo42/NoFreeLunch/internal/pricing"
 	"github.com/Orfeo42/NoFreeLunch/internal/product"
@@ -98,17 +99,25 @@ func registrars(db *sqlx.DB, store *storage.Store) []httpapi.Registrar {
 	vatRateService := vatrate.NewService(db)
 	customerService := customer.NewService(db)
 	stockService := stock.NewService(db, settingsService, time.Now)
+	orderService := order.NewService(db)
+	companyService := company.NewService(db, store)
+	productService := product.NewService(db)
+	invoiceService := invoice.NewService(db, customerService, settingsService, stockService)
+	receiptService := cashreceipt.NewService(db, stockService)
+	overviewService := overview.NewService(invoiceService, orderService, stockService, receiptService,
+		companyService, customerService, productService)
 	return []httpapi.Registrar{
 		settingsService.Register,
-		company.NewService(db, store).Register,
+		companyService.Register,
 		customerService.Register,
 		vatRateService.Register,
-		product.NewService(db).Register,
+		productService.Register,
 		stockService.Register,
 		pricing.NewService(vatRateService).Register,
-		order.NewService(db).Register,
-		invoice.NewService(db, customerService, settingsService, stockService).Register,
-		cashreceipt.NewService(db, stockService).Register,
+		orderService.Register,
+		invoiceService.Register,
+		receiptService.Register,
+		overviewService.Register,
 	}
 }
 

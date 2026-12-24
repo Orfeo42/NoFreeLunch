@@ -79,6 +79,15 @@ func TestRegister(t *testing.T) {
 		assert.Contains(t, refused.Body.String(), `"code":"order_not_open"`)
 	})
 
+	t.Run("lists what is left to invoice", func(t *testing.T) {
+		reset(t, db)
+		send(t, handler, http.MethodPost, ordersPath, newOrder)
+
+		listed := send(t, handler, http.MethodGet, ordersPath+"?status=to_invoice", "")
+
+		assertAnswer(t, listed, http.StatusOK, listedOrders)
+	})
+
 	t.Run("field problems", func(t *testing.T) {
 		reset(t, db)
 		testutil.CaptureLogs(t)

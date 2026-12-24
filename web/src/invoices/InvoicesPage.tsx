@@ -1,4 +1,4 @@
-import { Anchor, Stack, Text } from "@mantine/core";
+import { Anchor, Group, Stack, Text } from "@mantine/core";
 import { useDocumentTitle } from "@mantine/hooks";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { IconFileInvoice } from "@tabler/icons-react";
@@ -13,6 +13,7 @@ import { orderNumber } from "../orders/order";
 import { Amount } from "../ui/Amount";
 import classes from "../ui/cells.module.css";
 import { DateText } from "../ui/DateText";
+import { formatAmount } from "../ui/format";
 import { ListPage } from "../ui/ListPage";
 import { NEW_ID } from "../ui/recordState";
 import { LIST_PAGE_SIZE, useListParams } from "../ui/useListParams";
@@ -186,6 +187,20 @@ export const InvoicesPage = (): JSX.Element => {
       emptyTitle={t("invoicesPage.emptyTitle")}
       emptyText={t("invoicesPage.emptyText")}
       filters={<InvoiceFilters list={list} />}
+      summary={
+        invoices.data === undefined ? null : (
+          <Group gap="lg">
+            <Text fw={600}>
+              {t("invoicesPage.billed", { amount: formatAmount(invoices.data.gross_cents) })}
+            </Text>
+            {invoices.data.owed_cents > 0 ? (
+              <Text fw={600}>
+                {t("invoicesPage.toCollect", { amount: formatAmount(invoices.data.owed_cents) })}
+              </Text>
+            ) : null}
+          </Group>
+        )
+      }
       list={list}
       query={invoices}
       columns={columns}

@@ -26,7 +26,7 @@ type stockMovementInput struct {
 	Reason   string `json:"reason" maxLength:"200"`
 }
 
-type stockLevelPage struct {
+type StockLevelPage struct {
 	Items []stockLevel `json:"items" nullable:"false"`
 	Total int64        `json:"total"`
 }
@@ -66,7 +66,7 @@ type levelOutput struct {
 }
 
 type levelPageOutput struct {
-	Body stockLevelPage
+	Body StockLevelPage
 }
 
 type movementPageOutput struct {
@@ -87,11 +87,7 @@ func (s *Service) Register(api huma.API) {
 			if err != nil {
 				return nil, err
 			}
-			items := make([]stockLevel, 0, len(page.Items))
-			for _, level := range page.Items {
-				items = append(items, stockLevel(level))
-			}
-			return &levelPageOutput{Body: stockLevelPage{Items: items, Total: int64(page.Total)}}, nil
+			return &levelPageOutput{Body: ToStockLevelPage(page)}, nil
 		})
 	httpapi.Register(api, huma.Operation{OperationID: "get-product-stock", Method: http.MethodGet, Path: levelPath},
 		func(ctx context.Context, input *idInput) (*levelOutput, error) {
@@ -102,6 +98,14 @@ func (s *Service) Register(api huma.API) {
 			return &levelOutput{Body: stockLevel(level)}, nil
 		})
 	s.registerMovements(api)
+}
+
+func ToStockLevelPage(page LevelPage) StockLevelPage {
+	items := make([]stockLevel, 0, len(page.Items))
+	for _, level := range page.Items {
+		items = append(items, stockLevel(level))
+	}
+	return StockLevelPage{Items: items, Total: int64(page.Total)}
 }
 
 func (s *Service) registerMovements(api huma.API) {

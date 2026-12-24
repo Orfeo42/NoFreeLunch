@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import { i18n } from "../i18n/i18n";
 import {
   formatAmount,
+  formatCompactAmount,
   formatDate,
   formatDateTime,
+  formatMonth,
   formatPercentage,
   formatPrice,
   formatQuantity,
@@ -21,6 +23,9 @@ describe.each([
     zero: "0,00\u00a0€",
     quantity: "1.234,568",
     negativeQuantity: "-2,5",
+    compact: "1,05\u00a0Mln\u00a0€",
+    shortMonth: "mar 26",
+    longMonth: "marzo 2026",
   },
   {
     language: "en",
@@ -33,11 +38,22 @@ describe.each([
     zero: "€0.00",
     quantity: "1,234.568",
     negativeQuantity: "-2.5",
+    compact: "€1.05m",
+    shortMonth: "Mar 26",
+    longMonth: "March 2026",
   },
 ])("formatters in $language", (expected) => {
   const use = async (): Promise<void> => {
     await i18n.changeLanguage(expected.language);
   };
+
+  it("formats a month and a compact amount for the chart", async () => {
+    await use();
+
+    expect(formatMonth("2026-03", "short")).toBe(expected.shortMonth);
+    expect(formatMonth("2026-03", "long")).toBe(expected.longMonth);
+    expect(formatCompactAmount(105000000)).toBe(expected.compact);
+  });
 
   it("formats a date without a time zone shift", async () => {
     await use();

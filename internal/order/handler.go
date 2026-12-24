@@ -38,7 +38,7 @@ type orderInput struct {
 
 type orderSummary Summary
 
-type orderPage struct {
+type OrderPage struct {
 	Items []orderSummary `json:"items" nullable:"false"`
 	Total int64          `json:"total"`
 }
@@ -48,7 +48,7 @@ type listInput struct {
 
 	Search     string            `query:"search" maxLength:"100"`
 	CustomerID int64             `query:"customer_id" minimum:"1"`
-	Status     Status            `query:"status" default:"all" enum:"all,cancelled,closed,invoiced,open,partly_invoiced"`
+	Status     Status            `query:"status" default:"all" enum:"all,cancelled,closed,invoiced,open,partly_invoiced,to_invoice"`
 	From       string            `query:"from" format:"date"`
 	To         string            `query:"to" format:"date"`
 	Sort       Sort              `query:"sort" default:"date" enum:"customer,date,gross,number"`
@@ -73,7 +73,7 @@ type orderOutput struct {
 }
 
 type pageOutput struct {
-	Body orderPage
+	Body OrderPage
 }
 
 func (s *Service) Register(api huma.API) {
@@ -92,11 +92,7 @@ func (s *Service) Register(api huma.API) {
 			if err != nil {
 				return nil, err
 			}
-			items := make([]orderSummary, 0, len(page.Items))
-			for _, summary := range page.Items {
-				items = append(items, orderSummary(summary))
-			}
-			return &pageOutput{Body: orderPage{Items: items, Total: page.Total}}, nil
+			return &pageOutput{Body: ToOrderPage(page)}, nil
 		})
 	httpapi.Register(api, huma.Operation{
 		OperationID: "create-order", Method: http.MethodPost, Path: listPath, DefaultStatus: http.StatusCreated,
@@ -155,6 +151,14 @@ func (s *Service) registerState(api huma.API) {
 			}
 			return &orderOutput{Body: reopened}, nil
 		})
+}
+
+func ToOrderPage(page Page) OrderPage {
+	items := make([]orderSummary, 0, len(page.Items))
+	for _, summary := range page.Items {
+		items = append(items, orderSummary(summary))
+	}
+	return OrderPage{Items: items, Total: page.Total}
 }
 
 func toDraft(input orderInput) Draft {
