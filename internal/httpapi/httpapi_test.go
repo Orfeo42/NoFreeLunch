@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/stretchr/testify/assert"
@@ -195,6 +198,20 @@ func TestNew(t *testing.T) {
 		assertNotFound(t, http.MethodDelete, "/api/v1/version")
 	})
 
+	t.Run("logs an unmatched api path once without the path or query", func(t *testing.T) {
+		logs := testutil.CaptureLogs(t)
+
+		get(t.Context(), handler, "/api/v1/customers/mario.rossi?email=mario@example.com")
+
+		require.Equal(t, 1, strings.Count(logs.String(), "\n"))
+		assert.Contains(t, logs.String(), `"level":"INFO"`)
+		assert.Contains(t, logs.String(), `"msg":"request rejected"`)
+		assert.Contains(t, logs.String(), `"method":"GET"`)
+		assert.Contains(t, logs.String(), `"status":404`)
+		assert.NotContains(t, logs.String(), "mario")
+		assert.NotContains(t, logs.String(), "customers")
+	})
+
 	t.Run("leaves paths outside the api alone", func(t *testing.T) {
 		response := get(t.Context(), handler, "/missing")
 
@@ -241,7 +258,38 @@ func TestRegisterErrors(t *testing.T) {
 	})
 
 	t.Run("wrapped huma error", func(t *testing.T) {
-		assertHandledError(t, apperr.Wrap(huma.Error503ServiceUnavailable("later"), "call"), http.StatusServiceUnavailable, "later", "ERROR")
+		assertHandledError(t, apperr.Wrap(huma.Error503ServiceUnavailable("later"), "call"), http.StatusServiceUnavailable, internal, "ERROR")
+	})
+
+	t.Run("hides the causes of a server error and logs them", func(t *testing.T) {
+		logs := testutil.CaptureLogs(t)
+		cause := huma.Error500InternalServerError("x", errSecret)
+		handler, _ := httpapi.New(version, failing(cause))
+
+		response := get(t.Context(), handler, probe)
+
+		assert.Equal(t, http.StatusInternalServerError, response.Code)
+		problem := decodeProblem(t, response)
+		assert.Equal(t, internal, problem.Detail)
+		assert.Empty(t, problem.Errors)
+		assert.NotContains(t, response.Body.String(), errSecret.Error())
+		require.Equal(t, 1, strings.Count(logs.String(), "\n"))
+		assert.Contains(t, logs.String(), `"level":"ERROR"`)
+		assert.Contains(t, logs.String(), `"causes":["`+errSecret.Error()+`"]`)
+		var model *huma.ErrorModel
+		require.ErrorAs(t, cause, &model)
+		assert.Len(t, model.Errors, 1)
+	})
+
+	t.Run("keeps the errors of a client error", func(t *testing.T) {
+		testutil.CaptureLogs(t)
+		handler, _ := httpapi.New(version, failing(huma.Error400BadRequest("bad", errors.New("field is wrong"))))
+
+		response := get(t.Context(), handler, probe)
+
+		problem := decodeProblem(t, response)
+		require.Len(t, problem.Errors, 1)
+		assert.Equal(t, "field is wrong", problem.Errors[0].Message)
 	})
 
 	t.Run("keeps the headers of an error", func(t *testing.T) {
@@ -312,6 +360,53 @@ func TestRecovery(t *testing.T) {
 }
 
 func TestRejections(t *testing.T) {
+	t.Run("failing body reader hides the cause and logs it", func(t *testing.T) {
+		logs := testutil.CaptureLogs(t)
+		handler, _ := httpapi.New(version, rejecting)
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, probe, iotest.ErrReader(errSecret))
+		request.Header.Set("Content-Type", jsonType)
+		response := httptest.NewRecorder()
+
+		handler.ServeHTTP(response, request)
+
+		assert.Equal(t, http.StatusInternalServerError, response.Code)
+		problem := decodeProblem(t, response)
+		assert.Equal(t, internal, problem.Detail)
+		assert.Empty(t, problem.Errors)
+		assert.NotContains(t, response.Body.String(), errSecret.Error())
+		require.Equal(t, 1, strings.Count(logs.String(), "\n"))
+		assert.Contains(t, logs.String(), `"level":"ERROR"`)
+		assert.Contains(t, logs.String(), `"msg":"request rejected"`)
+		assert.Contains(t, logs.String(), `"causes":["`+errSecret.Error()+`"]`)
+	})
+
+	t.Run("upload cut short logs the cause", func(t *testing.T) {
+		logs := testutil.CaptureLogs(t)
+		handler, _ := httpapi.New(version, rejecting)
+		server := httptest.NewServer(handler)
+		defer server.Close()
+		var dialer net.Dialer
+		conn, err := dialer.DialContext(t.Context(), "tcp", server.Listener.Addr().String())
+		require.NoError(t, err)
+		_, err = io.WriteString(conn, "POST "+probe+" HTTP/1.1\r\nHost: test\r\nContent-Type: "+jsonType+
+			"\r\nContent-Length: "+strconv.Itoa(bodyLimit)+"\r\n\r\n{\"value\":")
+		require.NoError(t, err)
+		tcp, ok := conn.(*net.TCPConn)
+		require.True(t, ok)
+
+		require.NoError(t, tcp.CloseWrite())
+		answer, err := io.ReadAll(conn)
+		require.NoError(t, err)
+		require.NoError(t, conn.Close())
+		server.Close()
+
+		assert.NotContains(t, string(answer), io.ErrUnexpectedEOF.Error())
+		require.Equal(t, 1, strings.Count(logs.String(), `"msg":"request rejected"`))
+		assert.Contains(t, logs.String(), `"level":"INFO"`)
+		assert.Contains(t, logs.String(), `"status":500`)
+		assert.Contains(t, logs.String(), `"causes":["`+io.ErrUnexpectedEOF.Error()+`"]`)
+	})
+
 	t.Run("invalid body keeps the error list", func(t *testing.T) {
 		problem := assertRejected(t, jsonType, `{"value":1}`, http.StatusUnprocessableEntity, "Dati non validi")
 

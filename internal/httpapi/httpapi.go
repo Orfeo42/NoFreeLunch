@@ -67,6 +67,9 @@ func New(version string, registrars ...Registrar) (http.Handler, *huma.OpenAPI) 
 		register(group)
 	}
 	mux.HandleFunc(fallbackPath, func(w http.ResponseWriter, r *http.Request) {
+		slog.LogAttrs(r.Context(), slog.LevelInfo, "request rejected",
+			slog.String("method", r.Method),
+			slog.Int("status", http.StatusNotFound))
 		writeProblem(r.Context(), w, http.StatusNotFound)
 	})
 

@@ -34,21 +34,21 @@ func Register[I, O any](api huma.API, op huma.Operation, handler func(context.Co
 			Status: status,
 			Detail: detail,
 		}}
+		var causes []slog.Attr
 		if statusErr, ok := errors.AsType[huma.StatusError](err); ok {
 			response = statusErr
 			if model, ok := errors.AsType[*huma.ErrorModel](statusErr); ok {
-				response = &handledError{model}
+				redacted := *model
+				causes = redactServerError(&redacted)
+				response = &handledError{&redacted}
 			}
 		}
 
-		level := slog.LevelInfo
-		if response.GetStatus() >= http.StatusInternalServerError && !errors.Is(ctx.Err(), context.Canceled) {
-			level = slog.LevelError
-		}
-		slog.LogAttrs(ctx, level, "request failed", append(apperr.Attrs(err),
+		attrs := append(apperr.Attrs(err),
 			slog.Any("error", err),
 			slog.String("operation_id", op.OperationID),
-			slog.Int("status", response.GetStatus()))...)
+			slog.Int("status", response.GetStatus()))
+		slog.LogAttrs(ctx, failureLevel(ctx, response.GetStatus()), "request failed", append(attrs, causes...)...)
 
 		if headersErr, ok := errors.AsType[huma.HeadersError](err); ok {
 			return nil, huma.ErrorWithHeaders(response, headersErr.GetHeaders())

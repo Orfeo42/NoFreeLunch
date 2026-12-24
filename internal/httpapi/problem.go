@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 
@@ -43,11 +44,34 @@ func translateRejection(ctx huma.Context, _ string, body any) (any, error) {
 	if !rejected {
 		return body, nil
 	}
+	causes := redactServerError(model)
 	model.Detail = defaultDetail(model.Status)
-	slog.LogAttrs(ctx.Context(), slog.LevelInfo, "request rejected",
+	slog.LogAttrs(ctx.Context(), failureLevel(ctx.Context(), model.Status), "request rejected", append(causes,
 		slog.String("operation_id", ctx.Operation().OperationID),
-		slog.Int("status", model.Status))
+		slog.Int("status", model.Status))...)
 	return model, nil
+}
+
+func redactServerError(model *huma.ErrorModel) []slog.Attr {
+	if model.Status < http.StatusInternalServerError {
+		return nil
+	}
+	var causes []string
+	for _, detail := range model.Errors {
+		if detail != nil {
+			causes = append(causes, detail.Message)
+		}
+	}
+	model.Errors = nil
+	model.Detail = defaultDetail(model.Status)
+	return []slog.Attr{slog.Any("causes", causes)}
+}
+
+func failureLevel(ctx context.Context, status int) slog.Level {
+	if status >= http.StatusInternalServerError && !errors.Is(ctx.Err(), context.Canceled) {
+		return slog.LevelError
+	}
+	return slog.LevelInfo
 }
 
 func writeProblem(ctx context.Context, w http.ResponseWriter, status int) {

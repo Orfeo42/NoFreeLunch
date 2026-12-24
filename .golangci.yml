@@ -154,10 +154,6 @@ linters:
           - noctx
           - gochecknoglobals
           - goconst
-      - path: cmd/
-        text: no fmt printing
-        linters:
-          - forbidigo
       - path: ^internal/config/
         text: only internal/config reads the environment
         linters:
