@@ -23,6 +23,9 @@ const (
 	paymentsPath    = "/invoices/{id}/payments"
 	reversalPath    = "/payments/{id}/reverse"
 	balancePath     = "/customers/{id}/balance"
+	remainingPath   = "/invoices/{id}/creditable"
+	usesPath        = "/invoices/{id}/credit-uses"
+	useReversalPath = "/credit-uses/{id}/reverse"
 )
 
 type invoiceLineInput struct {
@@ -34,6 +37,9 @@ type invoiceLineInput struct {
 	Unit         string `json:"unit" maxLength:"20"`
 	NetUnitPrice string `json:"net_unit_price" maxLength:"30"`
 	VatRateID    int64  `json:"vat_rate_id" minimum:"1"`
+
+	CreditedLineID *int64 `json:"credited_line_id"`
+	Returned       bool   `json:"returned"`
 }
 
 type invoiceInput struct {
@@ -44,6 +50,9 @@ type invoiceInput struct {
 	Notes      string             `json:"notes" maxLength:"2000"`
 	Lines      []invoiceLineInput `json:"lines" minItems:"1" maxItems:"200" nullable:"false"`
 	Version    int64              `json:"version" minimum:"0"`
+
+	Kind              Kind   `json:"kind" enum:"invoice,credit_note"`
+	CreditedInvoiceID *int64 `json:"credited_invoice_id"`
 }
 
 type invoiceSummary Summary
@@ -67,7 +76,9 @@ type listInput struct {
 	Sort       Sort              `query:"sort" default:"date" enum:"customer,date,due_date,gross,number"`
 	Direction  httpapi.Direction `query:"direction" default:"desc" enum:"asc,desc"`
 
-	PaymentStatus string `query:"payment_status" default:"all" enum:"all,overdue,owed,paid,partly_paid,unpaid"`
+	Kind Kind `query:"kind" default:"all" enum:"all,invoice,credit_note"`
+
+	PaymentStatus string `query:"payment_status" default:"all" enum:"all,overdue,owed,paid,partly_paid,unpaid,credit_left"`
 }
 
 type idInput struct {
@@ -145,6 +156,23 @@ type createPaymentInput struct {
 	Body paymentInput
 }
 
+type creditUseInput struct {
+	InvoiceID   *int64          `json:"invoice_id"`
+	Date        string          `json:"date" format:"date"`
+	AmountCents amount.Money    `json:"amount_cents" minimum:"1"`
+	Method      *PaidBackMethod `json:"method"`
+	Note        string          `json:"note" maxLength:"500"`
+}
+
+type createCreditUseInput struct {
+	ID   int64 `path:"id" minimum:"1"`
+	Body creditUseInput
+}
+
+type creditableOutput struct {
+	Body Creditable
+}
+
 type balanceOutput struct {
 	Body CustomerBalance
 }
@@ -160,7 +188,7 @@ type nextNumberOutput struct {
 }
 
 func (Invoice) TransformSchema(_ huma.Registry, schema *huma.Schema) *huma.Schema {
-	for _, name := range []string{"company", "customer"} {
+	for _, name := range []string{"company", "customer", "credited_invoice"} {
 		schema.Properties[name] = &huma.Schema{
 			AnyOf: []*huma.Schema{{Ref: schema.Properties[name].Ref}, {Type: "null"}},
 		}
@@ -191,6 +219,7 @@ func (s *Service) Register(api huma.API) {
 				Paging:     input.Paging,
 
 				PaymentStatus: PaymentStatus(input.PaymentStatus),
+				Kind:          input.Kind,
 			})
 			if err != nil {
 				return nil, err
@@ -210,6 +239,37 @@ func (s *Service) Register(api huma.API) {
 	s.registerProposals(api)
 	s.registerIssuing(api)
 	s.registerPayments(api)
+	s.registerCredits(api)
+}
+
+func (s *Service) registerCredits(api huma.API) {
+	httpapi.Register(api, huma.Operation{OperationID: "get-creditable", Method: http.MethodGet, Path: remainingPath},
+		func(ctx context.Context, input *idInput) (*creditableOutput, error) {
+			found, err := s.Creditable(ctx, input.ID)
+			if err != nil {
+				return nil, err
+			}
+			return &creditableOutput{Body: found}, nil
+		})
+	httpapi.Register(api, huma.Operation{
+		OperationID: "create-credit-use", Method: http.MethodPost, Path: usesPath,
+		DefaultStatus: http.StatusCreated,
+	}, func(ctx context.Context, input *createCreditUseInput) (*invoiceOutput, error) {
+		used, err := s.RecordCreditUse(ctx, input.ID, CreditUseDraft(input.Body))
+		if err != nil {
+			return nil, err
+		}
+		return &invoiceOutput{Body: used}, nil
+	})
+	httpapi.Register(api, huma.Operation{
+		OperationID: "reverse-credit-use", Method: http.MethodPost, Path: useReversalPath,
+	}, func(ctx context.Context, input *idInput) (*invoiceOutput, error) {
+		reversed, err := s.ReverseCreditUse(ctx, input.ID)
+		if err != nil {
+			return nil, err
+		}
+		return &invoiceOutput{Body: reversed}, nil
+	})
 }
 
 func (s *Service) registerProposals(api huma.API) {
@@ -338,7 +398,9 @@ func toDraft(input invoiceInput) Draft {
 	lines := make([]LineDraft, 0, len(input.Lines))
 	for _, line := range input.Lines {
 		lines = append(lines, LineDraft{
-			OrderLineID: line.OrderLineID,
+			OrderLineID:    line.OrderLineID,
+			CreditedLineID: line.CreditedLineID,
+			Returned:       line.Returned,
 			Draft: documentline.Draft{
 				ID:           line.ID,
 				ProductID:    line.ProductID,
@@ -351,6 +413,9 @@ func toDraft(input invoiceInput) Draft {
 		})
 	}
 	return Draft{
+		Kind:              input.Kind,
+		CreditedInvoiceID: input.CreditedInvoiceID,
+
 		OrderID:    input.OrderID,
 		CustomerID: input.CustomerID,
 		Date:       input.Date,

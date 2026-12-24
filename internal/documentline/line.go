@@ -52,6 +52,9 @@ type Record struct {
 	Unit         string           `db:"unit"`
 	NetUnitPrice amount.UnitPrice `db:"net_unit_price"`
 	VatRateID    int64            `db:"vat_rate_id"`
+
+	CreditedLineID *int64 `db:"credited_line_id"`
+	Returned       bool   `db:"returned"`
 }
 
 type Checked struct {

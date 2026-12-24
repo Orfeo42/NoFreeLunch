@@ -80,7 +80,7 @@ type Level struct {
 
 type Movement struct {
 	ID            int64           `json:"id" db:"id"`
-	Kind          Kind            `json:"kind" db:"kind" enum:"correction,load,sale,sale_cancelled,unload"`
+	Kind          Kind            `json:"kind" db:"kind" enum:"correction,load,return,return_cancelled,sale,sale_cancelled,unload"`
 	Date          string          `json:"date" db:"movement_date" format:"date"`
 	Quantity      amount.Quantity `json:"quantity" db:"quantity"`
 	Reason        string          `json:"reason" db:"reason"`

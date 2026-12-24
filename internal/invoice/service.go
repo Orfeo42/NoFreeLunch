@@ -22,24 +22,28 @@ import (
 
 const (
 	orderLocation    = "body.order_id"
+	kindLocation     = "body.kind"
+	creditedLocation = "body.credited_invoice_id"
+	linesLocation    = "body.lines"
 	customerLocation = "body.customer_id"
 	dateLocation     = "body.date"
 	dueLocation      = "body.due_date"
 )
 
 const (
-	selectInvoiceOrder = `SELECT order_id FROM invoices WHERE id = :id`
-	selectHeader       = `SELECT i.id, i.order_id, i.customer_id, i.version,
-			to_char(i.invoice_date, 'YYYY-MM-DD') AS invoice_date, ` + statusColumn + ` AS status
+	selectInvoiceKeys = `SELECT order_id, credited_invoice_id, kind FROM invoices WHERE id = :id`
+	selectHeader      = `SELECT i.id, i.kind, i.order_id, i.credited_invoice_id, i.customer_id, i.version,
+			i.gross_cents, to_char(i.invoice_date, 'YYYY-MM-DD') AS invoice_date, ` + statusColumn + ` AS status
 		FROM invoices AS i WHERE i.id = :id`
-	lockInvoice    = selectHeader + ` FOR UPDATE`
-	selectLineKeys = `SELECT id, product_id, vat_rate_id, order_line_id, quantity
+	lockInvoice         = selectHeader + ` FOR UPDATE`
+	lockCreditedInvoice = selectHeader + ` AND i.kind = 'invoice' FOR UPDATE`
+	selectLineKeys      = `SELECT id, product_id, vat_rate_id, order_line_id, quantity
 		FROM invoice_lines WHERE invoice_id = :id`
 
-	insertInvoice = `INSERT INTO invoices (order_id, customer_id, invoice_date, due_date, notes,
-			gross_cents)
-		VALUES (:order_id, :customer_id, :invoice_date, :due_date, :notes,
-			:gross_cents)
+	insertInvoice = `INSERT INTO invoices (kind, order_id, credited_invoice_id, customer_id, invoice_date,
+			due_date, notes, gross_cents)
+		VALUES (:kind, :order_id, :credited_invoice_id, :customer_id, :invoice_date,
+			:due_date, :notes, :gross_cents)
 		RETURNING id`
 	updateInvoice = `UPDATE invoices SET customer_id = :customer_id, invoice_date = :invoice_date,
 			due_date = :due_date, notes = :notes,
@@ -49,19 +53,23 @@ const (
 
 	deleteLines = `DELETE FROM invoice_lines WHERE invoice_id = :owner_id AND NOT (id = ANY(:ids))`
 	updateLines = `INSERT INTO invoice_lines (id, invoice_id, order_line_id, position, product_id, description,
-			quantity, unit, net_unit_price, vat_rate_id)
+			quantity, unit, net_unit_price, vat_rate_id, credited_line_id, returned)
 		VALUES (:id, :owner_id, :order_line_id, :position, :product_id, :description,
-			:quantity, :unit, :net_unit_price, :vat_rate_id)
+			:quantity, :unit, :net_unit_price, :vat_rate_id, :credited_line_id, :returned)
 		ON CONFLICT (id) DO UPDATE SET order_line_id = excluded.order_line_id, position = excluded.position,
 			product_id = excluded.product_id, description = excluded.description, quantity = excluded.quantity,
-			unit = excluded.unit, net_unit_price = excluded.net_unit_price, vat_rate_id = excluded.vat_rate_id`
+			unit = excluded.unit, net_unit_price = excluded.net_unit_price, vat_rate_id = excluded.vat_rate_id,
+			credited_line_id = excluded.credited_line_id, returned = excluded.returned`
 	insertLines = `INSERT INTO invoice_lines (invoice_id, order_line_id, position, product_id, description,
-			quantity, unit, net_unit_price, vat_rate_id)
+			quantity, unit, net_unit_price, vat_rate_id, credited_line_id, returned)
 		VALUES (:owner_id, :order_line_id, :position, :product_id, :description,
-			:quantity, :unit, :net_unit_price, :vat_rate_id)`
+			:quantity, :unit, :net_unit_price, :vat_rate_id, :credited_line_id, :returned)`
 )
 
 type Draft struct {
+	Kind              Kind
+	CreditedInvoiceID *int64
+
 	OrderID    *int64
 	CustomerID int64
 	Date       string
@@ -73,11 +81,16 @@ type Draft struct {
 type LineDraft struct {
 	documentline.Draft
 
-	OrderLineID *int64
+	OrderLineID    *int64
+	CreditedLineID *int64
+	Returned       bool
 }
 
 type header struct {
-	ID         int64        `db:"id"`
+	ID                int64  `db:"id"`
+	Kind              Kind   `db:"kind"`
+	CreditedInvoiceID *int64 `db:"credited_invoice_id"`
+
 	OrderID    *int64       `db:"order_id"`
 	CustomerID int64        `db:"customer_id"`
 	Date       string       `db:"invoice_date"`
@@ -97,6 +110,17 @@ type sourceOrder struct {
 	order.InvoicingState
 
 	byID map[int64]order.LineProgress
+}
+
+type invoiceKeys struct {
+	OrderID           *int64 `db:"order_id"`
+	CreditedInvoiceID *int64 `db:"credited_invoice_id"`
+	Kind              Kind   `db:"kind"`
+}
+
+type sources struct {
+	order  sourceOrder
+	credit creditSource
 }
 
 type storedLine struct {
@@ -200,30 +224,37 @@ func create(ctx context.Context, tx *sqlx.Tx, draft Draft, version int64) (int64
 }
 
 func prepareNew(ctx context.Context, tx *sqlx.Tx, draft Draft, fields []apperr.FieldError) (prepared, error) {
-	source, err := lockSource(ctx, tx, draft.OrderID)
+	var orderID, creditedID *int64
+	if draft.Kind == KindCreditNote {
+		creditedID = draft.CreditedInvoiceID
+	} else {
+		orderID = draft.OrderID
+	}
+	from, err := lockSources(ctx, tx, orderID, creditedID)
 	if err != nil {
 		return prepared{}, err
 	}
+	source := from.order
 	if source.Found && !source.Open {
 		return prepared{}, apperr.New(apperr.ErrOrderNotOpen, "order is cancelled or closed")
 	}
 	if draft.OrderID != nil && !source.Found {
 		fields = append(fields, apperr.FieldError{Location: orderLocation, Code: apperr.FieldInvalid})
 	}
-	next, err := prepare(ctx, tx, draft, stored{}, source, fields)
+	next, err := prepare(ctx, tx, draft, stored{}, from, fields)
 	if err != nil {
 		return prepared{}, err
 	}
 	if source.Found && !source.Invoiceable {
 		return prepared{}, apperr.NewValidation("nothing left to invoice",
-			[]apperr.FieldError{{Location: "body.lines", Code: apperr.FieldMoreThanRemaining}})
+			[]apperr.FieldError{{Location: linesLocation, Code: apperr.FieldMoreThanRemaining}})
 	}
 	next.header.OrderID = draft.OrderID
 	return next, nil
 }
 
 func update(ctx context.Context, tx *sqlx.Tx, id int64, draft Draft, version int64) error {
-	source, err := lockSourceOf(ctx, tx, id)
+	from, err := lockSourcesOf(ctx, tx, id)
 	if err != nil {
 		return err
 	}
@@ -231,12 +262,12 @@ func update(ctx context.Context, tx *sqlx.Tx, id int64, draft Draft, version int
 	if err != nil {
 		return err
 	}
-	var fields []apperr.FieldError
+	draft, fields := keepOrigin(draft, current.header)
 	ordered := current.header.OrderID
 	if (draft.OrderID == nil) != (ordered == nil) || (ordered != nil && *draft.OrderID != *ordered) {
 		fields = append(fields, apperr.FieldError{Location: orderLocation, Code: apperr.FieldInvalid})
 	}
-	next, err := prepare(ctx, tx, draft, current, source, fields)
+	next, err := prepare(ctx, tx, draft, current, from, fields)
 	if err != nil {
 		return err
 	}
@@ -248,8 +279,22 @@ func update(ctx context.Context, tx *sqlx.Tx, id int64, draft Draft, version int
 	return documentline.Write(ctx, tx, statements, id, next.lines)
 }
 
+func keepOrigin(draft Draft, current header) (Draft, []apperr.FieldError) {
+	var fields []apperr.FieldError
+	if draft.Kind != current.Kind {
+		fields = append(fields, apperr.FieldError{Location: kindLocation, Code: apperr.FieldInvalid})
+		draft.Kind = current.Kind
+	}
+	asked, kept := draft.CreditedInvoiceID, current.CreditedInvoiceID
+	if (asked == nil) != (kept == nil) || (kept != nil && *asked != *kept) {
+		fields = append(fields, apperr.FieldError{Location: creditedLocation, Code: apperr.FieldInvalid})
+		draft.CreditedInvoiceID = kept
+	}
+	return draft, fields
+}
+
 func remove(ctx context.Context, tx *sqlx.Tx, id int64) error {
-	if _, err := lockSourceOf(ctx, tx, id); err != nil {
+	if _, err := lockSourcesOf(ctx, tx, id); err != nil {
 		return err
 	}
 	current, err := lockHeader(ctx, tx, id)
@@ -265,28 +310,40 @@ func remove(ctx context.Context, tx *sqlx.Tx, id int64) error {
 	return nil
 }
 
-func lockSourceOf(ctx context.Context, tx *sqlx.Tx, id int64) (sourceOrder, error) {
-	orderID, err := readInvoiceOrder(ctx, tx, id)
+func lockSourcesOf(ctx context.Context, tx *sqlx.Tx, id int64) (sources, error) {
+	keys, err := readInvoiceKeys(ctx, tx, id)
 	if err != nil {
-		return sourceOrder{}, err
+		return sources{}, err
 	}
-	return lockSource(ctx, tx, orderID)
+	return lockSources(ctx, tx, keys.OrderID, keys.CreditedInvoiceID)
 }
 
-func readInvoiceOrder(ctx context.Context, tx *sqlx.Tx, id int64) (*int64, error) {
-	query, args, err := tx.BindNamed(selectInvoiceOrder, header{ID: id})
+func lockSources(ctx context.Context, tx *sqlx.Tx, orderID, creditedID *int64) (sources, error) {
+	ordered, err := lockSource(ctx, tx, orderID)
 	if err != nil {
-		return nil, apperr.Wrap(err, "bind invoice order")
+		return sources{}, err
 	}
-	var orderID *int64
-	err = tx.GetContext(ctx, &orderID, query, args...)
+	credit, err := lockCreditSource(ctx, tx, creditedID)
+	if err != nil {
+		return sources{}, err
+	}
+	return sources{order: ordered, credit: credit}, nil
+}
+
+func readInvoiceKeys(ctx context.Context, tx *sqlx.Tx, id int64) (invoiceKeys, error) {
+	query, args, err := tx.BindNamed(selectInvoiceKeys, header{ID: id})
+	if err != nil {
+		return invoiceKeys{}, apperr.Wrap(err, "bind invoice keys")
+	}
+	var keys invoiceKeys
+	err = tx.GetContext(ctx, &keys, query, args...)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, apperr.New(apperr.ErrNotFound, "no such invoice")
+		return invoiceKeys{}, apperr.New(apperr.ErrNotFound, "no such invoice")
 	}
 	if err != nil {
-		return nil, apperr.Wrap(err, "read invoice order")
+		return invoiceKeys{}, apperr.Wrap(err, "read invoice keys")
 	}
-	return orderID, nil
+	return keys, nil
 }
 
 func lockSource(ctx context.Context, tx *sqlx.Tx, orderID *int64) (sourceOrder, error) {
@@ -361,19 +418,20 @@ func readDraftLines(ctx context.Context, tx *sqlx.Tx, locked lockedHeader) (stor
 	return current, nil
 }
 
-func prepare(ctx context.Context, tx *sqlx.Tx, draft Draft, current stored, source sourceOrder,
+func prepare(ctx context.Context, tx *sqlx.Tx, draft Draft, current stored, from sources,
 	fields []apperr.FieldError,
 ) (prepared, error) {
 	next, invalid := toHeader(draft)
 	fields = append(fields, invalid...)
+	fields = append(fields, checkCredited(next, from.credit)...)
 
-	refused, err := checkCustomer(ctx, tx, next, current.header, source)
+	refused, err := checkCustomer(ctx, tx, next, current.header, from)
 	if err != nil {
 		return prepared{}, err
 	}
 	fields = append(fields, refused...)
 
-	checked, err := checkLines(ctx, tx, draft, current, source)
+	checked, err := checkLines(ctx, tx, draft, current, from)
 	if err != nil {
 		return prepared{}, err
 	}
@@ -387,28 +445,36 @@ func prepare(ctx context.Context, tx *sqlx.Tx, draft Draft, current stored, sour
 	if err != nil {
 		return prepared{}, err
 	}
+	if from.credit.Found && totals.GrossCents > from.credit.RemainingCents {
+		return prepared{}, apperr.NewValidation("credit above the invoice",
+			[]apperr.FieldError{{Location: linesLocation, Code: apperr.FieldMoreThanRemaining}})
+	}
 	next.GrossCents = totals.GrossCents
+	if next.Kind == KindCreditNote {
+		next.GrossCents = -totals.GrossCents
+	}
 	return prepared{header: next, lines: checked.Records}, nil
 }
 
 func checkLines(ctx context.Context, tx *sqlx.Tx, draft Draft, current stored,
-	source sourceOrder,
+	from sources,
 ) (documentline.Checked, error) {
+	source := from.order
 	drafts := make([]documentline.Draft, 0, len(draft.Lines))
-	sources := make([]documentline.Key, len(draft.Lines))
-	for index, line := range draft.Lines {
+	for _, line := range draft.Lines {
 		drafts = append(drafts, line.Draft)
-		if line.OrderLineID != nil {
-			sources[index] = source.byID[*line.OrderLineID].Key
-		}
 	}
-	checked, err := documentline.Check(ctx, tx, drafts, current.keys, sources)
+	checked, err := documentline.Check(ctx, tx, drafts, current.keys, sourceKeys(draft.Lines, from))
 	if err != nil {
 		return documentline.Checked{}, err
 	}
 	for index, line := range draft.Lines {
 		checked.Records[index].OrderLineID = line.OrderLineID
+		checked.Records[index].CreditedLineID = line.CreditedLineID
+		checked.Records[index].Returned = line.Returned
 	}
+	checked.Fields = append(checked.Fields, checkReturned(draft.Kind, checked.Records)...)
+	checked.Fields = append(checked.Fields, checkCreditLines(draft, checked.Records, from.credit, checked.Fields)...)
 	if source.Found && !source.Open && grows(checked.Records, source, current.held) {
 		return documentline.Checked{}, apperr.New(apperr.ErrOrderNotOpen, "order is cancelled or closed")
 	}
@@ -418,12 +484,31 @@ func checkLines(ctx context.Context, tx *sqlx.Tx, draft Draft, current stored,
 	return checked, nil
 }
 
+func sourceKeys(lines []LineDraft, from sources) []documentline.Key {
+	keys := make([]documentline.Key, len(lines))
+	for index, line := range lines {
+		if line.OrderLineID != nil {
+			keys[index] = from.order.byID[*line.OrderLineID].Key
+		}
+		if line.CreditedLineID != nil && from.credit.Found {
+			keys[index] = from.credit.byID[*line.CreditedLineID].Key
+		}
+	}
+	return keys
+}
+
 func checkCustomer(ctx context.Context, tx *sqlx.Tx, next, current header,
-	source sourceOrder,
+	from sources,
 ) ([]apperr.FieldError, error) {
 	refused := []apperr.FieldError{{Location: customerLocation, Code: apperr.FieldInvalid}}
-	if source.Found {
-		if next.CustomerID != source.CustomerID {
+	if from.order.Found {
+		if next.CustomerID != from.order.CustomerID {
+			return refused, nil
+		}
+		return nil, nil
+	}
+	if from.credit.Found {
+		if next.CustomerID != from.credit.CustomerID {
 			return refused, nil
 		}
 		return nil, nil
@@ -437,30 +522,44 @@ func checkCustomer(ctx context.Context, tx *sqlx.Tx, next, current header,
 
 func toHeader(draft Draft) (header, []apperr.FieldError) {
 	next := header{
-		CustomerID: draft.CustomerID,
-		Date:       draft.Date,
-		Notes:      strings.TrimSpace(draft.Notes),
+		Kind:              draft.Kind,
+		CreditedInvoiceID: draft.CreditedInvoiceID,
+		CustomerID:        draft.CustomerID,
+		Date:              draft.Date,
+		Notes:             strings.TrimSpace(draft.Notes),
 	}
 	var fields []apperr.FieldError
-	date, err := time.Parse(time.DateOnly, draft.Date)
+	_, err := time.Parse(time.DateOnly, draft.Date)
 	switch {
 	case err != nil:
 		fields = append(fields, apperr.FieldError{Location: dateLocation, Code: apperr.FieldInvalid})
 	case draft.Date < documentline.FirstDate || draft.Date > documentline.LastDate:
 		fields = append(fields, apperr.FieldError{Location: dateLocation, Code: apperr.FieldOutOfRange})
 	}
+	if draft.Kind == KindCreditNote {
+		next.DueDate = draft.Date
+		if draft.DueDate != nil {
+			fields = append(fields, apperr.FieldError{Location: dueLocation, Code: apperr.FieldInvalid})
+		}
+		return next, fields
+	}
 	if draft.DueDate == nil {
 		return next, fields
 	}
 	next.DueDate = *draft.DueDate
-	due, dueErr := time.Parse(time.DateOnly, next.DueDate)
+	return next, append(fields, checkDueDate(draft.Date, next.DueDate)...)
+}
+
+func checkDueDate(date, due string) []apperr.FieldError {
+	parsed, err := time.Parse(time.DateOnly, due)
+	from, dateErr := time.Parse(time.DateOnly, date)
 	switch {
-	case dueErr != nil || (err == nil && due.Before(date)):
-		fields = append(fields, apperr.FieldError{Location: dueLocation, Code: apperr.FieldInvalid})
-	case next.DueDate > documentline.LastDate:
-		fields = append(fields, apperr.FieldError{Location: dueLocation, Code: apperr.FieldOutOfRange})
+	case err != nil || (dateErr == nil && parsed.Before(from)):
+		return []apperr.FieldError{{Location: dueLocation, Code: apperr.FieldInvalid}}
+	case due > documentline.LastDate:
+		return []apperr.FieldError{{Location: dueLocation, Code: apperr.FieldOutOfRange}}
 	}
-	return next, fields
+	return nil
 }
 
 func checkKept(lines []LineDraft, linked map[int64]bool) []apperr.FieldError {

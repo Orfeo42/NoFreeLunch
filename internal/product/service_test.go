@@ -31,7 +31,7 @@ const (
 
 func reset(t *testing.T, db *sqlx.DB) *product.Service {
 	t.Helper()
-	_, err := db.ExecContext(t.Context(), "TRUNCATE payments, invoice_lines, invoices, order_lines, orders, stock_movements, products RESTART IDENTITY")
+	_, err := db.ExecContext(t.Context(), "TRUNCATE credit_uses, payments, invoice_lines, invoices, order_lines, orders, stock_movements, products RESTART IDENTITY")
 	require.NoError(t, err)
 	_, err = db.ExecContext(t.Context(), "UPDATE vat_rates SET archived_at = NULL")
 	require.NoError(t, err)

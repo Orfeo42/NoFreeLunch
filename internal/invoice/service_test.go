@@ -30,7 +30,7 @@ const (
 	dueDay      = "2026-04-09"
 	productCode = "W-1"
 
-	truncate = `TRUNCATE payments, invoice_lines, invoices, order_lines, orders, document_numbers, stock_movements, products,
+	truncate = `TRUNCATE credit_uses, payments, invoice_lines, invoices, order_lines, orders, document_numbers, stock_movements, products,
 		customers RESTART IDENTITY`
 	restoreRates = "UPDATE vat_rates SET archived_at = NULL, percentage = 2200 WHERE id = 1"
 )
@@ -120,7 +120,9 @@ func keeping(id int64, line invoice.LineDraft) invoice.LineDraft {
 }
 
 func draft(lines ...invoice.LineDraft) invoice.Draft {
-	return invoice.Draft{CustomerID: 1, Date: today, DueDate: new(dueDay), Lines: lines}
+	return invoice.Draft{
+		Kind: invoice.KindInvoice, CustomerID: 1, Date: today, DueDate: new(dueDay), Lines: lines,
+	}
 }
 
 func from(source order.Order, lines ...invoice.LineDraft) invoice.Draft {

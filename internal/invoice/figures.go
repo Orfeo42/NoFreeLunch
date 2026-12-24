@@ -14,7 +14,8 @@ const (
 			CAST(sum(collected_cents) AS bigint) AS collected_cents
 		FROM (
 			SELECT date_trunc('month', CAST(i.invoice_date AS timestamp)) AS first_day,
-				sum(i.gross_cents) AS invoiced_cents, sum(b.owed_cents) AS owed_cents, 0 AS collected_cents
+				sum(i.gross_cents) AS invoiced_cents, coalesce(sum(b.owed_cents) FILTER (WHERE i.kind = 'invoice'), 0) AS owed_cents,
+				0 AS collected_cents
 			FROM invoices AS i
 			JOIN invoice_balances AS b ON b.invoice_id = i.id
 			WHERE i.invoice_date BETWEEN CAST(:from_date AS date) AND CAST(:to_date AS date)
@@ -23,6 +24,12 @@ const (
 			SELECT date_trunc('month', CAST(paid_on AS timestamp)), 0, 0, sum(amount_cents)
 			FROM payments
 			WHERE reversed_at IS NULL AND paid_on BETWEEN CAST(:from_date AS date) AND CAST(:to_date AS date)
+			GROUP BY 1
+			UNION ALL
+			SELECT date_trunc('month', CAST(used_on AS timestamp)), 0, 0, -sum(amount_cents)
+			FROM credit_uses
+			WHERE invoice_id IS NULL AND reversed_at IS NULL
+				AND used_on BETWEEN CAST(:from_date AS date) AND CAST(:to_date AS date)
 			GROUP BY 1
 		) AS sums
 		GROUP BY first_day

@@ -19,6 +19,7 @@ const (
 	businessZone     = "Europe/Rome"
 	firstDate        = "2000-01-01"
 	quantityLocation = "body.quantity"
+	linesLocation    = "lines"
 )
 
 const (
@@ -26,8 +27,8 @@ const (
 
 	insertMovements = `INSERT INTO stock_movements (product_id, kind, movement_date, quantity, reason, invoice_id)
 		VALUES (:product_id, :kind, :movement_date, :quantity, :reason, :invoice_id)`
-	selectSales = `SELECT product_id, quantity FROM stock_movements
-		WHERE invoice_id = :invoice_id AND kind = 'sale'
+	selectDocumentMovements = `SELECT product_id, quantity FROM stock_movements
+		WHERE invoice_id = :invoice_id AND kind = :kind
 		ORDER BY id`
 	selectOnHand = `SELECT product_id, CAST(sum(quantity) AS bigint) AS on_hand FROM stock_movements
 		WHERE product_id = ANY(:ids)
@@ -42,6 +43,9 @@ const (
 	KindCorrection    Kind = "correction"
 	KindSale          Kind = "sale"
 	KindSaleCancelled Kind = "sale_cancelled"
+
+	KindReturn          Kind = "return"
+	KindReturnCancelled Kind = "return_cancelled"
 )
 
 type Draft struct {
@@ -67,11 +71,12 @@ type SaleLine struct {
 	Location  string
 }
 
-type saleKey struct {
+type movementKey struct {
 	InvoiceID int64 `db:"invoice_id"`
+	Kind      Kind  `db:"kind"`
 }
 
-type sale struct {
+type documentMovement struct {
 	ProductID int64           `db:"product_id"`
 	Quantity  amount.Quantity `db:"quantity"`
 }
@@ -153,6 +158,27 @@ func (s *Service) Record(ctx context.Context, tx *sqlx.Tx, entries []Entry) erro
 func (s *Service) RecordSale(ctx context.Context, tx *sqlx.Tx, invoiceID int64, date time.Time,
 	lines []SaleLine,
 ) error {
+	sold := Entry{Kind: KindSale, Date: date, InvoiceID: &invoiceID}
+	return s.recordLines(ctx, tx, sold, lines)
+}
+
+func (s *Service) RecordReturn(ctx context.Context, tx *sqlx.Tx, creditNoteID int64, date time.Time,
+	lines []SaleLine,
+) error {
+	returned := Entry{Kind: KindReturn, Date: date, InvoiceID: &creditNoteID}
+	return s.recordLines(ctx, tx, returned, lines)
+}
+
+func (s *Service) ReverseSale(ctx context.Context, tx *sqlx.Tx, invoiceID int64) error {
+	return s.reverse(ctx, tx, movementKey{InvoiceID: invoiceID, Kind: KindSale}, Entry{Kind: KindSaleCancelled})
+}
+
+func (s *Service) ReverseReturn(ctx context.Context, tx *sqlx.Tx, creditNoteID int64) error {
+	return s.reverse(ctx, tx, movementKey{InvoiceID: creditNoteID, Kind: KindReturn},
+		Entry{Kind: KindReturnCancelled, Location: linesLocation})
+}
+
+func (s *Service) recordLines(ctx context.Context, tx *sqlx.Tx, shared Entry, lines []SaleLine) error {
 	if len(lines) == 0 {
 		return nil
 	}
@@ -173,40 +199,35 @@ func (s *Service) RecordSale(ctx context.Context, tx *sqlx.Tx, invoiceID int64, 
 		if !tracked[line.ProductID] {
 			continue
 		}
-		entries = append(entries, Entry{
-			ProductID: line.ProductID,
-			Kind:      KindSale,
-			Date:      date,
-			Quantity:  -line.Quantity,
-			InvoiceID: &invoiceID,
-			Location:  line.Location,
-		})
+		entry := shared
+		entry.ProductID, entry.Quantity, entry.Location = line.ProductID, line.Quantity, line.Location
+		if entry.Kind == KindSale {
+			entry.Quantity = -line.Quantity
+		}
+		entries = append(entries, entry)
 	}
 	return s.Record(ctx, tx, entries)
 }
 
-func (s *Service) ReverseSale(ctx context.Context, tx *sqlx.Tx, invoiceID int64) error {
-	query, args, err := tx.BindNamed(selectSales, saleKey{InvoiceID: invoiceID})
+func (s *Service) reverse(ctx context.Context, tx *sqlx.Tx, done movementKey, undone Entry) error {
+	query, args, err := tx.BindNamed(selectDocumentMovements, done)
 	if err != nil {
-		return apperr.Wrap(err, "bind invoice sales")
+		return apperr.Wrap(err, "bind invoice movements")
 	}
-	var sales []sale
-	if err := tx.SelectContext(ctx, &sales, query, args...); err != nil {
-		return apperr.Wrap(err, "read invoice sales")
+	var movements []documentMovement
+	if err := tx.SelectContext(ctx, &movements, query, args...); err != nil {
+		return apperr.Wrap(err, "read invoice movements")
 	}
 	today, err := s.Today()
 	if err != nil {
 		return err
 	}
-	entries := make([]Entry, 0, len(sales))
-	for _, sold := range sales {
-		entries = append(entries, Entry{
-			ProductID: sold.ProductID,
-			Kind:      KindSaleCancelled,
-			Date:      today,
-			Quantity:  -sold.Quantity,
-			InvoiceID: &invoiceID,
-		})
+	entries := make([]Entry, 0, len(movements))
+	for _, movement := range movements {
+		entry := undone
+		entry.ProductID, entry.Quantity = movement.ProductID, -movement.Quantity
+		entry.Date, entry.InvoiceID = today, &done.InvoiceID
+		entries = append(entries, entry)
 	}
 	return s.Record(ctx, tx, entries)
 }

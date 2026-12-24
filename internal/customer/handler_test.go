@@ -46,7 +46,7 @@ func TestRegister(t *testing.T) {
 	handler, spec := httpapi.New("test", reset(t, db).Register)
 	restart := func(t *testing.T) {
 		t.Helper()
-		_, err := db.ExecContext(t.Context(), "TRUNCATE payments, invoice_lines, invoices, order_lines, orders, stock_movements, customers RESTART IDENTITY")
+		_, err := db.ExecContext(t.Context(), "TRUNCATE credit_uses, payments, invoice_lines, invoices, order_lines, orders, stock_movements, customers RESTART IDENTITY")
 		require.NoError(t, err)
 		testutil.CaptureLogs(t)
 	}
