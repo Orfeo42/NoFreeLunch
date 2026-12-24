@@ -130,3 +130,39 @@ func TestCalculate(t *testing.T) {
 		assertFields(t, err, field("body.lines[1]", apperr.FieldOutOfRange))
 	})
 }
+
+func TestIncludedVAT(t *testing.T) {
+	t.Run("22 percent", func(t *testing.T) {
+		assert.Equal(t, amount.Money(22), pricing.IncludedVAT(122, 2200))
+		assert.Equal(t, amount.Money(180), pricing.IncludedVAT(999, 2200))
+		assert.Equal(t, amount.Money(0), pricing.IncludedVAT(1, 2200))
+		assert.Equal(t, amount.Money(1), pricing.IncludedVAT(3, 2200))
+	})
+
+	t.Run("10 percent", func(t *testing.T) {
+		assert.Equal(t, amount.Money(91), pricing.IncludedVAT(999, 1000))
+		assert.Equal(t, amount.Money(1), pricing.IncludedVAT(6, 1000))
+		assert.Equal(t, amount.Money(0), pricing.IncludedVAT(5, 1000))
+	})
+
+	t.Run("5 percent", func(t *testing.T) {
+		assert.Equal(t, amount.Money(48), pricing.IncludedVAT(999, 500))
+		assert.Equal(t, amount.Money(1), pricing.IncludedVAT(11, 500))
+		assert.Equal(t, amount.Money(0), pricing.IncludedVAT(10, 500))
+	})
+
+	t.Run("4 percent rounds a half cent up", func(t *testing.T) {
+		assert.Equal(t, amount.Money(1), pricing.IncludedVAT(13, 400))
+		assert.Equal(t, amount.Money(0), pricing.IncludedVAT(12, 400))
+		assert.Equal(t, amount.Money(2), pricing.IncludedVAT(39, 400))
+		assert.Equal(t, amount.Money(38), pricing.IncludedVAT(999, 400))
+	})
+
+	t.Run("0 percent", func(t *testing.T) {
+		assert.Equal(t, amount.Money(0), pricing.IncludedVAT(999, 0))
+	})
+
+	t.Run("the largest amount of a cash receipt", func(t *testing.T) {
+		assert.Equal(t, amount.Money(50_000_000_000), pricing.IncludedVAT(99_999_999_999, 10_000))
+	})
+}

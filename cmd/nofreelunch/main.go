@@ -15,6 +15,7 @@ import (
 	"github.com/jmoiron/sqlx"
 
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
+	"github.com/Orfeo42/NoFreeLunch/internal/cashreceipt"
 	"github.com/Orfeo42/NoFreeLunch/internal/company"
 	"github.com/Orfeo42/NoFreeLunch/internal/config"
 	"github.com/Orfeo42/NoFreeLunch/internal/customer"
@@ -107,6 +108,7 @@ func registrars(db *sqlx.DB, store *storage.Store) []httpapi.Registrar {
 		pricing.NewService(vatRateService).Register,
 		order.NewService(db).Register,
 		invoice.NewService(db, customerService, settingsService, stockService).Register,
+		cashreceipt.NewService(db, stockService).Register,
 	}
 }
 

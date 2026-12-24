@@ -4,6 +4,38 @@
  */
 
 export interface paths {
+    "/api/v1/cash-receipts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list-cash-receipts"];
+        put?: never;
+        post: operations["create-cash-receipt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cash-receipts/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["cancel-cash-receipt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/company": {
         parameters: {
             query?: never;
@@ -611,10 +643,52 @@ export interface components {
             line_net_cents: number[];
             totals: components["schemas"]["DocumentTotals"];
         };
+        CancelCashReceiptBody: {
+            reason: string;
+        };
         CancelInvoiceBody: {
             reason: string;
             /** Format: int64 */
             version: number;
+        };
+        CashReceipt: {
+            cancel_reason: string;
+            /** Format: date-time */
+            cancelled_at: string | null;
+            /** Format: date */
+            date: string;
+            /** Format: int64 */
+            gross_cents: number;
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            method: "bank_transfer" | "card" | "cash" | "check" | "other";
+            /** Format: int64 */
+            net_cents: number | null;
+            note: string;
+            /** Format: date-time */
+            recorded_at: string;
+            /** Format: int64 */
+            vat_cents: number | null;
+            vat_rate: components["schemas"]["VatRate"] | null;
+        };
+        CashReceiptInput: {
+            /** Format: date */
+            date: string;
+            /** Format: int64 */
+            gross_cents: number;
+            /** @enum {string} */
+            method: "bank_transfer" | "card" | "cash" | "check" | "other";
+            note: string;
+            /** Format: int64 */
+            vat_rate_id: number | null;
+        };
+        CashReceiptPage: {
+            /** Format: int64 */
+            gross_cents: number;
+            items: components["schemas"]["CashReceipt"][];
+            /** Format: int64 */
+            total: number;
         };
         Company: {
             address: components["schemas"]["Address"];
@@ -983,7 +1057,7 @@ export interface components {
         };
         Problem: {
             /** @enum {string} */
-            code: "bad_request" | "conflict" | "forbidden" | "internal_error" | "invoice_has_payments" | "invoice_not_draft" | "invoice_not_issued" | "not_acceptable" | "not_found" | "order_invoiced" | "order_not_open" | "outdated" | "payload_too_large" | "request_timeout" | "storage_unavailable" | "unauthorized" | "unsupported_media_type" | "validation_failed" | "vat_number_in_use";
+            code: "bad_request" | "conflict" | "forbidden" | "internal_error" | "invoice_has_payments" | "invoice_not_draft" | "invoice_not_issued" | "not_acceptable" | "not_found" | "order_invoiced" | "order_not_open" | "outdated" | "payload_too_large" | "receipt_cancelled" | "request_timeout" | "storage_unavailable" | "unauthorized" | "unsupported_media_type" | "validation_failed" | "vat_number_in_use";
             errors?: components["schemas"]["FieldError"][] | null;
             /** Format: int64 */
             status: number;
@@ -1187,6 +1261,112 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    "list-cash-receipts": {
+        parameters: {
+            query?: {
+                search?: string;
+                status?: "active" | "all" | "cancelled";
+                from?: string;
+                to?: string;
+                sort?: "date" | "gross";
+                direction?: "asc" | "desc";
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashReceiptPage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "create-cash-receipt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashReceiptInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashReceipt"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "cancel-cash-receipt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelCashReceiptBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashReceipt"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     "get-company": {
         parameters: {
             query?: never;

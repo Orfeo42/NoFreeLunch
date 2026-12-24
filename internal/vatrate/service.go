@@ -36,7 +36,8 @@ const (
 		WHERE id = :id AND archived_at IS NOT NULL`
 	selectRateInUse = `SELECT EXISTS (SELECT 1 FROM products WHERE vat_rate_id = :id)
 		OR EXISTS (SELECT 1 FROM order_lines WHERE vat_rate_id = :id)
-		OR EXISTS (SELECT 1 FROM invoice_lines WHERE vat_rate_id = :id)`
+		OR EXISTS (SELECT 1 FROM invoice_lines WHERE vat_rate_id = :id)
+		OR EXISTS (SELECT 1 FROM cash_receipts WHERE vat_rate_id = :id)`
 )
 
 type VatRate struct {

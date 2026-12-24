@@ -10,7 +10,10 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/vatrate"
 )
 
-const rateKeyBase = 10
+const (
+	rateKeyBase = 10
+	wholeRate   = 10_000
+)
 
 type Line struct {
 	Quantity  amount.Quantity
@@ -36,6 +39,11 @@ type DocumentTotals struct {
 type Calculation struct {
 	LineNetCents []amount.Money
 	Totals       DocumentTotals
+}
+
+func IncludedVAT(gross amount.Money, percentage amount.Percentage) amount.Money {
+	divisor := wholeRate + int64(percentage)
+	return amount.Money((int64(gross)*int64(percentage) + divisor/2) / divisor)
 }
 
 func LineLocation(index int) string {

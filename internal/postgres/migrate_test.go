@@ -20,6 +20,7 @@ const (
 	checkTimeout         = 3 * time.Second
 	beforeLogoOutside    = 7
 	beforeIssuing        = 10
+	paymentsVersion      = 12
 )
 
 func emptyDatabase(t *testing.T) *sqlx.DB {
@@ -67,6 +68,8 @@ const (
 		"WHERE table_name = 'stock_movements' AND column_name = 'invoice_id')"
 	paymentsQuery = "SELECT to_regclass('payments') IS NOT NULL AND to_regclass('payments_invoice') IS NOT NULL " +
 		"AND to_regclass('invoice_balances') IS NOT NULL"
+	cashReceiptsQuery = "SELECT to_regclass('cash_receipts') IS NOT NULL " +
+		"AND to_regclass('cash_receipts_date') IS NOT NULL AND to_regclass('cash_receipts_vat_rate') IS NOT NULL"
 )
 
 func TestMigrate(t *testing.T) {
@@ -84,6 +87,7 @@ func TestMigrate(t *testing.T) {
 		assert.True(t, exists(t, db, ordersQuery))
 		assert.True(t, exists(t, db, invoicesQuery))
 		assert.True(t, exists(t, db, paymentsQuery))
+		assert.True(t, exists(t, db, cashReceiptsQuery))
 
 		provider, err := newProvider(db)
 		require.NoError(t, err)
@@ -99,6 +103,7 @@ func TestMigrate(t *testing.T) {
 		assert.False(t, exists(t, db, ordersQuery))
 		assert.False(t, exists(t, db, invoicesQuery))
 		assert.False(t, exists(t, db, paymentsQuery))
+		assert.False(t, exists(t, db, cashReceiptsQuery))
 
 		require.NoError(t, Migrate(t.Context(), db))
 		assert.True(t, exists(t, db, collationQuery))
@@ -111,6 +116,7 @@ func TestMigrate(t *testing.T) {
 		assert.True(t, exists(t, db, ordersQuery))
 		assert.True(t, exists(t, db, invoicesQuery))
 		assert.True(t, exists(t, db, paymentsQuery))
+		assert.True(t, exists(t, db, cashReceiptsQuery))
 	})
 
 	t.Run("down and up again with an issued invoice", func(t *testing.T) {
@@ -135,6 +141,29 @@ func TestMigrate(t *testing.T) {
 		assert.False(t, exists(t, db, issuingQuery))
 		require.NoError(t, Migrate(t.Context(), db))
 		assert.True(t, exists(t, db, issuingQuery))
+	})
+
+	t.Run("down to the payments keeps them final", func(t *testing.T) {
+		db := emptyDatabase(t)
+		require.NoError(t, Migrate(t.Context(), db))
+		_, err := db.ExecContext(t.Context(), `
+			INSERT INTO customers (kind, name) VALUES ('business', 'Acme Example');
+			INSERT INTO invoices (customer_id, invoice_date, due_date, net_cents, vat_cents, gross_cents)
+				VALUES (1, DATE '2026-03-10', DATE '2026-03-10', 1, 0, 1);
+			INSERT INTO payments (invoice_id, paid_on, amount_cents, method) VALUES (1, DATE '2026-03-10', 1, 'cash');`)
+		require.NoError(t, err)
+		provider, err := newProvider(db)
+		require.NoError(t, err)
+
+		_, err = provider.DownTo(t.Context(), paymentsVersion)
+		require.NoError(t, err)
+
+		assert.False(t, exists(t, db, cashReceiptsQuery))
+		_, err = db.ExecContext(t.Context(), "DELETE FROM payments")
+		require.ErrorContains(t, err, "payments can only be reversed once")
+		require.NoError(t, Migrate(t.Context(), db))
+		_, err = db.ExecContext(t.Context(), "DELETE FROM payments")
+		require.ErrorContains(t, err, "payments can only be reversed once")
 	})
 
 	t.Run("up twice", func(t *testing.T) {
