@@ -7,12 +7,14 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
 	"strconv"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
 	"github.com/Orfeo42/NoFreeLunch/internal/config"
@@ -51,7 +53,7 @@ func (s *Store) Put(ctx context.Context, key, mediaType string, content []byte) 
 		ContentType: aws.String(mediaType),
 	})
 	if err != nil {
-		return apperr.Wrap(errors.Join(apperr.ErrStorageUnavailable, err), "put object", slog.String("key", key))
+		return apperr.Wrap(errors.Join(failureCode(err), err), "put object", slog.String("key", key))
 	}
 	return nil
 }
@@ -64,14 +66,23 @@ func (s *Store) Get(ctx context.Context, key string) ([]byte, error) {
 		Key:    aws.String(key),
 	})
 	if err != nil {
-		return nil, apperr.Wrap(errors.Join(apperr.ErrStorageUnavailable, err), "get object", slog.String("key", key))
+		return nil, apperr.Wrap(errors.Join(failureCode(err), err), "get object", slog.String("key", key))
 	}
 	content, err := io.ReadAll(io.LimitReader(output.Body, maxObjectBytes+1))
 	if err := errors.Join(err, output.Body.Close()); err != nil {
 		return nil, apperr.Wrap(errors.Join(apperr.ErrStorageUnavailable, err), "read object", slog.String("key", key))
 	}
 	if len(content) > maxObjectBytes {
-		return nil, apperr.New(apperr.ErrStorageUnavailable, "object larger than the read limit", slog.String("key", key))
+		return nil, apperr.New(apperr.ErrInternal, "object larger than the read limit", slog.String("key", key))
 	}
 	return content, nil
+}
+
+func failureCode(err error) apperr.CodeError {
+	response, answered := errors.AsType[*smithyhttp.ResponseError](err)
+	if answered && response.HTTPStatusCode() >= http.StatusBadRequest &&
+		response.HTTPStatusCode() < http.StatusInternalServerError {
+		return apperr.ErrInternal
+	}
+	return apperr.ErrStorageUnavailable
 }

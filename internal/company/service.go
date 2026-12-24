@@ -86,11 +86,20 @@ type Company struct {
 	LogoVersion string `json:"logo_version" db:"logo_version"`
 }
 
-type Logo struct {
-	Content   []byte `db:"-"`
+type logoEntity struct {
 	ObjectKey string `db:"object_key"`
 	MediaType string `db:"media_type"`
 	SHA256    string `db:"sha256"`
+}
+
+func (e logoEntity) etag() string {
+	return `"` + e.SHA256 + `"`
+}
+
+type Logo struct {
+	logoEntity
+
+	Content []byte
 }
 
 type Service struct {
@@ -134,19 +143,27 @@ func (s *Service) Update(ctx context.Context, profile Profile, version int64) er
 }
 
 func (s *Service) Logo(ctx context.Context) (Logo, error) {
-	var logo Logo
-	err := s.db.GetContext(ctx, &logo, selectLogo)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Logo{}, apperr.New(apperr.ErrNotFound, "no company logo")
-	}
+	entity, err := s.logoEntity(ctx)
 	if err != nil {
-		return Logo{}, apperr.Wrap(err, "read company logo")
+		return Logo{}, err
 	}
-	logo.Content, err = s.store.Get(ctx, logo.ObjectKey)
+	content, err := s.store.Get(ctx, entity.ObjectKey)
 	if err != nil {
 		return Logo{}, apperr.Wrap(err, "load company logo")
 	}
-	return logo, nil
+	return Logo{logoEntity: entity, Content: content}, nil
+}
+
+func (s *Service) logoEntity(ctx context.Context) (logoEntity, error) {
+	var entity logoEntity
+	err := s.db.GetContext(ctx, &entity, selectLogo)
+	if errors.Is(err, sql.ErrNoRows) {
+		return logoEntity{}, apperr.New(apperr.ErrNotFound, "no company logo")
+	}
+	if err != nil {
+		return logoEntity{}, apperr.Wrap(err, "read company logo")
+	}
+	return entity, nil
 }
 
 func (s *Service) SaveLogo(ctx context.Context, mediaType string, content []byte) error {
@@ -155,7 +172,7 @@ func (s *Service) SaveLogo(ctx context.Context, mediaType string, content []byte
 	}
 	sum := sha256.Sum256(content)
 	checksum := hex.EncodeToString(sum[:])
-	logo := Logo{ObjectKey: logoKeyPrefix + checksum, MediaType: mediaType, SHA256: checksum}
+	logo := logoEntity{ObjectKey: logoKeyPrefix + checksum, MediaType: mediaType, SHA256: checksum}
 	if err := s.store.Put(ctx, logo.ObjectKey, mediaType, content); err != nil {
 		return apperr.Wrap(err, "upload company logo")
 	}

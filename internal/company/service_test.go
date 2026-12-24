@@ -395,7 +395,8 @@ func TestLogo(t *testing.T) {
 
 		_, err := company.NewService(db, storage.New(testserver.NewBucket(t))).Logo(t.Context())
 
-		require.ErrorIs(t, err, apperr.ErrStorageUnavailable)
+		require.ErrorIs(t, err, apperr.ErrInternal)
+		require.NotErrorIs(t, err, apperr.ErrStorageUnavailable)
 		require.NotErrorIs(t, err, apperr.ErrNotFound)
 	})
 }

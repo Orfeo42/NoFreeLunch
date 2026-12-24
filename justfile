@@ -15,34 +15,12 @@ check-env:
     fi
 
 [group('stack')]
-up: check-env && garage-bootstrap
+up: check-env
     docker compose up -d --wait
 
 [group('stack')]
 down: check-env
     docker compose down
-
-[private]
-garage-bootstrap: check-env
-    #!/usr/bin/env bash
-    set -euo pipefail
-    access_key_id="${S3_ACCESS_KEY_ID:?}"
-    secret_access_key="${S3_SECRET_ACCESS_KEY:?}"
-    bucket="${S3_BUCKET:?}"
-    garage=(docker compose exec -T garage /garage)
-    layout="$("${garage[@]}" layout show)"
-    if [[ "${layout}" == *"Current cluster layout version: 0"* ]]; then
-        node_id="$("${garage[@]}" node id -q)"
-        "${garage[@]}" layout assign -z dev -c 1G "${node_id}"
-        "${garage[@]}" layout apply --version 1
-    fi
-    if ! "${garage[@]}" key info "${access_key_id}" >/dev/null 2>&1; then
-        "${garage[@]}" key import --yes -n "${bucket}-key" "${access_key_id}" "${secret_access_key}" >/dev/null
-    fi
-    if ! "${garage[@]}" bucket info "${bucket}" >/dev/null 2>&1; then
-        "${garage[@]}" bucket create "${bucket}"
-    fi
-    "${garage[@]}" bucket allow --read --write "${bucket}" --key "${access_key_id}"
 
 [group('app')]
 build:

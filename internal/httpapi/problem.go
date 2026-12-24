@@ -201,7 +201,7 @@ func logRejection(ctx huma.Context, _ string, body any) (any, error) {
 		return body, nil
 	}
 	causes := takeCauses(model)
-	slog.LogAttrs(ctx.Context(), failureLevel(ctx.Context(), model.Status), "request rejected", append(causes,
+	slog.LogAttrs(ctx.Context(), failureLevel(ctx.Context(), model.Code, model.Status), "request rejected", append(causes,
 		slog.String("operation_id", ctx.Operation().OperationID),
 		slog.Int("status", model.Status))...)
 	return model, nil
@@ -217,11 +217,14 @@ func takeCauses(model *problem) []slog.Attr {
 	return []slog.Attr{slog.Any("causes", model.causes)}
 }
 
-func failureLevel(ctx context.Context, status int) slog.Level {
-	if status >= http.StatusInternalServerError && !errors.Is(ctx.Err(), context.Canceled) {
-		return slog.LevelError
+func failureLevel(ctx context.Context, code apperr.CodeError, status int) slog.Level {
+	if status < http.StatusInternalServerError || errors.Is(ctx.Err(), context.Canceled) {
+		return slog.LevelInfo
 	}
-	return slog.LevelInfo
+	if code == apperr.ErrStorageUnavailable {
+		return slog.LevelWarn
+	}
+	return slog.LevelError
 }
 
 func writeProblem(ctx context.Context, w http.ResponseWriter, status int) {

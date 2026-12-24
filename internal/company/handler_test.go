@@ -249,6 +249,35 @@ func TestRegister(t *testing.T) {
 		assert.Equal(t, http.StatusOK, update.Code)
 	})
 
+	t.Run("answers not modified without the storage", func(t *testing.T) {
+		testutil.CaptureLogs(t)
+		require.NoError(t, reset(t, db).SaveLogo(t.Context(), "image/png", pngImage(t, side, side)))
+		broken, _ := httpapi.New("test", company.NewService(db, unreachableStore(t)).Register)
+		etag := `"` + strings.TrimPrefix(logoKey(pngImage(t, side, side)), "company-logo/") + `"`
+		conditional := func(value string) *httptest.ResponseRecorder {
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, logoPath, nil)
+			request.Header.Set("If-None-Match", value)
+			response := httptest.NewRecorder()
+			broken.ServeHTTP(response, request)
+			return response
+		}
+
+		exact := conditional(etag)
+		weak := conditional("W/" + etag)
+		listed := conditional(`"other", ` + etag)
+		star := conditional("*")
+		other := conditional(`"other"`)
+
+		assert.Equal(t, http.StatusNotModified, exact.Code)
+		assert.Empty(t, exact.Body.Bytes())
+		assert.Equal(t, etag, exact.Header().Get("ETag"))
+		assert.Equal(t, "private, no-cache", exact.Header().Get("Cache-Control"))
+		assert.Equal(t, http.StatusNotModified, weak.Code)
+		assert.Equal(t, http.StatusNotModified, listed.Code)
+		assert.Equal(t, http.StatusNotModified, star.Code)
+		assertProblem(t, other, http.StatusServiceUnavailable, "storage_unavailable")
+	})
+
 	t.Run("answers a problem when the database is gone", func(t *testing.T) {
 		testutil.CaptureLogs(t)
 		closed := testdb.New(t)

@@ -86,7 +86,28 @@ func TestPut(t *testing.T) {
 		cfg := testserver.NewBucket(t)
 		cfg.Bucket = "missing"
 
-		require.ErrorIs(t, storage.New(cfg).Put(t.Context(), key, mediaType, nil), apperr.ErrStorageUnavailable)
+		err := storage.New(cfg).Put(t.Context(), key, mediaType, nil)
+
+		require.ErrorIs(t, err, apperr.ErrInternal)
+		require.NotErrorIs(t, err, apperr.ErrStorageUnavailable)
+	})
+
+	t.Run("wrong secret", func(t *testing.T) {
+		cfg := testserver.NewBucket(t)
+		cfg.SecretAccessKey = "wrong"
+
+		err := storage.New(cfg).Put(t.Context(), key, mediaType, nil)
+
+		require.ErrorIs(t, err, apperr.ErrInternal)
+		require.NotErrorIs(t, err, apperr.ErrStorageUnavailable)
+	})
+
+	t.Run("storage that fails", func(t *testing.T) {
+		store := storage.New(answering(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+
+		require.ErrorIs(t, store.Put(t.Context(), key, mediaType, nil), apperr.ErrStorageUnavailable)
 	})
 
 	t.Run("unreachable storage", func(t *testing.T) {
@@ -110,7 +131,8 @@ func TestGet(t *testing.T) {
 	t.Run("missing key", func(t *testing.T) {
 		_, err := storage.New(testserver.NewBucket(t)).Get(t.Context(), key)
 
-		require.ErrorIs(t, err, apperr.ErrStorageUnavailable)
+		require.ErrorIs(t, err, apperr.ErrInternal)
+		require.NotErrorIs(t, err, apperr.ErrStorageUnavailable)
 		require.NotErrorIs(t, err, apperr.ErrNotFound)
 	})
 
@@ -130,7 +152,7 @@ func TestGet(t *testing.T) {
 
 		_, err := store.Get(t.Context(), key)
 
-		require.ErrorIs(t, err, apperr.ErrStorageUnavailable)
+		require.ErrorIs(t, err, apperr.ErrInternal)
 	})
 
 	t.Run("body cut short", func(t *testing.T) {

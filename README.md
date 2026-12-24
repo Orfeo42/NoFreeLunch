@@ -22,7 +22,7 @@ just up
 just run
 ```
 
-`just up` starts PostgreSQL and [Garage](https://garagehq.deuxfleurs.fr), the S3 object storage of the images, and creates the Garage layout, key and bucket when they are missing. A `.env` made before the `S3_*` and `GARAGE_*` variables needs them copied from `.env.example`. `just run` applies the pending migrations, then serves the application. With `WEB_DIR` unset, as in `.env.example`, only the API is served.
+`just up` starts PostgreSQL and [Garage](https://garagehq.deuxfleurs.fr), the S3 object storage of the images. Garage creates its layout, and the key and bucket of the `S3_*` variables, when it starts. A `.env` made before the `S3_*` and `GARAGE_*` variables needs them copied from `.env.example`. `just run` applies the pending migrations, then serves the application. With `WEB_DIR` unset, as in `.env.example`, only the API is served.
 
 ## Web interface
 
@@ -77,7 +77,7 @@ The health port must not be exposed publicly.
 | `S3_SECRET_ACCESS_KEY` | yes | | Secret of the access key |
 | `S3_BUCKET` | yes | | Bucket of the images |
 
-`GARAGE_RPC_SECRET` and `GARAGE_ADMIN_TOKEN` are read by Garage in the compose stack, not by the application. The values in `.env.example` are for local use only.
+`GARAGE_RPC_SECRET` is read by Garage in the compose stack, not by the application. The values in `.env.example` are for local use only.
 
 ## Images
 
@@ -97,7 +97,7 @@ The binary takes one optional argument:
 
 | Recipe | What it does |
 | --- | --- |
-| `just up` | Starts PostgreSQL and Garage, waits until they are healthy, and creates the Garage layout, key and bucket if missing; it can be run again |
+| `just up` | Starts PostgreSQL and Garage and waits until they are healthy and the bucket exists |
 | `just down` | Stops them, the data volumes are kept |
 | `just build` | Builds `bin/nofreelunch` |
 | `just run` | Applies the pending migrations, then runs the application |
