@@ -1,34 +1,32 @@
 package health_test
 
 import (
-	"bytes"
-	"context"
-	"errors"
-	"log/slog"
+	"database/sql"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Orfeo42/NoFreeLunch/internal/health"
+	"github.com/Orfeo42/NoFreeLunch/internal/testutil"
 )
 
-var errDown = errors.New("connection refused on 10.0.0.1")
+const pingTimeout = 2 * time.Second
 
-type fakePinger struct {
-	err      error
-	deadline time.Duration
-}
-
-func (p *fakePinger) PingContext(ctx context.Context) error {
-	if deadline, ok := ctx.Deadline(); ok {
-		p.deadline = time.Until(deadline)
-	}
-	return p.err
+func pool(t *testing.T, port uint16) *sql.DB {
+	t.Helper()
+	address := net.JoinHostPort(testutil.Loopback, strconv.Itoa(int(port)))
+	db, err := sql.Open("pgx", "postgres://"+address+"/billing?sslmode=disable")
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	return db
 }
 
 func get(t *testing.T, handler http.Handler, path string) *httptest.ResponseRecorder {
@@ -38,40 +36,36 @@ func get(t *testing.T, handler http.Handler, path string) *httptest.ResponseReco
 	return recorder
 }
 
-func captureLogs(t *testing.T) *bytes.Buffer {
-	t.Helper()
-	logs := &bytes.Buffer{}
-	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewJSONHandler(logs, nil)))
-	t.Cleanup(func() { slog.SetDefault(previous) })
-	return logs
-}
-
 func TestHandler(t *testing.T) {
 	t.Run("healthz does not depend on the database", func(t *testing.T) {
-		response := get(t, health.NewHandler(&fakePinger{err: errDown}), "/healthz")
+		response := get(t, health.NewHandler(pool(t, testutil.FreePort(t))), "/healthz")
 
 		assert.Equal(t, http.StatusOK, response.Code)
-	})
-
-	t.Run("readyz is ok when the ping succeeds within its timeout", func(t *testing.T) {
-		pinger := &fakePinger{}
-
-		response := get(t, health.NewHandler(pinger), "/readyz")
-
-		assert.Equal(t, http.StatusOK, response.Code)
-		assert.InDelta(t, 2*time.Second, pinger.deadline, float64(time.Second))
 	})
 
 	t.Run("readyz hides the cause and logs it once", func(t *testing.T) {
-		logs := captureLogs(t)
+		db := pool(t, testutil.FreePort(t))
+		logs := testutil.CaptureLogs(t)
 
-		response := get(t, health.NewHandler(&fakePinger{err: errDown}), "/readyz")
+		response := get(t, health.NewHandler(db), "/readyz")
 
 		assert.Equal(t, http.StatusServiceUnavailable, response.Code)
 		assert.Empty(t, response.Body.String())
 		require.Equal(t, 1, strings.Count(logs.String(), "\n"))
 		assert.Contains(t, logs.String(), `"level":"WARN"`)
-		assert.Contains(t, logs.String(), errDown.Error())
+		assert.Contains(t, logs.String(), "connection refused")
+	})
+
+	t.Run("readyz gives up on a silent database after the ping timeout", func(t *testing.T) {
+		silent, port := testutil.Listen(t, 0)
+		t.Cleanup(func() { require.NoError(t, silent.Close()) })
+		db := pool(t, port)
+		testutil.CaptureLogs(t)
+		begin := time.Now()
+
+		response := get(t, health.NewHandler(db), "/readyz")
+
+		assert.Equal(t, http.StatusServiceUnavailable, response.Code)
+		assert.InDelta(t, pingTimeout, time.Since(begin), float64(time.Second))
 	})
 }

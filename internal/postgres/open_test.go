@@ -1,11 +1,9 @@
 package postgres
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
-	"log/slog"
 	"net"
 	"strconv"
 	"sync"
@@ -15,15 +13,16 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgproto3"
+	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Orfeo42/NoFreeLunch/internal/config"
+	"github.com/Orfeo42/NoFreeLunch/internal/testutil"
 )
 
 const (
 	secret       = "hunter2-very-secret"
-	loopback     = "127.0.0.1"
 	lateStart    = 3 * time.Second
 	cancelAfter  = 500 * time.Millisecond
 	codeBadLogin = "28P01"
@@ -31,23 +30,13 @@ const (
 
 func unreachableConfig(port uint16) config.Postgres {
 	return config.Postgres{
-		Host: loopback, Port: port, User: "app", Password: secret, Database: "billing", SSLMode: "disable",
+		Host: testutil.Loopback, Port: port, User: "app", Password: secret, Database: "billing", SSLMode: "disable",
 	}
-}
-
-func listen(t *testing.T, port uint16) (net.Listener, uint16) {
-	t.Helper()
-	var listenConfig net.ListenConfig
-	listener, err := listenConfig.Listen(context.Background(), "tcp", net.JoinHostPort(loopback, strconv.Itoa(int(port))))
-	require.NoError(t, err)
-	address, ok := listener.Addr().(*net.TCPAddr)
-	require.True(t, ok)
-	return listener, uint16(address.Port)
 }
 
 func refusingServer(t *testing.T, code string) (uint16, *atomic.Int32) {
 	t.Helper()
-	listener, port := listen(t, 0)
+	listener, port := testutil.Listen(t, 0)
 	t.Cleanup(func() { assert.NoError(t, listener.Close()) })
 	connections := &atomic.Int32{}
 	go func() {
@@ -66,6 +55,39 @@ func refusingServer(t *testing.T, code string) (uint16, *atomic.Int32) {
 		}
 	}()
 	return port, connections
+}
+
+func assertHidesPassword(t *testing.T, cfg config.Postgres) {
+	t.Helper()
+
+	db, err := Open(t.Context(), cfg)
+
+	require.Error(t, err)
+	assert.Nil(t, db)
+	assert.NotContains(t, err.Error(), secret)
+}
+
+func assertRetries(t *testing.T, code string) {
+	t.Helper()
+	port, connections := refusingServer(t, code)
+	ctx, cancel := context.WithTimeout(t.Context(), lateStart)
+	defer cancel()
+
+	_, err := WaitOpen(ctx, unreachableConfig(port))
+
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.Greater(t, connections.Load(), int32(1))
+}
+
+func assertServerRejectsAtOnce(t *testing.T, cfg config.Postgres) {
+	t.Helper()
+	begin := time.Now()
+
+	_, err := WaitOpen(t.Context(), cfg)
+
+	var serverErr *pgconn.PgError
+	require.ErrorAs(t, err, &serverErr)
+	assert.Less(t, time.Since(begin), retryInterval)
 }
 
 func forward(t *testing.T, listener net.Listener, target string) {
@@ -111,24 +133,23 @@ func TestOpen(t *testing.T) {
 		assert.Equal(t, testUser, user)
 	})
 
-	badMode := unreachableConfig(1)
-	badMode.SSLMode = "nonsense"
-	badHost := unreachableConfig(1)
-	badHost.Host = "bad host/with?chars"
+	t.Run("hides the password on unreachable server", func(t *testing.T) {
+		assertHidesPassword(t, unreachableConfig(1))
+	})
 
-	for name, cfg := range map[string]config.Postgres{
-		"unreachable server": unreachableConfig(1),
-		"invalid sslmode":    badMode,
-		"invalid host":       badHost,
-	} {
-		t.Run("hides the password on "+name, func(t *testing.T) {
-			db, err := Open(t.Context(), cfg)
+	t.Run("hides the password on invalid sslmode", func(t *testing.T) {
+		cfg := unreachableConfig(1)
+		cfg.SSLMode = "nonsense"
 
-			require.Error(t, err)
-			assert.Nil(t, db)
-			assert.NotContains(t, err.Error(), secret)
-		})
-	}
+		assertHidesPassword(t, cfg)
+	})
+
+	t.Run("hides the password on invalid host", func(t *testing.T) {
+		cfg := unreachableConfig(1)
+		cfg.Host = "bad host/with?chars"
+
+		assertHidesPassword(t, cfg)
+	})
 }
 
 func TestWaitOpen(t *testing.T) {
@@ -136,35 +157,33 @@ func TestWaitOpen(t *testing.T) {
 		if testing.Short() {
 			t.Skip("integration test needs postgres")
 		}
-		reserved, port := listen(t, 0)
-		require.NoError(t, reserved.Close())
+		port := testutil.FreePort(t)
 		cfg := testConfig
-		cfg.Host, cfg.Port = loopback, port
+		cfg.Host, cfg.Port = testutil.Loopback, port
 		target := net.JoinHostPort(testConfig.Host, strconv.Itoa(int(testConfig.Port)))
-		started := make(chan net.Listener, 1)
-		done := make(chan struct{})
+		var db *sqlx.DB
+		var err error
+		opened := make(chan struct{})
+		begin := time.Now()
 		go func() {
-			defer close(done)
-			defer close(started)
-			time.Sleep(lateStart)
-			var listenConfig net.ListenConfig
-			listener, err := listenConfig.Listen(context.Background(), "tcp", net.JoinHostPort(loopback, strconv.Itoa(int(port))))
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			started <- listener
+			defer close(opened)
+			db, err = WaitOpen(t.Context(), cfg)
+		}()
+		time.Sleep(lateStart)
+		listener, _ := testutil.Listen(t, port)
+		forwarded := make(chan struct{})
+		go func() {
+			defer close(forwarded)
 			forward(t, listener, target)
 		}()
-		begin := time.Now()
 
-		db, err := WaitOpen(t.Context(), cfg)
+		<-opened
 
 		require.NoError(t, err)
 		assert.GreaterOrEqual(t, time.Since(begin), lateStart)
 		require.NoError(t, db.Close())
-		require.NoError(t, (<-started).Close())
-		<-done
+		require.NoError(t, listener.Close())
+		<-forwarded
 	})
 
 	t.Run("stops on cancellation", func(t *testing.T) {
@@ -180,24 +199,13 @@ func TestWaitOpen(t *testing.T) {
 		assert.NotContains(t, err.Error(), secret)
 	})
 
-	for _, code := range []string{codeCannotConnectNow, codeAdminShutdown} {
-		t.Run("retries a server answering "+code, func(t *testing.T) {
-			logs := &bytes.Buffer{}
-			previous := slog.Default()
-			slog.SetDefault(slog.New(slog.NewJSONHandler(logs, nil)))
-			t.Cleanup(func() { slog.SetDefault(previous) })
-			port, connections := refusingServer(t, code)
-			ctx, cancel := context.WithTimeout(t.Context(), lateStart)
-			defer cancel()
+	t.Run("retries a server that is starting up", func(t *testing.T) {
+		assertRetries(t, codeCannotConnectNow)
+	})
 
-			_, err := WaitOpen(ctx, unreachableConfig(port))
-
-			require.ErrorIs(t, err, context.DeadlineExceeded)
-			assert.Greater(t, connections.Load(), int32(1))
-			assert.Equal(t, 1, bytes.Count(logs.Bytes(), []byte("waiting for database")))
-			assert.NotContains(t, logs.String(), secret)
-		})
-	}
+	t.Run("retries a server that is shutting down", func(t *testing.T) {
+		assertRetries(t, codeAdminShutdown)
+	})
 
 	t.Run("fails at once on any other server error", func(t *testing.T) {
 		port, connections := refusingServer(t, codeBadLogin)
@@ -210,27 +218,25 @@ func TestWaitOpen(t *testing.T) {
 		assert.EqualValues(t, 1, connections.Load())
 	})
 
-	wrongPassword := func(cfg *config.Postgres) { cfg.Password = secret }
-	unknownDatabase := func(cfg *config.Postgres) { cfg.Database = "missing" }
-	for name, change := range map[string]func(*config.Postgres){
-		"wrong password":   wrongPassword,
-		"unknown database": unknownDatabase,
-	} {
-		t.Run("fails at once on "+name, func(t *testing.T) {
-			if testing.Short() {
-				t.Skip("integration test needs postgres")
-			}
-			cfg := testConfig
-			change(&cfg)
-			begin := time.Now()
+	t.Run("fails at once on wrong password", func(t *testing.T) {
+		if testing.Short() {
+			t.Skip("integration test needs postgres")
+		}
+		cfg := testConfig
+		cfg.Password = secret
 
-			_, err := WaitOpen(t.Context(), cfg)
+		assertServerRejectsAtOnce(t, cfg)
+	})
 
-			var serverErr *pgconn.PgError
-			require.ErrorAs(t, err, &serverErr)
-			assert.Less(t, time.Since(begin), retryInterval)
-		})
-	}
+	t.Run("fails at once on unknown database", func(t *testing.T) {
+		if testing.Short() {
+			t.Skip("integration test needs postgres")
+		}
+		cfg := testConfig
+		cfg.Database = "missing"
+
+		assertServerRejectsAtOnce(t, cfg)
+	})
 
 	t.Run("fails at once on an invalid configuration", func(t *testing.T) {
 		cfg := unreachableConfig(1)

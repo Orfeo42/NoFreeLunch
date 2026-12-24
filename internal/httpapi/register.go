@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -19,24 +20,25 @@ func Register[I, O any](api huma.API, op huma.Operation, handler func(context.Co
 		}
 
 		kind, _ := errors.AsType[apperr.KindError](err)
-		problem, known := map[apperr.KindError]huma.ErrorModel{
-			apperr.ErrNotFound:     {Status: http.StatusNotFound, Detail: "Elemento non trovato"},
-			apperr.ErrValidation:   {Status: http.StatusUnprocessableEntity, Detail: "Dati non validi"},
-			apperr.ErrConflict:     {Status: http.StatusConflict, Detail: "Operazione in conflitto con i dati esistenti"},
-			apperr.ErrUnauthorized: {Status: http.StatusUnauthorized, Detail: "Accesso richiesto"},
-			apperr.ErrForbidden:    {Status: http.StatusForbidden, Detail: "Operazione non consentita"},
-		}[kind]
-		if !known {
-			problem = huma.ErrorModel{Status: http.StatusInternalServerError, Detail: internalDetail}
-		}
-		if public := apperr.PublicMessage(err); public != "" {
-			problem.Detail = public
-		}
+		status := cmp.Or(map[apperr.KindError]int{
+			apperr.ErrNotFound:     http.StatusNotFound,
+			apperr.ErrValidation:   http.StatusUnprocessableEntity,
+			apperr.ErrConflict:     http.StatusConflict,
+			apperr.ErrUnauthorized: http.StatusUnauthorized,
+			apperr.ErrForbidden:    http.StatusForbidden,
+		}[kind], http.StatusInternalServerError)
+		detail := cmp.Or(apperr.PublicMessage(err), defaultDetail(status))
 
-		response := huma.NewError(problem.Status, problem.Detail)
-		statusErr, passThrough := errors.AsType[huma.StatusError](err)
-		if passThrough {
+		var response huma.StatusError = &handledError{&huma.ErrorModel{
+			Title:  http.StatusText(status),
+			Status: status,
+			Detail: detail,
+		}}
+		if statusErr, ok := errors.AsType[huma.StatusError](err); ok {
 			response = statusErr
+			if model, ok := errors.AsType[*huma.ErrorModel](statusErr); ok {
+				response = &handledError{model}
+			}
 		}
 
 		level := slog.LevelInfo
@@ -48,8 +50,8 @@ func Register[I, O any](api huma.API, op huma.Operation, handler func(context.Co
 			slog.String("operation_id", op.OperationID),
 			slog.Int("status", response.GetStatus()))...)
 
-		if passThrough {
-			return nil, err
+		if headersErr, ok := errors.AsType[huma.HeadersError](err); ok {
+			return nil, huma.ErrorWithHeaders(response, headersErr.GetHeaders())
 		}
 		return nil, response
 	})

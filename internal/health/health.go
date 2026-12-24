@@ -2,6 +2,7 @@ package health
 
 import (
 	"context"
+	"database/sql"
 	"log/slog"
 	"net/http"
 	"time"
@@ -9,11 +10,7 @@ import (
 
 const pingTimeout = 2 * time.Second
 
-type Pinger interface {
-	PingContext(ctx context.Context) error
-}
-
-func NewHandler(db Pinger) http.Handler {
+func NewHandler(db *sql.DB) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)

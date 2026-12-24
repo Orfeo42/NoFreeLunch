@@ -1,11 +1,10 @@
 package httpapi_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,12 +16,18 @@ import (
 
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
 	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
+	"github.com/Orfeo42/NoFreeLunch/internal/testutil"
 )
 
 const (
 	version  = "1.2.3"
 	probe    = "/api/v1/probe"
 	internal = "Errore interno, riprova più tardi"
+
+	bodyLimit     = 64
+	streamedBytes = 64 * 1024
+	jsonType      = "application/json"
+	privateValue  = "private-request-value"
 )
 
 var errSecret = errors.New("password authentication failed for billing")
@@ -62,13 +67,78 @@ func get(ctx context.Context, handler http.Handler, path string) *httptest.Respo
 	return recorder
 }
 
-func captureLogs(t *testing.T) *bytes.Buffer {
+func rejecting(api huma.API) {
+	httpapi.Register(api, huma.Operation{OperationID: "probe", Method: http.MethodPost, Path: "/probe", MaxBodyBytes: bodyLimit},
+		func(context.Context, *struct{ Body probeBody }) (*probeOutput, error) {
+			return &probeOutput{Body: probeBody{Value: "ok"}}, nil
+		})
+}
+
+func streamingThenPanicking(api huma.API) {
+	httpapi.Register(api, huma.Operation{OperationID: "probe", Method: http.MethodGet, Path: "/probe"},
+		func(context.Context, *struct{}) (*huma.StreamResponse, error) {
+			return &huma.StreamResponse{Body: func(ctx huma.Context) {
+				ctx.SetStatus(http.StatusOK)
+				_, err := ctx.BodyWriter().Write(make([]byte, streamedBytes))
+				if err != nil {
+					panic(err)
+				}
+				panic(errSecret)
+			}}, nil
+		})
+}
+
+func assertHandledError(t *testing.T, err error, status int, detail, level string) {
 	t.Helper()
-	logs := &bytes.Buffer{}
-	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewJSONHandler(logs, nil)))
-	t.Cleanup(func() { slog.SetDefault(previous) })
-	return logs
+	logs := testutil.CaptureLogs(t)
+	handler, _ := httpapi.New(version, failing(err))
+
+	response := get(t.Context(), handler, probe)
+
+	assert.Equal(t, status, response.Code)
+	assert.Equal(t, detail, decodeProblem(t, response).Detail)
+	assert.NotContains(t, response.Body.String(), errSecret.Error())
+	require.Equal(t, 1, strings.Count(logs.String(), "\n"))
+	assert.Contains(t, logs.String(), `"msg":"request failed"`)
+	assert.Contains(t, logs.String(), `"level":"`+level+`"`)
+	assert.Contains(t, logs.String(), `"operation_id":"probe"`)
+}
+
+func assertRejected(t *testing.T, contentType, body string, status int, detail string) huma.ErrorModel {
+	t.Helper()
+	logs := testutil.CaptureLogs(t)
+	handler, _ := httpapi.New(version, rejecting)
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, probe, strings.NewReader(body))
+	request.Header.Set("Content-Type", contentType)
+	response := httptest.NewRecorder()
+
+	handler.ServeHTTP(response, request)
+
+	assert.Equal(t, status, response.Code)
+	problem := decodeProblem(t, response)
+	assert.Equal(t, detail, problem.Detail)
+	require.Equal(t, 1, strings.Count(logs.String(), "\n"))
+	assert.Contains(t, logs.String(), `"level":"INFO"`)
+	assert.Contains(t, logs.String(), `"msg":"request rejected"`)
+	assert.Contains(t, logs.String(), `"operation_id":"probe"`)
+	assert.NotContains(t, logs.String(), privateValue)
+	return problem
+}
+
+func assertNotFound(t *testing.T, method, path string) {
+	t.Helper()
+	handler, _ := httpapi.New(version)
+	response := httptest.NewRecorder()
+
+	handler.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), method, path, nil))
+
+	assert.Equal(t, http.StatusNotFound, response.Code)
+	assert.Equal(t, "Elemento non trovato", decodeProblem(t, response).Detail)
+}
+
+func assertNotPublished(t *testing.T, handler http.Handler, path string) {
+	t.Helper()
+	assert.Equal(t, http.StatusNotFound, get(t.Context(), handler, path).Code)
 }
 
 func decodeProblem(t *testing.T, response *httptest.ResponseRecorder) huma.ErrorModel {
@@ -97,50 +167,96 @@ func TestNew(t *testing.T) {
 		assert.Contains(t, spec.Paths, probe)
 	})
 
-	for _, path := range []string{"/openapi.json", "/openapi.yaml", "/docs", "/schemas/versionBody.json", "/api/v1/openapi.json"} {
-		t.Run("does not publish "+path, func(t *testing.T) {
-			assert.Equal(t, http.StatusNotFound, get(t.Context(), handler, path).Code)
-		})
-	}
+	t.Run("does not publish the json document", func(t *testing.T) {
+		assertNotPublished(t, handler, "/openapi.json")
+	})
+
+	t.Run("does not publish the yaml document", func(t *testing.T) {
+		assertNotPublished(t, handler, "/openapi.yaml")
+	})
+
+	t.Run("does not publish the docs", func(t *testing.T) {
+		assertNotPublished(t, handler, "/docs")
+	})
+
+	t.Run("does not publish the schemas", func(t *testing.T) {
+		assertNotPublished(t, handler, "/schemas/versionBody.json")
+	})
+
+	t.Run("does not publish the document under the base path", func(t *testing.T) {
+		assertNotPublished(t, handler, "/api/v1/openapi.json")
+	})
+
+	t.Run("answers an unmatched api path with a problem", func(t *testing.T) {
+		assertNotFound(t, http.MethodGet, "/api/v1/missing")
+	})
+
+	t.Run("answers a wrong method with a problem", func(t *testing.T) {
+		assertNotFound(t, http.MethodDelete, "/api/v1/version")
+	})
+
+	t.Run("leaves paths outside the api alone", func(t *testing.T) {
+		response := get(t.Context(), handler, "/missing")
+
+		assert.Equal(t, http.StatusNotFound, response.Code)
+		assert.Contains(t, response.Header().Get("Content-Type"), "text/plain")
+	})
 }
 
 func TestRegisterErrors(t *testing.T) {
-	cases := []struct {
-		name   string
-		err    error
-		status int
-		detail string
-		level  string
-	}{
-		{"not found", apperr.Wrap(apperr.ErrNotFound, "load"), http.StatusNotFound, "Elemento non trovato", "INFO"},
-		{"validation", apperr.ErrValidation, http.StatusUnprocessableEntity, "Dati non validi", "INFO"},
-		{"conflict", apperr.ErrConflict, http.StatusConflict, "Operazione in conflitto con i dati esistenti", "INFO"},
-		{"unauthorized", apperr.ErrUnauthorized, http.StatusUnauthorized, "Accesso richiesto", "INFO"},
-		{"forbidden", apperr.ErrForbidden, http.StatusForbidden, "Operazione non consentita", "INFO"},
-		{"public message", apperr.Wrap(apperr.New(apperr.ErrConflict, "Cliente già presente"), "save"), http.StatusConflict, "Cliente già presente", "INFO"},
-		{"unknown error", apperr.Wrap(errSecret, "query"), http.StatusInternalServerError, internal, "ERROR"},
-		{"unknown kind", apperr.KindError("odd"), http.StatusInternalServerError, internal, "ERROR"},
-		{"huma error", huma.Error400BadRequest("bad"), http.StatusBadRequest, "bad", "INFO"},
-		{"wrapped huma error", apperr.Wrap(huma.Error503ServiceUnavailable("later"), "call"), http.StatusServiceUnavailable, "later", "ERROR"},
-	}
-	for _, testCase := range cases {
-		t.Run(testCase.name, func(t *testing.T) {
-			logs := captureLogs(t)
-			handler, _ := httpapi.New(version, failing(testCase.err))
+	t.Run("not found", func(t *testing.T) {
+		assertHandledError(t, apperr.Wrap(apperr.ErrNotFound, "load"), http.StatusNotFound, "Elemento non trovato", "INFO")
+	})
 
-			response := get(t.Context(), handler, probe)
+	t.Run("validation", func(t *testing.T) {
+		assertHandledError(t, apperr.ErrValidation, http.StatusUnprocessableEntity, "Dati non validi", "INFO")
+	})
 
-			assert.Equal(t, testCase.status, response.Code)
-			assert.Equal(t, testCase.detail, decodeProblem(t, response).Detail)
-			assert.NotContains(t, response.Body.String(), errSecret.Error())
-			require.Equal(t, 1, strings.Count(logs.String(), "\n"))
-			assert.Contains(t, logs.String(), `"level":"`+testCase.level+`"`)
-			assert.Contains(t, logs.String(), `"operation_id":"probe"`)
-		})
-	}
+	t.Run("conflict", func(t *testing.T) {
+		assertHandledError(t, apperr.ErrConflict, http.StatusConflict, "Operazione in conflitto con i dati esistenti", "INFO")
+	})
+
+	t.Run("unauthorized", func(t *testing.T) {
+		assertHandledError(t, apperr.ErrUnauthorized, http.StatusUnauthorized, "Accesso richiesto", "INFO")
+	})
+
+	t.Run("forbidden", func(t *testing.T) {
+		assertHandledError(t, apperr.ErrForbidden, http.StatusForbidden, "Operazione non consentita", "INFO")
+	})
+
+	t.Run("public message", func(t *testing.T) {
+		assertHandledError(t, apperr.Wrap(apperr.New(apperr.ErrConflict, "Cliente già presente"), "save"), http.StatusConflict, "Cliente già presente", "INFO")
+	})
+
+	t.Run("unknown error", func(t *testing.T) {
+		assertHandledError(t, apperr.Wrap(errSecret, "query"), http.StatusInternalServerError, internal, "ERROR")
+	})
+
+	t.Run("unknown kind", func(t *testing.T) {
+		assertHandledError(t, apperr.KindError("odd"), http.StatusInternalServerError, internal, "ERROR")
+	})
+
+	t.Run("huma error", func(t *testing.T) {
+		assertHandledError(t, huma.Error400BadRequest("bad"), http.StatusBadRequest, "bad", "INFO")
+	})
+
+	t.Run("wrapped huma error", func(t *testing.T) {
+		assertHandledError(t, apperr.Wrap(huma.Error503ServiceUnavailable("later"), "call"), http.StatusServiceUnavailable, "later", "ERROR")
+	})
+
+	t.Run("keeps the headers of an error", func(t *testing.T) {
+		testutil.CaptureLogs(t)
+		err := huma.ErrorWithHeaders(apperr.ErrForbidden, http.Header{"Retry-After": {"1"}})
+		handler, _ := httpapi.New(version, failing(err))
+
+		response := get(t.Context(), handler, probe)
+
+		assert.Equal(t, http.StatusForbidden, response.Code)
+		assert.Equal(t, "1", response.Header().Get("Retry-After"))
+	})
 
 	t.Run("a gone client is not an error", func(t *testing.T) {
-		logs := captureLogs(t)
+		logs := testutil.CaptureLogs(t)
 		handler, _ := httpapi.New(version, failing(errSecret))
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
@@ -154,7 +270,7 @@ func TestRegisterErrors(t *testing.T) {
 
 func TestRecovery(t *testing.T) {
 	t.Run("answers a static 500 and logs once", func(t *testing.T) {
-		logs := captureLogs(t)
+		logs := testutil.CaptureLogs(t)
 		handler, _ := httpapi.New(version, panicking(errSecret))
 
 		response := get(t.Context(), handler, probe)
@@ -175,21 +291,50 @@ func TestRecovery(t *testing.T) {
 		})
 	})
 
-	t.Run("leaves a started response alone", func(t *testing.T) {
-		captureLogs(t)
-		handler, _ := httpapi.New(version, func(api huma.API) {
-			httpapi.Register(api, huma.Operation{OperationID: "probe", Method: http.MethodGet, Path: "/probe"},
-				func(context.Context, *struct{}) (*huma.StreamResponse, error) {
-					return &huma.StreamResponse{Body: func(ctx huma.Context) {
-						ctx.SetStatus(http.StatusAccepted)
-						panic(errSecret)
-					}}, nil
-				})
-		})
+	t.Run("cuts the connection of a started response", func(t *testing.T) {
+		logs := testutil.CaptureLogs(t)
+		handler, _ := httpapi.New(version, streamingThenPanicking)
+		server := httptest.NewServer(handler)
+		defer server.Close()
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+probe, nil)
+		require.NoError(t, err)
 
-		response := get(t.Context(), handler, probe)
+		response, err := server.Client().Do(request)
+		require.NoError(t, err)
+		_, readErr := io.ReadAll(response.Body)
+		require.NoError(t, response.Body.Close())
+		server.Close()
 
-		assert.Equal(t, http.StatusAccepted, response.Code)
-		assert.Empty(t, response.Body.String())
+		assert.Equal(t, http.StatusOK, response.StatusCode)
+		require.ErrorIs(t, readErr, io.ErrUnexpectedEOF)
+		assert.Equal(t, 1, strings.Count(logs.String(), `"msg":"request panicked"`))
+	})
+}
+
+func TestRejections(t *testing.T) {
+	t.Run("invalid body keeps the error list", func(t *testing.T) {
+		problem := assertRejected(t, jsonType, `{"value":1}`, http.StatusUnprocessableEntity, "Dati non validi")
+
+		require.Len(t, problem.Errors, 1)
+		assert.Equal(t, "body.value", problem.Errors[0].Location)
+		assert.Equal(t, "expected string", problem.Errors[0].Message)
+	})
+
+	t.Run("invalid value is not logged", func(t *testing.T) {
+		assertRejected(t, jsonType, `{"value":"ok","`+privateValue+`":1}`, http.StatusUnprocessableEntity, "Dati non validi")
+	})
+
+	t.Run("malformed body", func(t *testing.T) {
+		assertRejected(t, jsonType, `{`, http.StatusBadRequest, "Richiesta non leggibile")
+	})
+
+	t.Run("unsupported media type", func(t *testing.T) {
+		assertRejected(t, "text/csv", privateValue, http.StatusUnsupportedMediaType, "Formato della richiesta non supportato")
+	})
+
+	t.Run("too large body", func(t *testing.T) {
+		body := `{"value":"` + strings.Repeat("a", bodyLimit) + `"}`
+
+		assertRejected(t, jsonType, body, http.StatusRequestEntityTooLarge, "Richiesta troppo grande")
 	})
 }

@@ -91,7 +91,7 @@ func serve(ctx context.Context) error {
 	api, _ := httpapi.New(cfg.Version)
 	err = server.Run(ctx,
 		server.New(cfg.HTTPPort, api),
-		server.New(cfg.HealthPort, health.NewHandler(db)))
+		server.New(cfg.HealthPort, health.NewHandler(db.DB)))
 	return errors.Join(err, apperr.Wrap(db.Close(), "close database"))
 }
 

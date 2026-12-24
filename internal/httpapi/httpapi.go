@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -14,9 +13,9 @@ import (
 )
 
 const (
-	title          = "NoFreeLunch"
-	basePath       = "/api/v1"
-	internalDetail = "Errore interno, riprova più tardi"
+	title        = "NoFreeLunch"
+	basePath     = "/api/v1"
+	fallbackPath = "/api/"
 )
 
 type Registrar func(api huma.API)
@@ -56,6 +55,7 @@ func New(version string, registrars ...Registrar) (http.Handler, *huma.OpenAPI) 
 	cfg.DocsPath = ""
 	cfg.SchemasPath = ""
 	cfg.CreateHooks = nil
+	cfg.Transformers = append(cfg.Transformers, translateRejection)
 	api := humago.New(mux, cfg)
 	group := huma.NewGroup(api, basePath)
 
@@ -66,6 +66,9 @@ func New(version string, registrars ...Registrar) (http.Handler, *huma.OpenAPI) 
 	for _, register := range registrars {
 		register(group)
 	}
+	mux.HandleFunc(fallbackPath, func(w http.ResponseWriter, r *http.Request) {
+		writeProblem(r.Context(), w, http.StatusNotFound)
+	})
 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -82,17 +85,9 @@ func New(version string, registrars ...Registrar) (http.Handler, *huma.OpenAPI) 
 				slog.String("panic", fmt.Sprint(recovered)),
 				slog.String("stack", string(debug.Stack())))
 			if tracked.written {
-				return
+				panic(http.ErrAbortHandler)
 			}
-			w.Header().Set("Content-Type", "application/problem+json")
-			w.WriteHeader(http.StatusInternalServerError)
-			if err := json.NewEncoder(w).Encode(&huma.ErrorModel{
-				Title:  http.StatusText(http.StatusInternalServerError),
-				Status: http.StatusInternalServerError,
-				Detail: internalDetail,
-			}); err != nil {
-				slog.LogAttrs(ctx, slog.LevelInfo, "panic response not written", slog.Any("error", err))
-			}
+			writeProblem(ctx, w, http.StatusInternalServerError)
 		}()
 		mux.ServeHTTP(tracked, r)
 	})

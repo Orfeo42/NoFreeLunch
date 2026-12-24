@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"context"
 	"io"
-	"log/slog"
-	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -18,23 +16,13 @@ import (
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
+	"github.com/Orfeo42/NoFreeLunch/internal/testutil"
 )
 
 const (
 	waitFor = 15 * time.Second
 	tick    = 50 * time.Millisecond
 )
-
-func freePort(t *testing.T) string {
-	t.Helper()
-	var config net.ListenConfig
-	listener, err := config.Listen(t.Context(), "tcp", ":0")
-	require.NoError(t, err)
-	address, ok := listener.Addr().(*net.TCPAddr)
-	require.True(t, ok)
-	require.NoError(t, listener.Close())
-	return strconv.Itoa(address.Port)
-}
 
 func answersOK(ctx context.Context, url string) bool {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -48,13 +36,16 @@ func answersOK(ctx context.Context, url string) bool {
 	return response.Body.Close() == nil && response.StatusCode == http.StatusOK
 }
 
-func captureLogs(t *testing.T) *bytes.Buffer {
+func assertUsageError(t *testing.T, args ...string) {
 	t.Helper()
-	logs := &bytes.Buffer{}
-	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewJSONHandler(logs, nil)))
-	t.Cleanup(func() { slog.SetDefault(previous) })
-	return logs
+	require.ErrorIs(t, run(t.Context(), args, io.Discard), errUsage)
+}
+
+func assertNeedsConfiguration(t *testing.T, args ...string) {
+	t.Helper()
+	t.Setenv("POSTGRES_HOST", "")
+
+	require.ErrorContains(t, run(t.Context(), args, io.Discard), "load configuration")
 }
 
 func TestRun(t *testing.T) {
@@ -69,26 +60,25 @@ func TestRun(t *testing.T) {
 		assert.Contains(t, stdout.String(), "operationId: get-version")
 	})
 
-	for name, args := range map[string][]string{
-		"unknown command": {"rollback"},
-		"extra argument":  {"openapi", "now"},
-	} {
-		t.Run("refuses "+name, func(t *testing.T) {
-			require.ErrorIs(t, run(t.Context(), args, io.Discard), errUsage)
-		})
-	}
+	t.Run("refuses unknown command", func(t *testing.T) {
+		assertUsageError(t, "rollback")
+	})
 
-	for name, args := range map[string][]string{
-		"no argument":     nil,
-		"serve command":   {"serve"},
-		"migrate command": {"migrate"},
-	} {
-		t.Run(name+" needs the configuration", func(t *testing.T) {
-			t.Setenv("POSTGRES_HOST", "")
+	t.Run("refuses extra argument", func(t *testing.T) {
+		assertUsageError(t, "openapi", "now")
+	})
 
-			require.ErrorContains(t, run(t.Context(), args, io.Discard), "load configuration")
-		})
-	}
+	t.Run("no argument needs the configuration", func(t *testing.T) {
+		assertNeedsConfiguration(t)
+	})
+
+	t.Run("serve command needs the configuration", func(t *testing.T) {
+		assertNeedsConfiguration(t, "serve")
+	})
+
+	t.Run("migrate command needs the configuration", func(t *testing.T) {
+		assertNeedsConfiguration(t, "migrate")
+	})
 }
 
 func TestMigrateThenServe(t *testing.T) {
@@ -111,8 +101,8 @@ func TestMigrateThenServe(t *testing.T) {
 	t.Setenv("POSTGRES_SSLMODE", "disable")
 
 	t.Run("serve refuses pending migrations", func(t *testing.T) {
-		t.Setenv("HTTP_PORT", freePort(t))
-		t.Setenv("HEALTH_PORT", freePort(t))
+		t.Setenv("HTTP_PORT", strconv.Itoa(int(testutil.FreePort(t))))
+		t.Setenv("HEALTH_PORT", strconv.Itoa(int(testutil.FreePort(t))))
 
 		require.ErrorIs(t, run(t.Context(), []string{"serve"}, io.Discard), apperr.ErrConflict)
 	})
@@ -120,7 +110,7 @@ func TestMigrateThenServe(t *testing.T) {
 	t.Run("migrate ignores the server ports and logs once", func(t *testing.T) {
 		t.Setenv("HTTP_PORT", "not-a-port")
 		t.Setenv("HEALTH_PORT", "not-a-port")
-		logs := captureLogs(t)
+		logs := testutil.CaptureLogs(t)
 
 		require.NoError(t, run(t.Context(), []string{"migrate"}, io.Discard))
 
@@ -128,7 +118,7 @@ func TestMigrateThenServe(t *testing.T) {
 	})
 
 	t.Run("serve answers and stops on cancellation", func(t *testing.T) {
-		httpPort, healthPort := freePort(t), freePort(t)
+		httpPort, healthPort := strconv.Itoa(int(testutil.FreePort(t))), strconv.Itoa(int(testutil.FreePort(t)))
 		t.Setenv("HTTP_PORT", httpPort)
 		t.Setenv("HEALTH_PORT", healthPort)
 		ctx, cancel := context.WithCancel(t.Context())

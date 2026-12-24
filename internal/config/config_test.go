@@ -31,6 +31,17 @@ func expectedPostgres() config.Postgres {
 	}
 }
 
+func assertRefusesEmpty(t *testing.T, name string) {
+	t.Helper()
+	setRequired(t)
+	t.Setenv(name, "")
+
+	_, err := config.Load()
+
+	require.ErrorContains(t, err, name)
+	assert.NotContains(t, err.Error(), password)
+}
+
 func TestLoad(t *testing.T) {
 	t.Run("applies defaults", func(t *testing.T) {
 		setRequired(t)
@@ -62,17 +73,25 @@ func TestLoad(t *testing.T) {
 		assert.Equal(t, "disable", cfg.Postgres.SSLMode)
 	})
 
-	for _, name := range []string{"POSTGRES_HOST", "POSTGRES_PORT", "POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"} {
-		t.Run("refuses empty "+name, func(t *testing.T) {
-			setRequired(t)
-			t.Setenv(name, "")
+	t.Run("refuses empty POSTGRES_HOST", func(t *testing.T) {
+		assertRefusesEmpty(t, "POSTGRES_HOST")
+	})
 
-			_, err := config.Load()
+	t.Run("refuses empty POSTGRES_PORT", func(t *testing.T) {
+		assertRefusesEmpty(t, "POSTGRES_PORT")
+	})
 
-			require.ErrorContains(t, err, name)
-			assert.NotContains(t, err.Error(), password)
-		})
-	}
+	t.Run("refuses empty POSTGRES_USER", func(t *testing.T) {
+		assertRefusesEmpty(t, "POSTGRES_USER")
+	})
+
+	t.Run("refuses empty POSTGRES_PASSWORD", func(t *testing.T) {
+		assertRefusesEmpty(t, "POSTGRES_PASSWORD")
+	})
+
+	t.Run("refuses empty POSTGRES_DB", func(t *testing.T) {
+		assertRefusesEmpty(t, "POSTGRES_DB")
+	})
 
 	t.Run("refuses an invalid port without leaking the password", func(t *testing.T) {
 		setRequired(t)
