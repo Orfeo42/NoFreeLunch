@@ -190,7 +190,7 @@ describe("CompanyPage", () => {
     expect(nameField()).toBeRequired();
     expect(field("Partita IVA")).toHaveValue("00000000000");
     expect(field("CAP")).toHaveValue("00000");
-    expect(screen.getByRole("combobox", { name: "Paese" })).toHaveValue("Italia");
+    expect(screen.getByRole("combobox", { name: "Paese" })).toHaveDisplayValue("Italia");
     expect(field("PEC")).toHaveAttribute("type", "email");
     expect(field("Telefono")).toHaveAttribute("type", "tel");
     expect(field("Sito web")).toHaveAttribute("type", "url");
@@ -212,8 +212,7 @@ describe("CompanyPage", () => {
     expect(server.sent).toEqual([]);
 
     await user.type(nameField(), "Ditta di Prova");
-    await user.click(screen.getByRole("combobox", { name: "Paese" }));
-    await user.click(screen.getByRole("option", { name: "Italia" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Paese" }), "Italia");
     await user.click(saveButton());
 
     await saved();
@@ -495,7 +494,7 @@ describe("CompanyPage", () => {
       await screen.findByRole("textbox", { name: "Name or business name" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 3, name: "Company details" })).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Country" })).toHaveValue("Italy");
+    expect(screen.getByRole("combobox", { name: "Country" })).toHaveDisplayValue("Italy");
     expect(screen.getByRole("button", { name: "Upload logo" })).toBeInTheDocument();
     expect(document.title).toBe("Company · Settings · NoFreeLunch");
   });

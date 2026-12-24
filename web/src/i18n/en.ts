@@ -116,7 +116,7 @@ export const english: typeof italian = {
     logo: "Logo",
     logoAlt: "Company logo",
     noLogo: "No logo",
-    logoHelp: "PNG or JPEG, at most 1 MB, at most 4000 x 4000 pixels.",
+    logoHelp: "PNG or JPEG, at most 1 MB, at most 2000 x 2000 pixels.",
     uploadLogo: "Upload logo",
     replaceLogo: "Replace logo",
     removeLogo: "Remove logo",
@@ -131,7 +131,6 @@ export const english: typeof italian = {
     city: "City",
     province: "Province",
     country: "Country",
-    noCountry: "No country found",
   },
   recordForm: {
     reloadTitle: "Reload the data?",

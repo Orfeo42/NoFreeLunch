@@ -1,4 +1,4 @@
-import { Select, SimpleGrid, Stack, TextInput } from "@mantine/core";
+import { NativeSelect, SimpleGrid, Stack, TextInput } from "@mantine/core";
 import type { UseFormReturnType } from "@mantine/form";
 import { useMemo } from "react";
 import type { JSX } from "react";
@@ -13,6 +13,8 @@ type Props<Values> = {
 export const AddressFields = <Values,>({ form, path }: Props<Values>): JSX.Element => {
   const { t, i18n } = useTranslation();
   const options = useMemo(() => countries(i18n.language), [i18n.language]);
+  const { value, ...country } = form.getInputProps(`${path}.country`) as { value: string };
+  const listed = options.some((option) => option.value === value);
 
   return (
     <Stack gap="md">
@@ -21,16 +23,12 @@ export const AddressFields = <Values,>({ form, path }: Props<Values>): JSX.Eleme
         <TextInput {...form.getInputProps(`${path}.postal_code`)} label={t("address.postalCode")} />
         <TextInput {...form.getInputProps(`${path}.city`)} label={t("address.city")} />
         <TextInput {...form.getInputProps(`${path}.province`)} label={t("address.province")} />
-        <Select
-          {...form.getInputProps(`${path}.country`)}
+        <NativeSelect
+          {...country}
+          value={value}
           label={t("address.country")}
-          data={options}
-          searchable
+          data={listed ? options : [{ value, label: value }, ...options]}
           required
-          allowDeselect={false}
-          selectFirstOptionOnChange
-          autoSelectOnBlur
-          nothingFoundMessage={t("address.noCountry")}
         />
       </SimpleGrid>
     </Stack>

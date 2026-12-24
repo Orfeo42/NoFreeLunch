@@ -9,10 +9,14 @@ import { testRender } from "./testRender";
 
 const LONG = 30;
 
-const Harness = (): JSX.Element => {
+type Props = {
+  country?: string;
+};
+
+const Harness = ({ country = "IT" }: Props): JSX.Element => {
   const form = useForm({
     initialValues: {
-      billing: { street: "Via di Prova 1", postal_code: "", city: "", province: "", country: "IT" },
+      billing: { street: "Via di Prova 1", postal_code: "", city: "", province: "", country },
     },
   });
 
@@ -25,16 +29,14 @@ const Harness = (): JSX.Element => {
 };
 
 describe("AddressFields", () => {
-  it("edits the address under the path and picks a country by searching its name", async () => {
+  it("edits the address under the path and picks a country", async () => {
     const user = userEvent.setup();
     testRender(<Harness />);
 
     await user.type(screen.getByRole("textbox", { name: "CAP" }), "00000");
     const country = screen.getByRole("combobox", { name: "Paese" });
-    expect(country).toHaveValue("Italia");
-    await user.clear(country);
-    await user.type(country, "Franc");
-    await user.click(screen.getByRole("option", { name: "Francia" }));
+    expect(country).toHaveDisplayValue("Italia");
+    await user.selectOptions(country, "Francia");
 
     expect(screen.getByRole("status")).toHaveTextContent(
       '{"street":"Via di Prova 1","postal_code":"00000","city":"","province":"","country":"FR"}',
@@ -55,27 +57,22 @@ describe("AddressFields", () => {
 
   it("keeps the country while tabbing through it", async () => {
     const user = userEvent.setup();
-    testRender(<Harness />);
+    testRender(<Harness country="DE" />);
 
     await user.click(screen.getByRole("textbox", { name: "Provincia" }));
     await user.tab();
-    expect(screen.getByRole("combobox", { name: "Paese" })).toHaveFocus();
+    const country = screen.getByRole("combobox", { name: "Paese" });
+    expect(country).toHaveFocus();
     await user.tab();
 
-    expect(screen.getByRole("status")).toHaveTextContent('"country":"IT"');
+    expect(screen.getByRole("status")).toHaveTextContent('"country":"DE"');
+    expect(country).toHaveDisplayValue("Germania");
   });
 
-  it("takes the matching country when the name is typed and the field is left", async () => {
-    const user = userEvent.setup();
-    testRender(<Harness />);
+  it.each(["", "XX"])("shows the country %j as it is when the list does not have it", (code) => {
+    testRender(<Harness country={code} />);
 
-    const country = screen.getByRole("combobox", { name: "Paese" });
-    await user.clear(country);
-    await user.type(country, "Francia");
-    await user.tab();
-
-    expect(screen.getByRole("status")).toHaveTextContent('"country":"FR"');
-    expect(country).toHaveValue("Francia");
+    expect(screen.getByRole("combobox", { name: "Paese" })).toHaveValue(code);
   });
 
   it("is translated in English", async () => {
@@ -83,6 +80,6 @@ describe("AddressFields", () => {
     testRender(<Harness />);
 
     expect(screen.getByRole("textbox", { name: "Postal code" })).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Country" })).toHaveValue("Italy");
+    expect(screen.getByRole("combobox", { name: "Country" })).toHaveDisplayValue("Italy");
   });
 });

@@ -138,7 +138,7 @@ export const italian = {
     logo: "Logo",
     logoAlt: "Logo aziendale",
     noLogo: "Nessun logo",
-    logoHelp: "PNG o JPEG, al massimo 1 MB, al massimo 4000 x 4000 pixel.",
+    logoHelp: "PNG o JPEG, al massimo 1 MB, al massimo 2000 x 2000 pixel.",
     uploadLogo: "Carica logo",
     replaceLogo: "Sostituisci logo",
     removeLogo: "Rimuovi logo",
@@ -153,7 +153,6 @@ export const italian = {
     city: "Città",
     province: "Provincia",
     country: "Paese",
-    noCountry: "Nessun paese trovato",
   },
   recordForm: {
     reloadTitle: "Ricaricare i dati?",
