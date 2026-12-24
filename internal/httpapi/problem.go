@@ -15,7 +15,15 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
 )
 
-const bodyLocation = "body"
+const (
+	bodyLocation = "body"
+	formLocation = "form"
+
+	bodyRequiredMessage      = "request body is required"
+	fileRequiredMessage      = "File required"
+	filesRequiredMessage     = "At least one file is required"
+	parameterMissingTemplate = "required %s parameter is missing"
+)
 
 type problem struct {
 	Title  string              `json:"title"`
@@ -70,16 +78,21 @@ func newProblem(status int, message string, errs ...error) huma.StatusError {
 		if !ok {
 			detail = &huma.ErrorDetail{Message: err.Error()}
 		}
-		fields = append(fields, toFieldError(detail))
+		field := toFieldError(detail)
+		fields = append(fields, field)
 
 		cause := detail.Message
 		if _, undecoded := detail.Value.(string); undecoded && detail.Location == bodyLocation {
 			cause = "body not decodable"
 		}
 		if detail.Location != "" {
-			cause = toFieldError(detail).Location + ": " + cause
+			cause = field.Location + ": " + cause
 		}
 		causes = append(causes, cause)
+	}
+	if status == http.StatusBadRequest && message == bodyRequiredMessage {
+		fields = append(fields, apperr.FieldError{Location: bodyLocation, Code: apperr.FieldRequired})
+		causes = append(causes, bodyLocation+": "+message)
 	}
 	return &problem{
 		Title:   http.StatusText(status),
@@ -97,13 +110,8 @@ func toFieldError(detail *huma.ErrorDetail) apperr.FieldError {
 		field.Location = parentLocation(detail)
 		return field
 	}
-	prefix, suffix, _ := strings.Cut(validation.MsgExpectedRequiredProperty, "%s")
-	if rest, found := strings.CutPrefix(detail.Message, prefix); found {
-		if name, found := strings.CutSuffix(rest, suffix); found {
-			field.Location += "." + name
-			field.Code = apperr.FieldRequired
-			return field
-		}
+	if location, missing := missingLocation(detail); missing {
+		return apperr.FieldError{Location: location, Code: apperr.FieldRequired}
 	}
 	for _, format := range []string{
 		validation.MsgExpectedMinimumNumber,
@@ -117,6 +125,30 @@ func toFieldError(detail *huma.ErrorDetail) apperr.FieldError {
 		}
 	}
 	return field
+}
+
+func missingLocation(detail *huma.ErrorDetail) (string, bool) {
+	switch detail.Message {
+	case validation.MsgExpectedPropertyNameInObject:
+		return detail.Location, true
+	case fileRequiredMessage, filesRequiredMessage:
+		return formLocation + "." + detail.Location, true
+	}
+	prefix, suffix, _ := strings.Cut(validation.MsgExpectedRequiredProperty, "%s")
+	if rest, found := strings.CutPrefix(detail.Message, prefix); found {
+		if name, found := strings.CutSuffix(rest, suffix); found {
+			return detail.Location + "." + name, true
+		}
+	}
+	prefix, rest, _ := strings.Cut(validation.MsgExpectedDependentRequiredProperty, "%s")
+	separator, _, _ := strings.Cut(rest, "%s")
+	if rest, found := strings.CutPrefix(detail.Message, prefix); found {
+		if name, _, found := strings.Cut(rest, separator); found {
+			return detail.Location + "." + name, true
+		}
+	}
+	prefix, suffix, _ = strings.Cut(parameterMissingTemplate, "%s")
+	return detail.Location, strings.HasPrefix(detail.Message, prefix) && strings.HasSuffix(detail.Message, suffix)
 }
 
 func parentLocation(detail *huma.ErrorDetail) string {
