@@ -481,6 +481,25 @@ describe("new customer", () => {
 });
 
 describe("customer record", () => {
+  it("keeps the order of the cards and the related cards outside the form", async () => {
+    await openRecord("/customers/1");
+    const form = screen.getByRole("form", { name: "Scheda cliente" });
+    await screen.findByRole("region", { name: "Fatture" });
+
+    expect(screen.getAllByRole("heading", { level: 3 }).map((card) => card.textContent)).toEqual([
+      "Dati",
+      "Indirizzo",
+      "Contatti",
+      "Pagamento",
+      "Note",
+      "Ordini",
+      "Fatture",
+    ]);
+    expect(within(form).getByRole("region", { name: "Note" })).toHaveAttribute("data-wide");
+    expect(within(form).queryByRole("region", { name: "Ordini" })).not.toBeInTheDocument();
+    expect(within(form).queryByRole("region", { name: "Fatture" })).not.toBeInTheDocument();
+  });
+
   it("edits a customer and keeps empty terms as none", async () => {
     const user = userEvent.setup();
     server.customers = [customer(1, { name: "Alfa", payment_terms_days: 15 })];

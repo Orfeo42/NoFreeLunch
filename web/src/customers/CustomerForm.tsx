@@ -15,6 +15,8 @@ import { AddressFields } from "../ui/AddressFields";
 import { addressRules } from "../ui/addressRules";
 import { ArchiveActions } from "../ui/ArchiveActions";
 import type { ArchiveAction } from "../ui/ArchiveActions";
+import { CARD_COLUMNS } from "../ui/cardColumns";
+import { CardGrid } from "../ui/CardGrid";
 import { PageHeader } from "../ui/PageHeader";
 import { RecordForm } from "../ui/RecordForm";
 import { recordKey } from "../ui/recordState";
@@ -140,7 +142,7 @@ export const CustomerForm = ({ customer, query }: Props): JSX.Element => {
   return (
     <>
       <PageHeader title={creating ? t("customersPage.newCustomer") : customer.name} />
-      <Stack gap="lg" maw="40rem">
+      <Stack gap="lg">
         {creating ? null : (
           <ArchiveActions
             archived={customer.archived}
@@ -156,48 +158,48 @@ export const CustomerForm = ({ customer, query }: Props): JSX.Element => {
           label={t("customersPage.formLabel")}
           cancelPath={creating ? "/customers" : undefined}
         >
-          <TitledCard title={t("customersPage.data")}>
-            <Input.Wrapper label={t("customersPage.kind")} labelElement="div">
-              <div>
-                <SegmentedControl
-                  {...form.getInputProps("kind")}
-                  aria-label={t("customersPage.kind")}
-                  data={[
-                    { value: "business", label: t("customersPage.business") },
-                    { value: "person", label: t("customersPage.person") },
-                  ]}
+          <CardGrid>
+            <TitledCard title={t("customersPage.data")}>
+              <Input.Wrapper label={t("customersPage.kind")} labelElement="div">
+                <div>
+                  <SegmentedControl
+                    {...form.getInputProps("kind")}
+                    aria-label={t("customersPage.kind")}
+                    data={[
+                      { value: "business", label: t("customersPage.business") },
+                      { value: "person", label: t("customersPage.person") },
+                    ]}
+                  />
+                </div>
+              </Input.Wrapper>
+              <TextInput
+                {...form.getInputProps("name")}
+                label={t(
+                  form.values.kind === "person"
+                    ? "customersPage.personName"
+                    : "customersPage.businessName",
+                )}
+                required
+              />
+              <SimpleGrid type="container" cols={CARD_COLUMNS} spacing="md">
+                <TextInput
+                  {...form.getInputProps("vat_number")}
+                  label={t("customersPage.vatNumber")}
+                  autoCapitalize="characters"
+                  spellCheck={false}
                 />
-              </div>
-            </Input.Wrapper>
-            <TextInput
-              {...form.getInputProps("name")}
-              label={t(
-                form.values.kind === "person"
-                  ? "customersPage.personName"
-                  : "customersPage.businessName",
-              )}
-              required
-            />
-            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
-              <TextInput
-                {...form.getInputProps("vat_number")}
-                label={t("customersPage.vatNumber")}
-                autoCapitalize="characters"
-                spellCheck={false}
-              />
-              <TextInput
-                {...form.getInputProps("tax_code")}
-                label={t("customersPage.taxCode")}
-                autoCapitalize="characters"
-                spellCheck={false}
-              />
-            </SimpleGrid>
-          </TitledCard>
-          <TitledCard title={t("customersPage.address")}>
-            <AddressFields form={form} path="address" />
-          </TitledCard>
-          <TitledCard title={t("customersPage.contacts")}>
-            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+                <TextInput
+                  {...form.getInputProps("tax_code")}
+                  label={t("customersPage.taxCode")}
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                />
+              </SimpleGrid>
+            </TitledCard>
+            <TitledCard title={t("customersPage.address")}>
+              <AddressFields form={form} path="address" />
+            </TitledCard>
+            <TitledCard title={t("customersPage.contacts")}>
               <TextInput
                 {...form.getInputProps("email")}
                 label={t("customersPage.email")}
@@ -208,40 +210,40 @@ export const CustomerForm = ({ customer, query }: Props): JSX.Element => {
                 label={t("customersPage.phone")}
                 type="tel"
               />
-            </SimpleGrid>
-          </TitledCard>
-          <TitledCard title={t("customersPage.payment")}>
-            <WholeNumberInput
-              label={t("customersPage.terms")}
-              description={
-                typeof defaultDays === "number"
-                  ? t("customersPage.termsDefault", { count: defaultDays })
-                  : t("customersPage.termsHelp")
-              }
-              unit={t("customersPage.days", { count: days ?? 0 })}
-              value={form.values.payment_terms_days}
-              error={form.errors.payment_terms_days}
-              onChange={(value) => {
-                form.setFieldValue("payment_terms_days", value);
-              }}
-              data-path="payment_terms_days"
-            />
-          </TitledCard>
-          <TitledCard title={t("customersPage.notes")}>
-            <Textarea
-              {...form.getInputProps("notes")}
-              aria-label={t("customersPage.notes")}
-              autosize
-              minRows={NOTES_ROWS}
-            />
-          </TitledCard>
+            </TitledCard>
+            <TitledCard title={t("customersPage.payment")}>
+              <WholeNumberInput
+                label={t("customersPage.terms")}
+                description={
+                  typeof defaultDays === "number"
+                    ? t("customersPage.termsDefault", { count: defaultDays })
+                    : t("customersPage.termsHelp")
+                }
+                unit={t("customersPage.days", { count: days ?? 0 })}
+                value={form.values.payment_terms_days}
+                error={form.errors.payment_terms_days}
+                onChange={(value) => {
+                  form.setFieldValue("payment_terms_days", value);
+                }}
+                data-path="payment_terms_days"
+              />
+            </TitledCard>
+            <TitledCard title={t("customersPage.notes")} wide>
+              <Textarea
+                {...form.getInputProps("notes")}
+                aria-label={t("customersPage.notes")}
+                autosize
+                minRows={NOTES_ROWS}
+              />
+            </TitledCard>
+          </CardGrid>
         </RecordForm>
         {creating ? null : (
-          <>
+          <CardGrid>
             <CustomerOrders customerId={customer.id} archived={customer.archived} />
             <CustomerBalance customerId={customer.id} />
             <CustomerInvoices customerId={customer.id} archived={customer.archived} />
-          </>
+          </CardGrid>
         )}
       </Stack>
     </>

@@ -3,6 +3,7 @@ import type { UseFormReturnType } from "@mantine/form";
 import { useMemo } from "react";
 import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
+import { CARD_COLUMNS } from "./cardColumns";
 import { countries } from "./countries";
 
 type Props<Values> = {
@@ -19,7 +20,7 @@ export const AddressFields = <Values,>({ form, path }: Props<Values>): JSX.Eleme
   return (
     <Stack gap="md">
       <TextInput {...form.getInputProps(`${path}.street`)} label={t("address.street")} />
-      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+      <SimpleGrid type="container" cols={CARD_COLUMNS} spacing="md">
         <TextInput {...form.getInputProps(`${path}.postal_code`)} label={t("address.postalCode")} />
         <TextInput {...form.getInputProps(`${path}.city`)} label={t("address.city")} />
         <TextInput {...form.getInputProps(`${path}.province`)} label={t("address.province")} />

@@ -9,6 +9,8 @@ import type { components } from "../api/schema";
 import { i18n } from "../i18n/i18n";
 import { AddressFields } from "../ui/AddressFields";
 import { addressRules } from "../ui/addressRules";
+import { CARD_COLUMNS } from "../ui/cardColumns";
+import { CardGrid } from "../ui/CardGrid";
 import { RecordForm } from "../ui/RecordForm";
 import { TitledCard } from "../ui/TitledCard";
 import { useRecordForm } from "../ui/useRecordForm";
@@ -84,28 +86,28 @@ export const CompanyForm = ({ company, query }: Props): JSX.Element => {
 
   return (
     <RecordForm state={state} label={t("companyPage.formLabel")}>
-      <TitledCard title={t("companyPage.data")}>
-        <TextInput {...form.getInputProps("name")} label={t("companyPage.name")} required />
-        <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
-          <TextInput
-            {...form.getInputProps("vat_number")}
-            label={t("companyPage.vatNumber")}
-            autoCapitalize="characters"
-            spellCheck={false}
-          />
-          <TextInput
-            {...form.getInputProps("tax_code")}
-            label={t("companyPage.taxCode")}
-            autoCapitalize="characters"
-            spellCheck={false}
-          />
-        </SimpleGrid>
-      </TitledCard>
-      <TitledCard title={t("companyPage.address")}>
-        <AddressFields form={form} path="address" />
-      </TitledCard>
-      <TitledCard title={t("companyPage.contacts")}>
-        <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+      <CardGrid>
+        <TitledCard title={t("companyPage.data")}>
+          <TextInput {...form.getInputProps("name")} label={t("companyPage.name")} required />
+          <SimpleGrid type="container" cols={CARD_COLUMNS} spacing="md">
+            <TextInput
+              {...form.getInputProps("vat_number")}
+              label={t("companyPage.vatNumber")}
+              autoCapitalize="characters"
+              spellCheck={false}
+            />
+            <TextInput
+              {...form.getInputProps("tax_code")}
+              label={t("companyPage.taxCode")}
+              autoCapitalize="characters"
+              spellCheck={false}
+            />
+          </SimpleGrid>
+        </TitledCard>
+        <TitledCard title={t("companyPage.address")}>
+          <AddressFields form={form} path="address" />
+        </TitledCard>
+        <TitledCard title={t("companyPage.contacts")}>
           <TextInput {...form.getInputProps("email")} label={t("companyPage.email")} type="email" />
           <TextInput
             {...form.getInputProps("certified_email")}
@@ -118,17 +120,17 @@ export const CompanyForm = ({ company, query }: Props): JSX.Element => {
             label={t("companyPage.website")}
             type="url"
           />
-        </SimpleGrid>
-      </TitledCard>
-      <TitledCard title={t("companyPage.bank")}>
-        <TextInput {...form.getInputProps("bank_name")} label={t("companyPage.bankName")} />
-        <TextInput
-          {...form.getInputProps("iban")}
-          label={t("companyPage.iban")}
-          autoCapitalize="characters"
-          spellCheck={false}
-        />
-      </TitledCard>
+        </TitledCard>
+        <TitledCard title={t("companyPage.bank")}>
+          <TextInput {...form.getInputProps("bank_name")} label={t("companyPage.bankName")} />
+          <TextInput
+            {...form.getInputProps("iban")}
+            label={t("companyPage.iban")}
+            autoCapitalize="characters"
+            spellCheck={false}
+          />
+        </TitledCard>
+      </CardGrid>
     </RecordForm>
   );
 };

@@ -1,10 +1,10 @@
-import { Stack } from "@mantine/core";
 import { useDocumentTitle } from "@mantine/hooks";
 import { useQuery } from "@tanstack/react-query";
 import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
 import { api, ApiError } from "../api/client";
 import { APP_NAME } from "../appName";
+import { CardGrid } from "../ui/CardGrid";
 import { QueryState } from "../ui/QueryState";
 import { CompanyForm } from "./CompanyForm";
 import { LogoCard } from "./LogoCard";
@@ -27,10 +27,14 @@ export const CompanyPage = (): JSX.Element => {
   return (
     <QueryState query={company}>
       {(data) => (
-        <Stack gap="lg" maw="40rem">
-          <CompanyForm company={data} query={company} />
-          <LogoCard logoVersion={data.logo_version} />
-        </Stack>
+        <CardGrid>
+          <div data-wide>
+            <CompanyForm company={data} query={company} />
+          </div>
+          <div>
+            <LogoCard logoVersion={data.logo_version} />
+          </div>
+        </CardGrid>
       )}
     </QueryState>
   );
