@@ -16,10 +16,12 @@ import { DocumentTotals } from "../documents/DocumentTotals";
 import { DocumentView } from "../documents/DocumentView";
 import { useDocumentForm } from "../documents/useDocumentForm";
 import { useDocumentTotals } from "../documents/useDocumentTotals";
+import { useRefreshDocuments } from "../documents/useRefreshDocuments";
 import { i18n } from "../i18n/i18n";
-import { STOCK_KEY } from "../stock/queryKeys";
+import { OrderInvoices } from "../invoices/OrderInvoices";
 import { DateInput } from "../ui/DateInput";
 import { DateText } from "../ui/DateText";
+import { formatStockQuantity } from "../ui/format";
 import { PageHeader } from "../ui/PageHeader";
 import { RecordActions } from "../ui/RecordActions";
 import { RecordForm } from "../ui/RecordForm";
@@ -29,7 +31,7 @@ import { today } from "../ui/today";
 import { useOpenCreated } from "../ui/useOpenCreated";
 import { parseWholeNumber } from "../ui/wholeNumber";
 import { VAT_RATE_LIST_KEY } from "../vatRates/queryKeys";
-import { ORDER_LIST_KEY, ORDERS_KEY, orderNumber } from "./order";
+import { ORDERS_KEY, orderNumber } from "./order";
 import type { Order, OrderInput } from "./order";
 import { OrderStatusBadge } from "./OrderStatusBadge";
 
@@ -91,10 +93,7 @@ export const OrderForm = ({ order, query, rates }: Props): JSX.Element => {
     return customer > 0 ? String(customer) : "";
   });
 
-  const refresh = (): void => {
-    void queryClient.invalidateQueries({ queryKey: ORDER_LIST_KEY });
-    void queryClient.invalidateQueries({ queryKey: STOCK_KEY });
-  };
+  const refresh = useRefreshDocuments();
 
   const state = useDocumentForm<OrderValues, Order>({
     record: order,
@@ -134,18 +133,23 @@ export const OrderForm = ({ order, query, rates }: Props): JSX.Element => {
       }
     },
     onSaved: (saved) => {
-      refresh();
       if (creating) {
         openCreated(saved.id);
       }
+      refresh();
     },
     validate: RULES,
-    errorTexts: { expected_delivery_date: { invalid: t("documents.beforeDate") } },
+    errorTexts: {
+      expected_delivery_date: { invalid: t("documents.beforeDate") },
+      customer_id: { in_use: t("ordersPage.customerInUse") },
+      lines: { in_use: t("ordersPage.lineInUse") },
+    },
   });
   const { form, changeLine, addLine, removeLine } = state;
   const totals = useDocumentTotals(form.values.lines);
 
-  const readOnly = order.status !== "open" && !state.changed;
+  const editable = order.status !== "cancelled" && order.status !== "closed";
+  const readOnly = !editable && !state.changed;
   const view = useRef<HTMLDivElement>(null);
   const wasReadOnly = useRef(readOnly);
   useEffect(() => {
@@ -155,8 +159,8 @@ export const OrderForm = ({ order, query, rates }: Props): JSX.Element => {
     wasReadOnly.current = readOnly;
   }, [readOnly]);
 
-  const cancel = async (): Promise<Order> => {
-    const { data, response } = await api.POST("/api/v1/orders/{id}/cancel", {
+  const changeState = async (action: "cancel" | "close" | "reopen"): Promise<Order> => {
+    const { data, response } = await api.POST(`/api/v1/orders/{id}/${action}`, {
       params: { path: { id: order.id } },
     });
     if (data === undefined) {
@@ -165,8 +169,29 @@ export const OrderForm = ({ order, query, rates }: Props): JSX.Element => {
     return data;
   };
 
-  const actions =
-    order.status === "open"
+  const invoiced = order.lines.some((line) => Number(line.invoiced_quantity) > 0);
+  const remaining = order.lines.some((line) => Number(line.remaining_quantity) > 0);
+  const progress = new Map(
+    invoiced
+      ? order.lines.map((line) => [
+          line.id,
+          t("ordersPage.lineProgress", {
+            ordered: formatStockQuantity(line.quantity, line.unit),
+            invoiced: formatStockQuantity(line.invoiced_quantity, line.unit),
+            remaining: formatStockQuantity(line.remaining_quantity, line.unit),
+          }),
+        ])
+      : [],
+  );
+  const notes = new Map(
+    form.values.lines.flatMap((line) => {
+      const note = line.id === null ? undefined : progress.get(line.id);
+      return note === undefined ? [] : [[line.key, note]];
+    }),
+  );
+
+  const actions = [
+    ...(order.status === "open" || (order.status === "closed" && !invoiced)
       ? [
           {
             name: "cancel" as const,
@@ -178,7 +203,23 @@ export const OrderForm = ({ order, query, rates }: Props): JSX.Element => {
             },
           },
         ]
-      : [];
+      : []),
+    ...(order.status === "partly_invoiced"
+      ? [
+          {
+            name: "close" as const,
+            label: t("ordersPage.close"),
+            confirm: {
+              title: t("ordersPage.closeTitle"),
+              message: t("ordersPage.closeMessage"),
+            },
+          },
+        ]
+      : []),
+    ...(order.status === "closed"
+      ? [{ name: "reopen" as const, label: t("ordersPage.reopen") }]
+      : []),
+  ];
 
   return (
     <>
@@ -193,10 +234,18 @@ export const OrderForm = ({ order, query, rates }: Props): JSX.Element => {
           <RecordActions
             state={order.status}
             badge={<OrderStatusBadge status={order.status} />}
+            link={
+              editable && remaining
+                ? {
+                    label: t("ordersPage.createInvoice"),
+                    to: `/invoices/new?order=${String(order.id)}`,
+                  }
+                : undefined
+            }
             actions={actions}
             unsaved={state.changed || state.saving}
             blockedText={t("archive.blocked")}
-            send={cancel}
+            send={changeState}
             onDone={async (answer) => {
               await state.adopt(answer);
               refresh();
@@ -205,6 +254,7 @@ export const OrderForm = ({ order, query, rates }: Props): JSX.Element => {
         )}
         <Text role="status" size="sm">
           {order.status === "cancelled" ? t("ordersPage.cancelledNotice") : null}
+          {order.status === "closed" ? t("ordersPage.closedNotice") : null}
         </Text>
         {readOnly ? (
           <DocumentView
@@ -223,6 +273,7 @@ export const OrderForm = ({ order, query, rates }: Props): JSX.Element => {
             lines={order.lines}
             totals={order.totals}
             notes={order.notes}
+            lineNotes={progress}
           />
         ) : (
           <RecordForm
@@ -275,6 +326,7 @@ export const OrderForm = ({ order, query, rates }: Props): JSX.Element => {
               rates={rates}
               amounts={totals.amounts}
               errors={form.errors}
+              notes={notes}
               onChange={changeLine}
               onAdd={addLine}
               onRemove={removeLine}
@@ -282,6 +334,7 @@ export const OrderForm = ({ order, query, rates }: Props): JSX.Element => {
             <DocumentTotals {...totals} />
           </RecordForm>
         )}
+        {creating ? null : <OrderInvoices orderId={order.id} />}
       </Stack>
     </>
   );

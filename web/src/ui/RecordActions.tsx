@@ -3,6 +3,7 @@ import { useMutation } from "@tanstack/react-query";
 import { IconAlertCircle } from "@tabler/icons-react";
 import { useEffect, useEffectEvent, useRef } from "react";
 import type { JSX, ReactNode } from "react";
+import { Link } from "react-router";
 import { errorMessage } from "../api/errorMessage";
 import { ConfirmButton } from "./ConfirmButton";
 
@@ -15,6 +16,7 @@ export type RecordAction<A extends string> = {
 type Props<A extends string, T> = {
   state: string;
   badge?: ReactNode;
+  link?: { label: string; to: string };
   actions: readonly RecordAction<A>[];
   unsaved: boolean;
   blockedText: string;
@@ -25,6 +27,7 @@ type Props<A extends string, T> = {
 export const RecordActions = <A extends string, T>({
   state,
   badge,
+  link,
   actions,
   unsaved,
   blockedText,
@@ -53,7 +56,7 @@ export const RecordActions = <A extends string, T>({
   useEffect(() => {
     if (acted.current) {
       acted.current = false;
-      (element.current?.querySelector("button") ?? element.current)?.focus();
+      (element.current?.querySelector<HTMLElement>("button, a") ?? element.current)?.focus();
     }
   }, [state]);
 
@@ -61,6 +64,13 @@ export const RecordActions = <A extends string, T>({
     <Stack gap="sm">
       <Group ref={element} gap="sm" tabIndex={-1}>
         {badge}
+        {link === undefined ? null : unsaved ? (
+          <Button disabled>{link.label}</Button>
+        ) : (
+          <Button component={Link} to={link.to}>
+            {link.label}
+          </Button>
+        )}
         {actions.map((action) =>
           action.confirm === undefined ? (
             <Button
@@ -89,7 +99,7 @@ export const RecordActions = <A extends string, T>({
             />
           ),
         )}
-        {unsaved && actions.length > 0 ? (
+        {unsaved && (actions.length > 0 || link !== undefined) ? (
           <Text size="sm" c="dimmed">
             {blockedText}
           </Text>

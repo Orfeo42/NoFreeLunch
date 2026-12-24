@@ -15,6 +15,9 @@ type Props<Values> = {
   children: ReactNode;
   cancelPath?: string;
   unsavedElsewhere?: boolean;
+  supersededLink?: ReactNode;
+  reloadable?: boolean;
+  ready?: boolean;
 };
 
 export const RecordForm = <Values,>({
@@ -23,6 +26,9 @@ export const RecordForm = <Values,>({
   children,
   cancelPath,
   unsavedElsewhere = false,
+  supersededLink,
+  reloadable = true,
+  ready,
 }: Props<Values>): JSX.Element => {
   const { t } = useTranslation();
   const element = useRef<HTMLFormElement>(null);
@@ -42,15 +48,18 @@ export const RecordForm = <Values,>({
             <Alert color="orange" role="alert" icon={<IconAlertTriangle aria-hidden />}>
               <Stack gap="sm" align="flex-start">
                 <Text size="sm">{errorMessage(state.superseded)}</Text>
-                <ConfirmButton
-                  label={t("common.reload")}
-                  title={t("recordForm.reloadTitle")}
-                  message={t("recordForm.reloadMessage")}
-                  loading={state.reloading}
-                  onConfirm={() => {
-                    void reload();
-                  }}
-                />
+                {supersededLink}
+                {reloadable ? (
+                  <ConfirmButton
+                    label={t("common.reload")}
+                    title={t("recordForm.reloadTitle")}
+                    message={t("recordForm.reloadMessage")}
+                    loading={state.reloading}
+                    onConfirm={() => {
+                      void reload();
+                    }}
+                  />
+                ) : null}
               </Stack>
             </Alert>
           )}
@@ -65,6 +74,7 @@ export const RecordForm = <Values,>({
             saved={state.saved}
             onDiscard={state.discard}
             cancelPath={cancelPath}
+            ready={ready}
           />
         </Stack>
       </form>

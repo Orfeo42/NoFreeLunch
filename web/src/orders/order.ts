@@ -7,7 +7,14 @@ export type OrderInput = components["schemas"]["OrderInput"];
 export const ORDERS_KEY = ["orders"] as const;
 export const ORDER_LIST_KEY = [...ORDERS_KEY, "list"] as const;
 
-export const ORDER_STATUSES = ["all", "open", "cancelled"] as const;
+export const ORDER_STATUSES = [
+  "all",
+  "open",
+  "partly_invoiced",
+  "invoiced",
+  "closed",
+  "cancelled",
+] as const;
 
 export const NEW_ORDER: Order = {
   id: 0,

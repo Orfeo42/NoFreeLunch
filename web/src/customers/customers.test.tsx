@@ -76,7 +76,7 @@ const respond = async (request: Request): Promise<Response> => {
       ],
     });
   }
-  if (url.pathname === "/api/v1/orders") {
+  if (url.pathname === "/api/v1/orders" || url.pathname === "/api/v1/invoices") {
     return Response.json({ items: [], total: 0 });
   }
   if (!url.pathname.startsWith("/api/v1/customers")) {
@@ -198,6 +198,7 @@ describe("customer list", () => {
       "Home",
       "Clienti",
       "Ordini",
+      "Fatture",
       "Prodotti",
       "Magazzino",
       "Impostazioni",

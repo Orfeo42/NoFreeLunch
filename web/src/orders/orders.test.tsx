@@ -52,6 +52,8 @@ const line = (id: number, change: Partial<Line> = {}): Line => ({
   description: `Lavoro ${String(id)}`,
   quantity: "2",
   unit: "h",
+  invoiced_quantity: "0",
+  remaining_quantity: "2",
   net_unit_price: "10.00",
   vat_rate: RATE,
   net_cents: 2000,
@@ -131,6 +133,9 @@ const respond = async (request: Request): Promise<Response> => {
   if (path === "orders" && request.method === "GET") {
     server.queries.push(url.search);
     return Response.json({ items: server.summaries, total: server.summaries.length });
+  }
+  if (path === "invoices") {
+    return Response.json({ items: [], total: 0 });
   }
   if (path.startsWith("orders")) {
     if (request.method === "GET") {
@@ -266,7 +271,7 @@ describe("order list", () => {
     expect(server.queries.at(-1)).toBe(
       "?search=ab&status=cancelled&customer_id=1&from=2026-01-01&to=2026-02-28&sort=date&direction=desc&page=1&page_size=20",
     );
-    expect(screen.getByRole("radio", { name: "Annullati" })).toBeChecked();
+    expect(screen.getByRole("combobox", { name: "Stato" })).toHaveValue("cancelled");
     expect(screen.getByLabelText("Dal")).toHaveValue("2026-01-01");
     await waitFor(() => {
       expect(screen.getByRole("combobox", { name: "Cliente" })).toHaveValue("Alfa");
@@ -285,7 +290,7 @@ describe("order list", () => {
 
     await user.click(filtersButton("Filtri"));
     expect(filtersButton("Filtri")).toHaveAttribute("aria-expanded", "true");
-    await user.click(screen.getByRole("radio", { name: "Aperti" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Stato" }), "Aperti");
     await user.click(screen.getByRole("combobox", { name: "Cliente" }));
     await user.click(await screen.findByRole("option", { name: "Alfa" }));
     await user.type(screen.getByLabelText("Al"), "2026-04-30");

@@ -1,0 +1,155 @@
+import { Anchor, Stack, Text } from "@mantine/core";
+import { useDocumentTitle } from "@mantine/hooks";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { IconFileInvoice } from "@tabler/icons-react";
+import type { DataTableColumn } from "mantine-datatable";
+import type { JSX } from "react";
+import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
+import { api, ApiError } from "../api/client";
+import { APP_NAME } from "../appName";
+import { DocumentFilters } from "../documents/DocumentFilters";
+import { DOCUMENT_FILTERS } from "../documents/filterRules";
+import { orderNumber } from "../orders/order";
+import { Amount } from "../ui/Amount";
+import classes from "../ui/cells.module.css";
+import { DateText } from "../ui/DateText";
+import { ListPage } from "../ui/ListPage";
+import { NEW_ID } from "../ui/recordState";
+import { LIST_PAGE_SIZE, useListParams } from "../ui/useListParams";
+import { wideScreen } from "../ui/wideScreen";
+import { INVOICE_LIST_KEY } from "./invoice";
+import type { InvoiceSummary } from "./invoice";
+import { InvoiceStatusBadge } from "./InvoiceStatusBadge";
+
+const ICON_SIZE = 28;
+
+export const InvoicesPage = (): JSX.Element => {
+  const { t } = useTranslation();
+  useDocumentTitle(`${t("invoicesPage.title")} · ${APP_NAME}`);
+  const list = useListParams({
+    sorts: ["date", "due_date", "customer", "gross"],
+    direction: "desc",
+    filters: DOCUMENT_FILTERS,
+  });
+  const { search, sort, direction, page, filters } = list;
+  const invoices = useQuery({
+    queryKey: [...INVOICE_LIST_KEY, { search, sort, direction, page, ...filters }],
+    queryFn: async ({ signal }) => {
+      const { data, response } = await api.GET("/api/v1/invoices", {
+        params: {
+          query: {
+            search: search === "" ? undefined : search,
+            customer_id: filters.customer_id === "" ? undefined : Number(filters.customer_id),
+            from: filters.from === "" ? undefined : filters.from,
+            to: filters.to === "" ? undefined : filters.to,
+            sort,
+            direction,
+            page,
+            page_size: LIST_PAGE_SIZE,
+          },
+        },
+        signal,
+      });
+      if (data === undefined) {
+        throw new ApiError(response.status, null);
+      }
+      return data;
+    },
+    placeholderData: keepPreviousData,
+  });
+
+  const orderLink = (invoice: InvoiceSummary): JSX.Element | null =>
+    invoice.order_id === null ||
+    invoice.order_number === null ||
+    invoice.order_year === null ? null : (
+      <Anchor
+        component={Link}
+        to={`/orders/${String(invoice.order_id)}`}
+        inherit
+        onClick={(event) => {
+          event.stopPropagation();
+        }}
+      >
+        {orderNumber({ number: invoice.order_number, year: invoice.order_year })}
+      </Anchor>
+    );
+
+  const columns: DataTableColumn<InvoiceSummary>[] = [
+    {
+      accessor: "customer",
+      title: t("invoicesPage.customer"),
+      sortable: true,
+      cellsClassName: classes.wrap,
+      render: (invoice) => (
+        <Stack gap={4} align="flex-start">
+          <Text inherit>{invoice.customer_name}</Text>
+          <Text size="sm" c="dimmed" hiddenFrom="md">
+            <DateText value={invoice.date} />
+          </Text>
+          <Text size="sm" c="dimmed" hiddenFrom="md">
+            {t("invoicesPage.dueDate")}: <DateText value={invoice.due_date} />
+          </Text>
+          <Text size="sm" hiddenFrom="md">
+            {orderLink(invoice)}
+          </Text>
+          <Text component="div" hiddenFrom="md">
+            <InvoiceStatusBadge />
+          </Text>
+        </Stack>
+      ),
+    },
+    {
+      accessor: "order",
+      title: t("invoicesPage.order"),
+      visibleMediaQuery: wideScreen,
+      noWrap: true,
+      render: orderLink,
+    },
+    {
+      accessor: "date",
+      title: t("invoicesPage.date"),
+      sortable: true,
+      visibleMediaQuery: wideScreen,
+      render: (invoice) => <DateText value={invoice.date} />,
+    },
+    {
+      accessor: "due_date",
+      title: t("invoicesPage.dueDate"),
+      sortable: true,
+      visibleMediaQuery: wideScreen,
+      render: (invoice) => <DateText value={invoice.due_date} />,
+    },
+    {
+      accessor: "status",
+      title: t("invoicesPage.status"),
+      visibleMediaQuery: wideScreen,
+      render: () => <InvoiceStatusBadge />,
+    },
+    {
+      accessor: "gross",
+      title: t("invoicesPage.total"),
+      sortable: true,
+      textAlign: "right",
+      noWrap: true,
+      render: (invoice) => <Amount cents={invoice.gross_cents} />,
+    },
+  ];
+
+  return (
+    <ListPage
+      title={t("invoicesPage.title")}
+      newLabel={t("invoicesPage.newInvoice")}
+      newPath={`/invoices/${NEW_ID}`}
+      searchLabel={t("invoicesPage.search")}
+      emptyIcon={<IconFileInvoice size={ICON_SIZE} />}
+      emptyTitle={t("invoicesPage.emptyTitle")}
+      emptyText={t("invoicesPage.emptyText")}
+      filters={<DocumentFilters list={list} />}
+      list={list}
+      query={invoices}
+      columns={columns}
+      rowHref={(invoice) => `/invoices/${String(invoice.id)}`}
+    />
+  );
+};

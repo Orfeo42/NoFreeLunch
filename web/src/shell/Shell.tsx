@@ -1,10 +1,11 @@
-import { AppShell, Burger, Group, NavLink, Title } from "@mantine/core";
+import { AppShell, Burger, Group, NavLink, Title, VisuallyHidden } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Outlet, useLocation } from "react-router";
 import { APP_NAME } from "../appName";
+import { AnnounceContext } from "../ui/announce";
 import { CREATED_STATE } from "../ui/recordState";
 import { ColorSchemeControl } from "./ColorSchemeControl";
 import { SECTIONS } from "./sections";
@@ -22,6 +23,10 @@ export const Shell = (): JSX.Element => {
   const [opened, { toggle, close }] = useDisclosure(false);
   const main = useRef<HTMLElement>(null);
   const focusedPath = useRef(location.pathname);
+  const [announcement, setAnnouncement] = useState({ count: 0, message: "" });
+  const announce = useCallback((message: string): void => {
+    setAnnouncement(({ count }) => ({ count: count + 1, message }));
+  }, []);
 
   useEffect(() => {
     close();
@@ -97,7 +102,12 @@ export const Shell = (): JSX.Element => {
           className={classes.main}
           data-covered={opened || undefined}
         >
-          <Outlet />
+          <AnnounceContext value={announce}>
+            <Outlet />
+          </AnnounceContext>
+          <VisuallyHidden aria-live="polite">
+            <span key={announcement.count}>{announcement.message}</span>
+          </VisuallyHidden>
         </AppShell.Main>
       </AppShell>
     </>
