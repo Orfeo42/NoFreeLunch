@@ -829,6 +829,17 @@ func TestCreditRounding(t *testing.T) {
 	})
 }
 
+func assertNotOverCredited(t *testing.T, service *invoice.Service, source invoice.Invoice) {
+	t.Helper()
+	left := source.Totals.GrossCents
+	for _, note := range get(t, service, source.ID).CreditNotes {
+		if note.Status == invoice.StatusIssued {
+			left += note.GrossCents
+		}
+	}
+	assert.GreaterOrEqual(t, left, amount.Money(0))
+}
+
 func TestCreditedNetOfALine(t *testing.T) {
 	db := testdb.New(t)
 	tenPieces := func(t *testing.T) (*invoice.Service, invoice.Invoice) {
@@ -1006,6 +1017,7 @@ func assertProposed(t *testing.T, service *invoice.Service, source invoice.Invoi
 	require.NoError(t, err)
 
 	kept := create(t, service, noteOf(source, proposed(source.Lines[0], proposal, false)))
+	twin := create(t, service, noteOf(source, proposed(source.Lines[0], proposal, false)))
 	if goodsBack {
 		returnedDraft := create(t, service, noteOf(source, proposed(source.Lines[0], proposal, true)))
 		issued := issue(t, service, returnedDraft.ID, number.Number)
@@ -1013,6 +1025,10 @@ func assertProposed(t *testing.T, service *invoice.Service, source invoice.Invoi
 		number.Number++
 	}
 	issue(t, service, kept.ID, number.Number)
+	if _, err := service.Issue(t.Context(), twin.ID, number.Number+1, 1); err != nil {
+		require.ErrorIs(t, err, apperr.ErrValidation)
+	}
+	assertNotOverCredited(t, service, source)
 }
 
 func assertNothingProposed(t *testing.T, service *invoice.Service, source invoice.Invoice) {

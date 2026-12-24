@@ -385,14 +385,14 @@ func (l creditedLine) take(before takenByNote, line noteLine) (string, takenByNo
 		return "", before
 	}
 	room := full - l.CreditedNet - before.net
-	ceiling, price := l.ceiling()
-	limit := ceiling - before.quantity
+	most, _ := l.ceiling()
+	limit := most - before.quantity
 	after := takenByNote{quantity: before.quantity + line.Quantity, returned: before.returned, net: before.net + net}
 	if line.Returned {
 		limit = min(limit, l.Quantity-l.Returned-before.returned)
 		after.returned += line.Quantity
 	}
-	if line.Quantity > limit || (line.NetUnitPrice <= price && net > room) {
+	if line.Quantity > limit || net > room {
 		return ".quantity", after
 	}
 	return "", after
