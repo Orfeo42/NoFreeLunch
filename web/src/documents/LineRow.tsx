@@ -111,9 +111,7 @@ const Row = ({
                         product.net_unit_price,
                         i18n.resolvedLanguage ?? "it",
                       ),
-                      vat_rate_id: product.vat_rate.archived
-                        ? ""
-                        : String(product.vat_rate.id),
+                      vat_rate_id: product.vat_rate.archived ? "" : String(product.vat_rate.id),
                       picked_rate: product.vat_rate,
                     },
               );
