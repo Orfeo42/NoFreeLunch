@@ -195,6 +195,7 @@ func TestCreate(t *testing.T) {
 	})
 
 	t.Run("simultaneous creates get different numbers", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := reset(t, db)
 		numbers := make([]int64, writers)
 		failures := make([]error, writers)
@@ -273,6 +274,7 @@ func TestCreate(t *testing.T) {
 	})
 
 	t.Run("takes the percentage saved at the same moment", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := reset(t, db)
 		holder, err := db.BeginTxx(t.Context(), nil)
 		require.NoError(t, err)
@@ -406,6 +408,7 @@ func TestUpdate(t *testing.T) {
 	})
 
 	t.Run("cancelled at the same moment", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := reset(t, db)
 		created := create(t, service, dated(today))
 		holder, err := db.BeginTxx(t.Context(), nil)

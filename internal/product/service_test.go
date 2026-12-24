@@ -300,6 +300,7 @@ func TestCreate(t *testing.T) {
 	})
 
 	t.Run("same code created at the same moment", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := reset(t, db)
 		holder := begin(t, db, insertTaken)
 		done := make(chan error, 1)
@@ -315,6 +316,7 @@ func TestCreate(t *testing.T) {
 	})
 
 	t.Run("rate archived at the same moment", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := reset(t, db)
 		holder := begin(t, db, archiveRate)
 		done := make(chan error, 1)
@@ -330,6 +332,7 @@ func TestCreate(t *testing.T) {
 	})
 
 	t.Run("waits for a change of the rate", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := reset(t, db)
 		holder := begin(t, db, "SELECT id FROM vat_rates WHERE id = 1 FOR UPDATE")
 		done := make(chan error, 1)
@@ -431,6 +434,7 @@ func TestUpdate(t *testing.T) {
 	})
 
 	t.Run("archived at the same moment", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := reset(t, db)
 		created := create(t, service, draft())
 		holder := begin(t, db, "UPDATE products SET archived_at = now(), version = version + 1")
@@ -474,6 +478,7 @@ func TestArchive(t *testing.T) {
 	})
 
 	t.Run("keeps a change saved at the same moment", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := reset(t, db)
 		created := create(t, service, draft())
 		holder := begin(t, db, "UPDATE products SET name = 'Changed', version = version + 1")
@@ -667,6 +672,7 @@ func TestUpdateWithMovements(t *testing.T) {
 	})
 
 	t.Run("first movement recorded at the same moment", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := reset(t, db)
 		created := create(t, service, tracked(""))
 		holder := firstLoad(t, db, created.ID)

@@ -43,6 +43,7 @@ func TestOrderLock(t *testing.T) {
 	db := testdb.New(t)
 
 	t.Run("an invoice waits for another invoice", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := reset(t, db)
 		source := place(t, db, ordered("10"))
 		holder := hold(t, db, holdInvoice)
@@ -59,6 +60,7 @@ func TestOrderLock(t *testing.T) {
 	})
 
 	t.Run("an invoice waits for an order edit", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := reset(t, db)
 		source := place(t, db, ordered("10"))
 		holder := hold(t, db, lowerQuantity)
@@ -75,6 +77,7 @@ func TestOrderLock(t *testing.T) {
 	})
 
 	t.Run("reading what is left waits for nobody", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := reset(t, db)
 		source := place(t, db, ordered("10"))
 		made := create(t, service, from(source, linked(source.Lines[0], "4")))
@@ -90,6 +93,7 @@ func TestOrderLock(t *testing.T) {
 	})
 
 	t.Run("an order edit waits for an invoice", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		reset(t, db)
 		source := place(t, db, ordered("10"))
 		holder := hold(t, db, holdInvoice)
@@ -108,6 +112,7 @@ func TestOrderLock(t *testing.T) {
 	})
 
 	t.Run("a cancel waits for an invoice", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		reset(t, db)
 		source := place(t, db, ordered("10"))
 		holder := hold(t, db, holdInvoice)
@@ -125,6 +130,7 @@ func TestOrderLock(t *testing.T) {
 	})
 
 	t.Run("an invoice waits for a cancel", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := reset(t, db)
 		source := place(t, db, ordered("10"))
 		holder := hold(t, db, cancelHeld)

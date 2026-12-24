@@ -162,6 +162,7 @@ func TestRecordPayment(t *testing.T) {
 	})
 
 	t.Run("two at the same time beyond the amount owed", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := ready(t, db)
 		made := issued(t, service, 1)
 		call := func() error { _, err := service.RecordPayment(t.Context(), made.ID, paying(rest)); return err }
@@ -174,6 +175,7 @@ func TestRecordPayment(t *testing.T) {
 	})
 
 	t.Run("waits for another payment", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := ready(t, db)
 		made := issued(t, service, 1)
 		holder := holdTx(t, db, holdPayment)
@@ -333,6 +335,7 @@ func TestCancelPaid(t *testing.T) {
 	})
 
 	t.Run("cancelling waits for a payment", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := ready(t, db)
 		made := issued(t, service, 1)
 		holder := holdTx(t, db, holdPayment)
@@ -349,6 +352,7 @@ func TestCancelPaid(t *testing.T) {
 	})
 
 	t.Run("paying waits for a cancellation", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := ready(t, db)
 		made := issued(t, service, 1)
 		holder := holdTx(t, db, holdCancel)
@@ -366,6 +370,7 @@ func TestCancelPaid(t *testing.T) {
 	})
 
 	t.Run("cancelling and paying at the same time", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := ready(t, db)
 		made := issued(t, service, 1)
 

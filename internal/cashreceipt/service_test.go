@@ -204,6 +204,7 @@ func TestRecord(t *testing.T) {
 	})
 
 	t.Run("a rate archived at the same moment", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := reset(t, db)
 		holder, err := db.BeginTxx(t.Context(), nil)
 		require.NoError(t, err)
@@ -319,6 +320,7 @@ func TestCancel(t *testing.T) {
 	})
 
 	t.Run("waits for another cancel", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := reset(t, db)
 		made := record(t, service, taking())
 		holder, err := db.BeginTxx(t.Context(), nil)

@@ -306,6 +306,7 @@ func TestCreate(t *testing.T) {
 	})
 
 	t.Run("counts simultaneous movements", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := reset(t, db)
 		id := add(t, db, "A", "Alpha", "")
 		results := make(chan error, writers)
@@ -327,6 +328,7 @@ func TestCreate(t *testing.T) {
 	})
 
 	t.Run("two unloads at the same moment stay above zero", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := reset(t, db)
 		execute(t, db, forbidNegative)
 		id := add(t, db, "A", "Alpha", "")
@@ -348,6 +350,7 @@ func TestCreate(t *testing.T) {
 	})
 
 	t.Run("tracking switched off at the same moment", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := reset(t, db)
 		id := add(t, db, "A", "Alpha", "")
 		holder := begin(t, db)
@@ -439,6 +442,7 @@ func TestRecord(t *testing.T) {
 	})
 
 	t.Run("locks the lower id first", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := reset(t, db)
 		first, second := add(t, db, "A", "Alpha", ""), add(t, db, "B", "Beta", "")
 		holder := begin(t, db)
@@ -459,6 +463,7 @@ func TestRecord(t *testing.T) {
 	})
 
 	t.Run("opposite orders at the same moment", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := reset(t, db)
 		first, second := add(t, db, "A", "Alpha", ""), add(t, db, "B", "Beta", "")
 		forward := []stock.Entry{entry(first, stock.KindLoad, unit, ""), entry(second, stock.KindLoad, unit, "")}

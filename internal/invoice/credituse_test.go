@@ -241,6 +241,7 @@ func TestRecordCreditUse(t *testing.T) {
 	})
 
 	t.Run("a use and a payment on one invoice at the same time", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := ready(t, db)
 		other := billedInvoice(t, service, 1, free("1"))
 		note := issuedNote(t, service, freeNote(free("1")), 2)
@@ -259,6 +260,7 @@ func TestRecordCreditUse(t *testing.T) {
 	})
 
 	t.Run("a use and a cancellation at the same time", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
 		service := ready(t, db)
 		note := issuedNote(t, service, freeNote(free("1")), 1)
 

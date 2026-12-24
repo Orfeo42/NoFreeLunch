@@ -1,15 +1,21 @@
 package config_test
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
 	"github.com/Orfeo42/NoFreeLunch/internal/config"
 )
 
-const password = "s3cr3t-Passw0rd"
+const (
+	password           = "s3cr3t-Passw0rd"
+	defaultConnections = 20
+	chosenConnections  = 7
+)
 
 func setRequired(t *testing.T) {
 	t.Helper()
@@ -34,6 +40,8 @@ func expectedPostgres() config.Postgres {
 		Password: password,
 		Database: "billing",
 		SSLMode:  "require",
+
+		MaxConnections: defaultConnections,
 	}
 }
 
@@ -75,6 +83,7 @@ func TestLoad(t *testing.T) {
 		t.Setenv("APP_VERSION", "1.2.3")
 		t.Setenv("WEB_DIR", "/srv/web")
 		t.Setenv("POSTGRES_SSLMODE", "disable")
+		t.Setenv("POSTGRES_MAX_CONNECTIONS", strconv.Itoa(chosenConnections))
 
 		cfg, err := config.Load()
 
@@ -84,6 +93,7 @@ func TestLoad(t *testing.T) {
 		assert.Equal(t, "1.2.3", cfg.Version)
 		assert.Equal(t, "/srv/web", cfg.WebDir)
 		assert.Equal(t, "disable", cfg.Postgres.SSLMode)
+		assert.Equal(t, chosenConnections, cfg.Postgres.MaxConnections)
 	})
 
 	t.Run("refuses empty POSTGRES_HOST", func(t *testing.T) {
@@ -130,6 +140,35 @@ func TestLoad(t *testing.T) {
 		assertRefusesEmpty(t, "S3_BUCKET")
 	})
 
+	t.Run("accepts a single connection", func(t *testing.T) {
+		setRequired(t)
+		t.Setenv("POSTGRES_MAX_CONNECTIONS", "1")
+
+		cfg, err := config.Load()
+
+		require.NoError(t, err)
+		assert.Equal(t, 1, cfg.Postgres.MaxConnections)
+	})
+
+	t.Run("refuses no connection", func(t *testing.T) {
+		setRequired(t)
+		t.Setenv("POSTGRES_MAX_CONNECTIONS", "0")
+
+		_, err := config.Load()
+
+		require.ErrorIs(t, err, apperr.ErrValidation)
+		assert.NotContains(t, err.Error(), password)
+	})
+
+	t.Run("refuses a negative number of connections", func(t *testing.T) {
+		setRequired(t)
+		t.Setenv("POSTGRES_MAX_CONNECTIONS", "-1")
+
+		_, err := config.Load()
+
+		require.ErrorIs(t, err, apperr.ErrValidation)
+	})
+
 	t.Run("refuses an invalid port without leaking the password", func(t *testing.T) {
 		setRequired(t)
 		t.Setenv("POSTGRES_PORT", "not-a-port")
@@ -172,6 +211,16 @@ func TestLoadPostgres(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, expectedPostgres(), cfg)
+	})
+
+	t.Run("refuses no connection", func(t *testing.T) {
+		setRequired(t)
+		t.Setenv("POSTGRES_MAX_CONNECTIONS", "0")
+
+		_, err := config.LoadPostgres()
+
+		require.ErrorIs(t, err, apperr.ErrValidation)
+		assert.NotContains(t, err.Error(), password)
 	})
 
 	t.Run("refuses a missing setting without leaking the password", func(t *testing.T) {

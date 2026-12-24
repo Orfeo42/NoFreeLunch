@@ -27,6 +27,7 @@ const (
 	lateStart    = 3 * time.Second
 	cancelAfter  = 500 * time.Millisecond
 	codeBadLogin = "28P01"
+	limit        = 3
 )
 
 func unreachableConfig(port uint16) config.Postgres {
@@ -130,6 +131,31 @@ func TestOpen(t *testing.T) {
 		var user string
 		require.NoError(t, db.GetContext(t.Context(), &user, "SELECT current_user"))
 		assert.Equal(t, cfg.User, user)
+	})
+
+	t.Run("keeps up to the maximum of connections open and idle", func(t *testing.T) {
+		cfg := testserver.NewDatabase(t)
+		cfg.MaxConnections = limit
+		db, err := Open(t.Context(), cfg)
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, db.Close()) })
+		first, err := db.Conn(t.Context())
+		require.NoError(t, err)
+		second, err := db.Conn(t.Context())
+		require.NoError(t, err)
+		third, err := db.Conn(t.Context())
+		require.NoError(t, err)
+		ctx, cancel := context.WithTimeout(t.Context(), cancelAfter)
+		defer cancel()
+
+		_, err = db.Conn(ctx)
+
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.NoError(t, first.Close())
+		require.NoError(t, second.Close())
+		require.NoError(t, third.Close())
+		assert.Equal(t, limit, db.Stats().MaxOpenConnections)
+		assert.Equal(t, limit, db.Stats().Idle)
 	})
 
 	t.Run("hides the password on unreachable server", func(t *testing.T) {

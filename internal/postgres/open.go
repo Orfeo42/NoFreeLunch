@@ -23,6 +23,7 @@ const (
 	retryInterval = 2 * time.Second
 	waitTimeout   = 2 * time.Minute
 	decimalBase   = 10
+	idleTime      = 5 * time.Minute
 
 	codeAdminShutdown    = "57P01"
 	codeCannotConnectNow = "57P03"
@@ -41,6 +42,9 @@ func Open(ctx context.Context, cfg config.Postgres) (*sqlx.DB, error) {
 		return nil, apperr.Wrap(err, "parse database configuration")
 	}
 	db := sqlx.NewDb(stdlib.OpenDB(*connConfig), "pgx")
+	db.SetMaxOpenConns(cfg.MaxConnections)
+	db.SetMaxIdleConns(cfg.MaxConnections)
+	db.SetConnMaxIdleTime(idleTime)
 
 	pingCtx, cancel := context.WithTimeout(ctx, pingTimeout)
 	defer cancel()
