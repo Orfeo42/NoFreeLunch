@@ -52,6 +52,7 @@ func failure(ctx context.Context, operationID string, err error) error {
 		apperr.ErrPayloadTooLarge:      http.StatusRequestEntityTooLarge,
 		apperr.ErrUnsupportedMediaType: http.StatusUnsupportedMediaType,
 		apperr.ErrValidation:           http.StatusUnprocessableEntity,
+		apperr.ErrStorageUnavailable:   http.StatusServiceUnavailable,
 		apperr.ErrInternal:             http.StatusInternalServerError,
 	}[code]
 	if !listed {
@@ -83,7 +84,7 @@ func failure(ctx context.Context, operationID string, err error) error {
 		slog.Any("error", err),
 		slog.String("operation_id", operationID),
 		slog.Int("status", response.GetStatus()))
-	slog.LogAttrs(ctx, failureLevel(ctx, response.GetStatus()), "request failed", append(attrs, causes...)...)
+	slog.LogAttrs(ctx, failureLevel(ctx, code, response.GetStatus()), "request failed", append(attrs, causes...)...)
 
 	if headersErr, ok := errors.AsType[huma.HeadersError](err); ok {
 		return huma.ErrorWithHeaders(response, headersErr.GetHeaders())

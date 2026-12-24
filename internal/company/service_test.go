@@ -19,7 +19,11 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
 	"github.com/Orfeo42/NoFreeLunch/internal/check"
 	"github.com/Orfeo42/NoFreeLunch/internal/company"
+	"github.com/Orfeo42/NoFreeLunch/internal/config"
+	"github.com/Orfeo42/NoFreeLunch/internal/storage"
 	"github.com/Orfeo42/NoFreeLunch/internal/testdb"
+	"github.com/Orfeo42/NoFreeLunch/internal/testdb/testserver"
+	"github.com/Orfeo42/NoFreeLunch/internal/testutil"
 )
 
 const (
@@ -34,7 +38,20 @@ func reset(t *testing.T, db *sqlx.DB) *company.Service {
 	t.Helper()
 	_, err := db.ExecContext(t.Context(), "TRUNCATE company_profile, company_logo")
 	require.NoError(t, err)
-	return company.NewService(db)
+	return company.NewService(db, storage.New(testserver.NewBucket(t)))
+}
+
+func unreachableStore(t *testing.T) *storage.Store {
+	t.Helper()
+	return storage.New(config.S3{
+		Host: testutil.Loopback, Port: testutil.FreePort(t), Region: "garage",
+		AccessKeyID: "id", SecretAccessKey: "secret", Bucket: "bucket",
+	})
+}
+
+func logoKey(content []byte) string {
+	sum := sha256.Sum256(content)
+	return "company-logo/" + hex.EncodeToString(sum[:])
 }
 
 func profile() company.Profile {
@@ -107,7 +124,7 @@ func TestGet(t *testing.T) {
 		closed := testdb.New(t)
 		require.NoError(t, closed.Close())
 
-		_, err := company.NewService(closed).Get(t.Context())
+		_, err := company.NewService(closed, nil).Get(t.Context())
 
 		require.Error(t, err)
 	})
@@ -281,6 +298,66 @@ func TestSaveLogo(t *testing.T) {
 		assertLogoRefused(t, reset(t, db), "image/png", []byte("text"), apperr.ErrUnsupportedMediaType)
 	})
 
+	t.Run("same content twice", func(t *testing.T) {
+		service := reset(t, db)
+		content := pngImage(t, side, side)
+		require.NoError(t, service.SaveLogo(t.Context(), "image/png", content))
+		first, err := service.Logo(t.Context())
+		require.NoError(t, err)
+
+		require.NoError(t, service.SaveLogo(t.Context(), "image/png", content))
+
+		second, err := service.Logo(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, first, second)
+		assert.Equal(t, logoKey(content), second.ObjectKey)
+	})
+
+	t.Run("replace keeps the old object", func(t *testing.T) {
+		reset(t, db)
+		store := storage.New(testserver.NewBucket(t))
+		service := company.NewService(db, store)
+		first := pngImage(t, side, side)
+		require.NoError(t, service.SaveLogo(t.Context(), "image/png", first))
+
+		require.NoError(t, service.SaveLogo(t.Context(), "image/jpeg", jpegImage(t)))
+
+		kept, err := store.Get(t.Context(), logoKey(first))
+		require.NoError(t, err)
+		assert.Equal(t, first, kept)
+	})
+
+	t.Run("failed upload keeps the previous logo", func(t *testing.T) {
+		service := reset(t, db)
+		content := pngImage(t, side, side)
+		require.NoError(t, service.SaveLogo(t.Context(), "image/png", content))
+
+		err := company.NewService(db, unreachableStore(t)).SaveLogo(t.Context(), "image/jpeg", jpegImage(t))
+
+		require.ErrorIs(t, err, apperr.ErrStorageUnavailable)
+		logo, err := service.Logo(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, content, logo.Content)
+		assert.Equal(t, "image/png", logo.MediaType)
+	})
+
+	t.Run("two uploads at once", func(t *testing.T) {
+		service := reset(t, db)
+		first, second := pngImage(t, side, side), pngImage(t, side, 1)
+		var wg sync.WaitGroup
+		var firstErr, secondErr error
+		wg.Go(func() { firstErr = service.SaveLogo(t.Context(), "image/png", first) })
+		wg.Go(func() { secondErr = service.SaveLogo(t.Context(), "image/png", second) })
+		wg.Wait()
+
+		require.NoError(t, firstErr)
+		require.NoError(t, secondErr)
+		logo, err := service.Logo(t.Context())
+		require.NoError(t, err)
+		assert.Contains(t, [][]byte{first, second}, logo.Content)
+		assert.Equal(t, logoKey(logo.Content), logo.ObjectKey)
+	})
+
 	t.Run("reads nothing after the header", func(t *testing.T) {
 		service := reset(t, db)
 		content := pngImage(t, side, side)
@@ -302,6 +379,28 @@ func TestSaveLogo(t *testing.T) {
 	})
 }
 
+func TestLogo(t *testing.T) {
+	db := testdb.New(t)
+
+	t.Run("unreachable storage", func(t *testing.T) {
+		require.NoError(t, reset(t, db).SaveLogo(t.Context(), "image/png", pngImage(t, side, side)))
+
+		_, err := company.NewService(db, unreachableStore(t)).Logo(t.Context())
+
+		require.ErrorIs(t, err, apperr.ErrStorageUnavailable)
+	})
+
+	t.Run("object missing from the storage", func(t *testing.T) {
+		require.NoError(t, reset(t, db).SaveLogo(t.Context(), "image/png", pngImage(t, side, side)))
+
+		_, err := company.NewService(db, storage.New(testserver.NewBucket(t))).Logo(t.Context())
+
+		require.ErrorIs(t, err, apperr.ErrInternal)
+		require.NotErrorIs(t, err, apperr.ErrStorageUnavailable)
+		require.NotErrorIs(t, err, apperr.ErrNotFound)
+	})
+}
+
 func TestDeleteLogo(t *testing.T) {
 	db := testdb.New(t)
 
@@ -313,6 +412,19 @@ func TestDeleteLogo(t *testing.T) {
 
 		_, err := service.Logo(t.Context())
 		require.ErrorIs(t, err, apperr.ErrNotFound)
+	})
+
+	t.Run("keeps the object and needs no storage", func(t *testing.T) {
+		reset(t, db)
+		store := storage.New(testserver.NewBucket(t))
+		content := pngImage(t, side, side)
+		require.NoError(t, company.NewService(db, store).SaveLogo(t.Context(), "image/png", content))
+
+		require.NoError(t, company.NewService(db, unreachableStore(t)).DeleteLogo(t.Context()))
+
+		kept, err := store.Get(t.Context(), logoKey(content))
+		require.NoError(t, err)
+		assert.Equal(t, content, kept)
 	})
 
 	t.Run("without a logo", func(t *testing.T) {

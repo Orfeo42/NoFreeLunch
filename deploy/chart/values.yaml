@@ -3,6 +3,11 @@ host: nofreelunch.example.invalid
 image:
   repository: ghcr.io/orfeo42/nofreelunch
   tag: ""
+s3:
+  host: garage.garage.svc.cluster.local
+  port: "3900"
+  region: garage
+  bucket: nofreelunch-images
 
 global:
   createDefaultServiceAccount: false
@@ -67,6 +72,20 @@ controllers:
           <<: *databaseEnv
           HTTP_PORT: "8080"
           HEALTH_PORT: "8081"
+          S3_HOST: "{{ .Values.s3.host }}"
+          S3_PORT: "{{ .Values.s3.port }}"
+          S3_REGION: "{{ .Values.s3.region }}"
+          S3_BUCKET: "{{ .Values.s3.bucket }}"
+          S3_ACCESS_KEY_ID:
+            valueFrom:
+              secretKeyRef:
+                name: "{{ .Values.secretName }}"
+                key: s3-access-key-id
+          S3_SECRET_ACCESS_KEY:
+            valueFrom:
+              secretKeyRef:
+                name: "{{ .Values.secretName }}"
+                key: s3-secret-access-key
         securityContext: *containerSecurityContext
         probes:
           startup:

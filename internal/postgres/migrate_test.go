@@ -18,6 +18,7 @@ import (
 const (
 	concurrentMigrations = 2
 	checkTimeout         = 3 * time.Second
+	beforeLogoOutside    = 7
 )
 
 func emptyDatabase(t *testing.T) *sqlx.DB {
@@ -45,8 +46,13 @@ const (
 		"AND to_regclass('customers_active_vat_number') IS NOT NULL"
 	catalogueQuery = "SELECT to_regclass('vat_rates') IS NOT NULL AND to_regclass('products') IS NOT NULL " +
 		"AND to_regclass('vat_rates_active_key') IS NOT NULL AND to_regclass('products_code_key') IS NOT NULL"
-	stockQuery  = "SELECT to_regclass('stock_movements') IS NOT NULL AND to_regclass('stock_movements_history') IS NOT NULL"
-	searchQuery = "SELECT EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'contains_all_words')"
+	stockQuery   = "SELECT to_regclass('stock_movements') IS NOT NULL AND to_regclass('stock_movements_history') IS NOT NULL"
+	searchQuery  = "SELECT EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'contains_all_words')"
+	logoRowQuery = "SELECT EXISTS (SELECT 1 FROM company_logo)"
+	contentQuery = "SELECT EXISTS (SELECT 1 FROM information_schema.columns " +
+		"WHERE table_name = 'company_logo' AND column_name = 'content')"
+	objectKeyQuery = "SELECT EXISTS (SELECT 1 FROM information_schema.columns " +
+		"WHERE table_name = 'company_logo' AND column_name = 'object_key')"
 )
 
 func TestMigrate(t *testing.T) {
@@ -106,6 +112,33 @@ func TestMigrate(t *testing.T) {
 			require.NoError(t, err)
 		}
 		assert.True(t, exists(t, db, collationQuery))
+	})
+
+	t.Run("drops a logo that has no object, in both directions", func(t *testing.T) {
+		db := emptyDatabase(t)
+		provider, err := newProvider(db)
+		require.NoError(t, err)
+		_, err = provider.UpTo(t.Context(), beforeLogoOutside)
+		require.NoError(t, err)
+		_, err = db.ExecContext(t.Context(),
+			"INSERT INTO company_logo (content, media_type, sha256) VALUES ('x', 'image/png', 'sum')")
+		require.NoError(t, err)
+
+		require.NoError(t, Migrate(t.Context(), db))
+
+		assert.False(t, exists(t, db, logoRowQuery))
+		assert.True(t, exists(t, db, objectKeyQuery))
+		assert.False(t, exists(t, db, contentQuery))
+		_, err = db.ExecContext(t.Context(),
+			"INSERT INTO company_logo (object_key, media_type, sha256) VALUES ('key', 'image/png', 'sum')")
+		require.NoError(t, err)
+
+		_, err = provider.DownTo(t.Context(), beforeLogoOutside)
+		require.NoError(t, err)
+
+		assert.False(t, exists(t, db, logoRowQuery))
+		assert.False(t, exists(t, db, objectKeyQuery))
+		assert.True(t, exists(t, db, contentQuery))
 	})
 
 	t.Run("creates the Italian vat rates once", func(t *testing.T) {

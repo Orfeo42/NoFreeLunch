@@ -409,7 +409,7 @@ export interface components {
         };
         Problem: {
             /** @enum {string} */
-            code: "bad_request" | "conflict" | "forbidden" | "internal_error" | "not_acceptable" | "not_found" | "outdated" | "payload_too_large" | "request_timeout" | "unauthorized" | "unsupported_media_type" | "validation_failed" | "vat_number_in_use";
+            code: "bad_request" | "conflict" | "forbidden" | "internal_error" | "not_acceptable" | "not_found" | "outdated" | "payload_too_large" | "request_timeout" | "storage_unavailable" | "unauthorized" | "unsupported_media_type" | "validation_failed" | "vat_number_in_use";
             errors?: components["schemas"]["FieldError"][] | null;
             /** Format: int64 */
             status: number;

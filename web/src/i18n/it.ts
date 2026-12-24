@@ -269,7 +269,8 @@ export const italian = {
     logo: "Logo",
     logoAlt: "Logo aziendale",
     noLogo: "Nessun logo",
-    logoDamaged: "Il logo non si può mostrare: il file potrebbe essere danneggiato.",
+    logoDamaged:
+      "Il logo non si può mostrare: l'archivio immagini potrebbe non essere raggiungibile o il file potrebbe essere danneggiato.",
     logoHelp: "PNG o JPEG, al massimo 1 MB, al massimo 2000 x 2000 pixel.",
     uploadLogo: "Carica logo",
     replaceLogo: "Sostituisci logo",
@@ -331,6 +332,7 @@ export const italian = {
       "I dati sono stati modificati nel frattempo da un'altra finestra o persona. Ricarica per vedere la versione attuale.",
     payload_too_large: "I dati inviati sono troppo grandi.",
     request_timeout: "La richiesta ha impiegato troppo tempo.",
+    storage_unavailable: "Archivio immagini non raggiungibile. Riprova più tardi.",
     unauthorized: "Accesso non autorizzato.",
     unsupported_media_type: "Il formato inviato non è supportato.",
     vat_number_in_use: "Un altro cliente attivo ha la stessa partita IVA.",

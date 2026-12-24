@@ -17,9 +17,11 @@ import (
 
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
 	"github.com/Orfeo42/NoFreeLunch/internal/check"
+	"github.com/Orfeo42/NoFreeLunch/internal/storage"
 )
 
 const (
+	logoKeyPrefix = "company-logo/"
 	mediaTypePNG  = "image/png"
 	mediaTypeJPEG = "image/jpeg"
 	maxLogoSide   = 2000
@@ -56,10 +58,10 @@ const (
 			certified_email = :certified_email, phone = :phone, website = :website, bank_name = :bank_name,
 			iban = :iban, version = version + 1, updated_at = now()
 		WHERE version = :version`
-	selectLogo = "SELECT content, media_type, sha256 FROM company_logo"
-	upsertLogo = `INSERT INTO company_logo (content, media_type, sha256)
-		VALUES (:content, :media_type, :sha256)
-		ON CONFLICT (id) DO UPDATE SET content = excluded.content, media_type = excluded.media_type,
+	selectLogo = "SELECT object_key, media_type, sha256 FROM company_logo"
+	upsertLogo = `INSERT INTO company_logo (object_key, media_type, sha256)
+		VALUES (:object_key, :media_type, :sha256)
+		ON CONFLICT (id) DO UPDATE SET object_key = excluded.object_key, media_type = excluded.media_type,
 			sha256 = excluded.sha256, updated_at = now()`
 	deleteLogo = "DELETE FROM company_logo"
 )
@@ -84,18 +86,29 @@ type Company struct {
 	LogoVersion string `json:"logo_version" db:"logo_version"`
 }
 
-type Logo struct {
-	Content   []byte `db:"content"`
+type logoEntity struct {
+	ObjectKey string `db:"object_key"`
 	MediaType string `db:"media_type"`
 	SHA256    string `db:"sha256"`
 }
 
-type Service struct {
-	db *sqlx.DB
+func (e logoEntity) etag() string {
+	return `"` + e.SHA256 + `"`
 }
 
-func NewService(db *sqlx.DB) *Service {
-	return &Service{db: db}
+type Logo struct {
+	logoEntity
+
+	Content []byte
+}
+
+type Service struct {
+	db    *sqlx.DB
+	store *storage.Store
+}
+
+func NewService(db *sqlx.DB, store *storage.Store) *Service {
+	return &Service{db: db, store: store}
 }
 
 func (s *Service) Get(ctx context.Context) (Company, error) {
@@ -130,15 +143,27 @@ func (s *Service) Update(ctx context.Context, profile Profile, version int64) er
 }
 
 func (s *Service) Logo(ctx context.Context) (Logo, error) {
-	var logo Logo
-	err := s.db.GetContext(ctx, &logo, selectLogo)
+	entity, err := s.logoEntity(ctx)
+	if err != nil {
+		return Logo{}, err
+	}
+	content, err := s.store.Get(ctx, entity.ObjectKey)
+	if err != nil {
+		return Logo{}, apperr.Wrap(err, "load company logo")
+	}
+	return Logo{logoEntity: entity, Content: content}, nil
+}
+
+func (s *Service) logoEntity(ctx context.Context) (logoEntity, error) {
+	var entity logoEntity
+	err := s.db.GetContext(ctx, &entity, selectLogo)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Logo{}, apperr.New(apperr.ErrNotFound, "no company logo")
+		return logoEntity{}, apperr.New(apperr.ErrNotFound, "no company logo")
 	}
 	if err != nil {
-		return Logo{}, apperr.Wrap(err, "read company logo")
+		return logoEntity{}, apperr.Wrap(err, "read company logo")
 	}
-	return logo, nil
+	return entity, nil
 }
 
 func (s *Service) SaveLogo(ctx context.Context, mediaType string, content []byte) error {
@@ -146,7 +171,11 @@ func (s *Service) SaveLogo(ctx context.Context, mediaType string, content []byte
 		return err
 	}
 	sum := sha256.Sum256(content)
-	logo := Logo{Content: content, MediaType: mediaType, SHA256: hex.EncodeToString(sum[:])}
+	checksum := hex.EncodeToString(sum[:])
+	logo := logoEntity{ObjectKey: logoKeyPrefix + checksum, MediaType: mediaType, SHA256: checksum}
+	if err := s.store.Put(ctx, logo.ObjectKey, mediaType, content); err != nil {
+		return apperr.Wrap(err, "upload company logo")
+	}
 	if _, err := s.db.NamedExecContext(ctx, upsertLogo, logo); err != nil {
 		return apperr.Wrap(err, "store company logo")
 	}

@@ -17,12 +17,22 @@ type Postgres struct {
 	SSLMode  string `env:"POSTGRES_SSLMODE" envDefault:"require"`
 }
 
+type S3 struct {
+	Host            string `env:"S3_HOST,required,notEmpty"`
+	Port            uint16 `env:"S3_PORT,required,notEmpty"`
+	Region          string `env:"S3_REGION,required,notEmpty"`
+	AccessKeyID     string `env:"S3_ACCESS_KEY_ID,required,notEmpty"`
+	SecretAccessKey string `env:"S3_SECRET_ACCESS_KEY,required,notEmpty"`
+	Bucket          string `env:"S3_BUCKET,required,notEmpty"`
+}
+
 type Config struct {
 	HTTPPort   uint16 `env:"HTTP_PORT" envDefault:"8080"`
 	HealthPort uint16 `env:"HEALTH_PORT" envDefault:"8081"`
 	Version    string `env:"APP_VERSION" envDefault:"dev"`
 	WebDir     string `env:"WEB_DIR"`
 	Postgres   Postgres
+	S3         S3
 }
 
 func Load() (Config, error) {

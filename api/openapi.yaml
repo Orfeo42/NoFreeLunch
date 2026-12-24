@@ -266,6 +266,7 @@ components:
             - outdated
             - payload_too_large
             - request_timeout
+            - storage_unavailable
             - unauthorized
             - unsupported_media_type
             - validation_failed

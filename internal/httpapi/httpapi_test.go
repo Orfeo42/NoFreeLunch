@@ -305,6 +305,11 @@ func TestRegisterErrors(t *testing.T) {
 		assertHandledError(t, apperr.Wrap(errSecret, "query"), http.StatusInternalServerError, apperr.ErrInternal, "ERROR")
 	})
 
+	t.Run("unreachable storage is a warning", func(t *testing.T) {
+		assertHandledError(t, apperr.Wrap(apperr.ErrStorageUnavailable, "load"),
+			http.StatusServiceUnavailable, apperr.ErrStorageUnavailable, "WARN")
+	})
+
 	t.Run("unknown code", func(t *testing.T) {
 		assertHandledError(t, apperr.CodeError("odd"), http.StatusInternalServerError, apperr.ErrInternal, "ERROR")
 	})

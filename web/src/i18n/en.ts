@@ -245,7 +245,8 @@ export const english: typeof italian = {
     logo: "Logo",
     logoAlt: "Company logo",
     noLogo: "No logo",
-    logoDamaged: "The logo cannot be shown: the file may be damaged.",
+    logoDamaged:
+      "The logo cannot be shown: the image storage may be unreachable or the file may be damaged.",
     logoHelp: "PNG or JPEG, at most 1 MB, at most 2000 x 2000 pixels.",
     uploadLogo: "Upload logo",
     replaceLogo: "Replace logo",
@@ -307,6 +308,7 @@ export const english: typeof italian = {
       "The data was changed in the meantime by another window or person. Reload to see the current version.",
     payload_too_large: "The data sent is too large.",
     request_timeout: "The request took too long.",
+    storage_unavailable: "The image storage is not reachable. Try again later.",
     unauthorized: "Access is not authorised.",
     unsupported_media_type: "The format sent is not supported.",
     vat_number_in_use: "Another active customer has the same VAT number.",

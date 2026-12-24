@@ -18,6 +18,12 @@ func setRequired(t *testing.T) {
 	t.Setenv("POSTGRES_USER", "app")
 	t.Setenv("POSTGRES_PASSWORD", password)
 	t.Setenv("POSTGRES_DB", "billing")
+	t.Setenv("S3_HOST", "storage.local")
+	t.Setenv("S3_PORT", "3900")
+	t.Setenv("S3_REGION", "garage")
+	t.Setenv("S3_ACCESS_KEY_ID", "key-id")
+	t.Setenv("S3_SECRET_ACCESS_KEY", password)
+	t.Setenv("S3_BUCKET", "images")
 }
 
 func expectedPostgres() config.Postgres {
@@ -55,6 +61,10 @@ func TestLoad(t *testing.T) {
 			HealthPort: 8081,
 			Version:    "dev",
 			Postgres:   expectedPostgres(),
+			S3: config.S3{
+				Host: "storage.local", Port: 3900, Region: "garage",
+				AccessKeyID: "key-id", SecretAccessKey: password, Bucket: "images",
+			},
 		}, cfg)
 	})
 
@@ -96,6 +106,30 @@ func TestLoad(t *testing.T) {
 		assertRefusesEmpty(t, "POSTGRES_DB")
 	})
 
+	t.Run("refuses empty S3_HOST", func(t *testing.T) {
+		assertRefusesEmpty(t, "S3_HOST")
+	})
+
+	t.Run("refuses empty S3_PORT", func(t *testing.T) {
+		assertRefusesEmpty(t, "S3_PORT")
+	})
+
+	t.Run("refuses empty S3_REGION", func(t *testing.T) {
+		assertRefusesEmpty(t, "S3_REGION")
+	})
+
+	t.Run("refuses empty S3_ACCESS_KEY_ID", func(t *testing.T) {
+		assertRefusesEmpty(t, "S3_ACCESS_KEY_ID")
+	})
+
+	t.Run("refuses empty S3_SECRET_ACCESS_KEY", func(t *testing.T) {
+		assertRefusesEmpty(t, "S3_SECRET_ACCESS_KEY")
+	})
+
+	t.Run("refuses empty S3_BUCKET", func(t *testing.T) {
+		assertRefusesEmpty(t, "S3_BUCKET")
+	})
+
 	t.Run("refuses an invalid port without leaking the password", func(t *testing.T) {
 		setRequired(t)
 		t.Setenv("POSTGRES_PORT", "not-a-port")
@@ -123,6 +157,16 @@ func TestLoadPostgres(t *testing.T) {
 		setRequired(t)
 		t.Setenv("HTTP_PORT", "not-a-port")
 		t.Setenv("HEALTH_PORT", "not-a-port")
+
+		cfg, err := config.LoadPostgres()
+
+		require.NoError(t, err)
+		assert.Equal(t, expectedPostgres(), cfg)
+	})
+
+	t.Run("needs no object storage", func(t *testing.T) {
+		setRequired(t)
+		t.Setenv("S3_HOST", "")
 
 		cfg, err := config.LoadPostgres()
 

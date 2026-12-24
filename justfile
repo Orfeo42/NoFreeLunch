@@ -144,6 +144,14 @@ kind-deploy: kind-up image
         password="$(openssl rand -hex 24)"
         kubectl -n "${namespace}" create secret generic "${secret}" --from-literal=db-password="${password}"
     fi
+    key_id="$(kubectl -n "${namespace}" get secret "${secret}" -o jsonpath='{.data.s3-access-key-id}')"
+    key="$(kubectl -n "${namespace}" get secret "${secret}" -o jsonpath='{.data.s3-secret-access-key}')"
+    if [[ -z "${key_id}" || -z "${key}" ]]; then
+        key_id="GK$(openssl rand -hex 12)"
+        key="$(openssl rand -hex 32)"
+        kubectl -n "${namespace}" patch secret "${secret}" --type merge \
+            -p "{\"stringData\":{\"s3-access-key-id\":\"${key_id}\",\"s3-secret-access-key\":\"${key}\"}}"
+    fi
     helm repo add bjw-s https://bjw-s-labs.github.io/helm-charts/ --force-update
     helm dependency build deploy/chart
     image_id="$(docker image inspect nofreelunch:dev --format '{{{{.Id}}')"

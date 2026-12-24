@@ -43,6 +43,32 @@ type companyOutput struct {
 	Body Company
 }
 
+type getLogoInput struct {
+	request *http.Request
+}
+
+func (i *getLogoInput) Resolve(ctx huma.Context) []error {
+	i.request, _ = humago.Unwrap(ctx)
+	return nil
+}
+
+type statusProbe struct {
+	header http.Header
+	status int
+}
+
+func (p *statusProbe) Header() http.Header {
+	return p.header
+}
+
+func (p *statusProbe) Write(content []byte) (int, error) {
+	return len(content), nil
+}
+
+func (p *statusProbe) WriteHeader(status int) {
+	p.status = status
+}
+
 type updateLogoInput struct {
 	ContentType string `header:"Content-Type" hidden:"true"`
 	RawBody     []byte `contentType:"image/png"`
@@ -80,21 +106,7 @@ func (s *Service) registerLogo(api huma.API) {
 	httpapi.Register(api, huma.Operation{
 		OperationID: "get-company-logo", Method: http.MethodGet, Path: logoPath,
 		Responses: map[string]*huma.Response{"200": {Description: http.StatusText(http.StatusOK), Content: logoContent()}},
-	}, func(ctx context.Context, _ *struct{}) (*huma.StreamResponse, error) {
-		logo, err := s.Logo(ctx)
-		if err != nil {
-			return nil, err
-		}
-		return &huma.StreamResponse{Body: func(stream huma.Context) {
-			request, writer := humago.Unwrap(stream)
-			header := writer.Header()
-			header.Set("Content-Type", logo.MediaType)
-			header.Set("ETag", `"`+logo.SHA256+`"`)
-			header.Set("Cache-Control", "private, no-cache")
-			header.Set("X-Content-Type-Options", "nosniff")
-			http.ServeContent(writer, request, "", time.Time{}, bytes.NewReader(logo.Content))
-		}}, nil
-	})
+	}, s.getLogo)
 	httpapi.Register(api, huma.Operation{
 		OperationID: "update-company-logo", Method: http.MethodPut, Path: logoPath, MaxBodyBytes: maxLogoBytes,
 		RequestBody: &huma.RequestBody{Required: true, Content: logoContent()},
@@ -115,6 +127,36 @@ func (s *Service) registerLogo(api huma.API) {
 			}
 			return s.output(ctx)
 		})
+}
+
+func (s *Service) getLogo(ctx context.Context, input *getLogoInput) (*huma.StreamResponse, error) {
+	entity, err := s.logoEntity(ctx)
+	if err != nil {
+		return nil, err
+	}
+	logo := Logo{logoEntity: entity}
+	if !unchanged(input.request, entity.etag()) {
+		logo, err = s.Logo(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return &huma.StreamResponse{Body: func(stream huma.Context) {
+		request, writer := humago.Unwrap(stream)
+		header := writer.Header()
+		header.Set("Content-Type", logo.MediaType)
+		header.Set("ETag", logo.etag())
+		header.Set("Cache-Control", "private, no-cache")
+		header.Set("X-Content-Type-Options", "nosniff")
+		http.ServeContent(writer, request, "", time.Time{}, bytes.NewReader(logo.Content))
+	}}, nil
+}
+
+func unchanged(request *http.Request, etag string) bool {
+	probe := &statusProbe{header: http.Header{}}
+	probe.header.Set("ETag", etag)
+	http.ServeContent(probe, request, "", time.Time{}, bytes.NewReader(nil))
+	return probe.status == http.StatusNotModified
 }
 
 func (s *Service) output(ctx context.Context) (*companyOutput, error) {
