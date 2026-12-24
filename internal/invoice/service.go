@@ -170,21 +170,10 @@ func create(ctx context.Context, tx *sqlx.Tx, draft Draft, version int64) (int64
 	if version != 0 {
 		fields = append(fields, apperr.FieldError{Location: "body.version", Code: apperr.FieldInvalid})
 	}
-	source, err := lockSource(ctx, tx, draft.OrderID)
+	next, err := prepareNew(ctx, tx, draft, fields)
 	if err != nil {
 		return 0, err
 	}
-	if source.Found && !source.Open {
-		return 0, apperr.New(apperr.ErrOrderNotOpen, "order is cancelled or closed")
-	}
-	if draft.OrderID != nil && !source.Found {
-		fields = append(fields, apperr.FieldError{Location: orderLocation, Code: apperr.FieldInvalid})
-	}
-	next, err := prepare(ctx, tx, draft, stored{}, source, fields)
-	if err != nil {
-		return 0, err
-	}
-	next.header.OrderID = draft.OrderID
 	query, args, err := tx.BindNamed(insertInvoice, next.header)
 	if err != nil {
 		return 0, apperr.Wrap(err, "bind new invoice")
@@ -194,6 +183,29 @@ func create(ctx context.Context, tx *sqlx.Tx, draft Draft, version int64) (int64
 	}
 	statements := documentline.Statements{Delete: deleteLines, Update: updateLines, Insert: insertLines}
 	return next.header.ID, documentline.Write(ctx, tx, statements, next.header.ID, next.lines)
+}
+
+func prepareNew(ctx context.Context, tx *sqlx.Tx, draft Draft, fields []apperr.FieldError) (prepared, error) {
+	source, err := lockSource(ctx, tx, draft.OrderID)
+	if err != nil {
+		return prepared{}, err
+	}
+	if source.Found && !source.Open {
+		return prepared{}, apperr.New(apperr.ErrOrderNotOpen, "order is cancelled or closed")
+	}
+	if draft.OrderID != nil && !source.Found {
+		fields = append(fields, apperr.FieldError{Location: orderLocation, Code: apperr.FieldInvalid})
+	}
+	next, err := prepare(ctx, tx, draft, stored{}, source, fields)
+	if err != nil {
+		return prepared{}, err
+	}
+	if source.Found && !source.Invoiceable {
+		return prepared{}, apperr.NewValidation("nothing left to invoice",
+			[]apperr.FieldError{{Location: "body.lines", Code: apperr.FieldMoreThanRemaining}})
+	}
+	next.header.OrderID = draft.OrderID
+	return next, nil
 }
 
 func update(ctx context.Context, tx *sqlx.Tx, id int64, draft Draft, version int64) error {

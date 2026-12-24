@@ -68,6 +68,15 @@ func TestProposedDueDate(t *testing.T) {
 		assert.Equal(t, invoice.ProposedDueDate{DueDate: "2026-03-20", Days: 10, Source: invoice.DueDateFromDefault}, proposed)
 	})
 
+	t.Run("never after the last date", func(t *testing.T) {
+		service := reset(t, db)
+
+		proposed, err := service.ProposedDueDate(t.Context(), withTerms(t, db, 60), "2100-12-20")
+
+		require.NoError(t, err)
+		assert.Equal(t, "2100-12-31", proposed.DueDate)
+	})
+
 	t.Run("an unknown customer", func(t *testing.T) {
 		_, err := reset(t, db).ProposedDueDate(t.Context(), unknownID, today)
 
@@ -141,12 +150,13 @@ func TestDueDateLeftEmpty(t *testing.T) {
 		assertFields(t, err, field("body.date", apperr.FieldInvalid))
 	})
 
-	t.Run("a filled date beyond the limit", func(t *testing.T) {
-		made := undated(1)
+	t.Run("a filled date never after the last date", func(t *testing.T) {
+		service := reset(t, db)
+		made := undated(withTerms(t, db, 60))
 		made.Date = "2100-12-31"
 
-		_, err := reset(t, db).Create(t.Context(), made, 0)
+		created := create(t, service, made)
 
-		assertFields(t, err, field("body.due_date", apperr.FieldOutOfRange))
+		assert.Equal(t, "2100-12-31", created.DueDate)
 	})
 }

@@ -228,6 +228,18 @@ func TestCreate(t *testing.T) {
 		assert.Equal(t, order.StatusOpen, reread(t, db, source.ID).Status)
 	})
 
+	t.Run("only a free line when nothing is left", func(t *testing.T) {
+		service := reset(t, db)
+		source := place(t, db, ordered("10"))
+		made := create(t, service, from(source, linked(source.Lines[0], "10")))
+
+		_, err := service.Create(t.Context(), from(source, free("1")), 0)
+		assertFields(t, err, field("body.lines", apperr.FieldMoreThanRemaining))
+
+		require.NoError(t, service.Delete(t.Context(), made.ID))
+		create(t, service, from(source, free("1")))
+	})
+
 	t.Run("more than remaining over two drafts", func(t *testing.T) {
 		service := reset(t, db)
 		source := place(t, db, ordered("10"))

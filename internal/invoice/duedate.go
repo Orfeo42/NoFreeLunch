@@ -46,7 +46,7 @@ func (s *Service) ProposedDueDate(ctx context.Context, customerID int64, date st
 			return ProposedDueDate{}, err
 		}
 	}
-	proposed.DueDate = from.AddDate(0, 0, proposed.Days).Format(time.DateOnly)
+	proposed.DueDate = min(from.AddDate(0, 0, proposed.Days).Format(time.DateOnly), documentline.LastDate)
 	return proposed, nil
 }
 

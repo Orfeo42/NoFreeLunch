@@ -24,7 +24,8 @@ const (
 )
 
 const (
-	lockOrder   = `SELECT id, year, customer_id, version FROM orders WHERE id = :id FOR UPDATE`
+	selectKey   = `SELECT id, year, customer_id, version FROM orders WHERE id = :id`
+	lockOrder   = selectKey + ` FOR UPDATE`
 	selectState = `SELECT s.status,
 			EXISTS (SELECT 1 FROM counted_invoices AS i WHERE i.order_id = s.order_id) AS has_invoices
 		FROM order_statuses AS s WHERE s.order_id = :id`
@@ -109,10 +110,11 @@ type LineProgress struct {
 }
 
 type InvoicingState struct {
-	Found      bool
-	CustomerID int64
-	Open       bool
-	Lines      []LineProgress
+	Found       bool
+	CustomerID  int64
+	Open        bool
+	Invoiceable bool
+	Lines       []LineProgress
 }
 
 type stored struct {
@@ -285,9 +287,13 @@ func update(ctx context.Context, tx *sqlx.Tx, id int64, draft Draft, version int
 }
 
 func lockHeader(ctx context.Context, tx *sqlx.Tx, id int64) (header, error) {
-	query, args, err := tx.BindNamed(lockOrder, header{ID: id})
+	return readHeader(ctx, tx, lockOrder, id)
+}
+
+func readHeader(ctx context.Context, tx *sqlx.Tx, statement string, id int64) (header, error) {
+	query, args, err := tx.BindNamed(statement, header{ID: id})
 	if err != nil {
-		return header{}, apperr.Wrap(err, "bind order lock")
+		return header{}, apperr.Wrap(err, "bind order")
 	}
 	var current header
 	err = tx.GetContext(ctx, &current, query, args...)
@@ -295,7 +301,7 @@ func lockHeader(ctx context.Context, tx *sqlx.Tx, id int64) (header, error) {
 		return header{}, apperr.New(apperr.ErrNotFound, "no such order")
 	}
 	if err != nil {
-		return header{}, apperr.Wrap(err, "lock order")
+		return header{}, apperr.Wrap(err, "read order")
 	}
 	query, args, err = tx.BindNamed(selectState, current)
 	if err != nil {
@@ -342,22 +348,32 @@ func readProgress(ctx context.Context, tx *sqlx.Tx, current header) ([]LineProgr
 }
 
 func LockForInvoicing(ctx context.Context, tx *sqlx.Tx, id int64) (InvoicingState, error) {
-	locked, err := lockHeader(ctx, tx, id)
+	return invoicingState(ctx, tx, lockOrder, id)
+}
+
+func ReadForInvoicing(ctx context.Context, tx *sqlx.Tx, id int64) (InvoicingState, error) {
+	return invoicingState(ctx, tx, selectKey, id)
+}
+
+func invoicingState(ctx context.Context, tx *sqlx.Tx, statement string, id int64) (InvoicingState, error) {
+	found, err := readHeader(ctx, tx, statement, id)
 	if errors.Is(err, apperr.ErrNotFound) {
 		return InvoicingState{}, nil
 	}
 	if err != nil {
 		return InvoicingState{}, err
 	}
-	lines, err := readProgress(ctx, tx, locked)
+	lines, err := readProgress(ctx, tx, found)
 	if err != nil {
 		return InvoicingState{}, err
 	}
+	allowed := actions(found.Status, found.HasInvoices)
 	return InvoicingState{
-		Found:      true,
-		CustomerID: locked.CustomerID,
-		Open:       slices.Contains(actions(locked.Status, locked.HasInvoices), ActionEdit),
-		Lines:      lines,
+		Found:       true,
+		CustomerID:  found.CustomerID,
+		Open:        slices.Contains(allowed, ActionEdit),
+		Invoiceable: slices.Contains(allowed, ActionInvoice),
+		Lines:       lines,
 	}, nil
 }
 

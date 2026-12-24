@@ -129,6 +129,8 @@ const server = {
   queries: [] as string[],
   sent: [] as { method: string; path: string; body: InvoiceInput | null }[],
   write: null as (() => Response) | null,
+  saving: null as Promise<void> | null,
+  invoiceableFails: false,
 };
 
 const problem = (status: number, code: string, errors: unknown = null): Response =>
@@ -164,6 +166,7 @@ const respond = async (request: Request): Promise<Response> => {
     }
     const body = request.method === "DELETE" ? null : ((await request.json()) as InvoiceInput);
     server.sent.push({ method: request.method, path, body });
+    await server.saving;
     if (server.write !== null) {
       return server.write();
     }
@@ -179,6 +182,9 @@ const respond = async (request: Request): Promise<Response> => {
   }
   if (path.endsWith("/invoiceable-lines")) {
     server.queries.push(`invoiceable${url.search}`);
+    if (server.invoiceableFails) {
+      return problem(FAILED, "internal_error");
+    }
     return Response.json({
       items: server.order.lines.map((line) => ({
         order_line_id: line.id,
@@ -252,6 +258,8 @@ beforeEach(() => {
   server.queries = [];
   server.sent = [];
   server.write = null;
+  server.saving = null;
+  server.invoiceableFails = false;
   vi.mocked(fetch).mockImplementation((input) => {
     if (!(input instanceof Request)) {
       throw new TypeError("unexpected input");
@@ -469,6 +477,61 @@ describe("draft from an order", () => {
       [1, "6"],
       [3, "10"],
     ]);
+  });
+
+  it("keeps what is typed while the first save runs, and says that it was saved", async () => {
+    const user = userEvent.setup();
+    await openForm("/invoices/new?order=4");
+    const answers: (() => void)[] = [];
+    server.saving = new Promise<void>((resolve) => {
+      answers.push(resolve);
+    });
+
+    await user.click(save());
+    await waitFor(() => {
+      expect(server.sent).toHaveLength(1);
+    });
+    await user.type(field("Note"), "urgente");
+    answers.forEach((answer) => {
+      answer();
+    });
+
+    await screen.findByRole("heading", { level: 2, name: "Bozza fattura" });
+    await waitFor(() => {
+      expect(server.queries).toContain("invoiceable?invoice_id=7");
+    });
+    await pause();
+    expect(field("Note")).toHaveValue("urgente");
+  });
+
+  it("stays usable when what is left cannot be read after the first save", async () => {
+    const user = userEvent.setup();
+    await openForm("/invoices/new?order=4");
+    server.invoiceableFails = true;
+
+    await user.click(save());
+
+    await screen.findByRole("heading", { level: 2, name: "Bozza fattura" });
+    await screen.findByText("Dati non aggiornati");
+    expect(field("Quantità, riga 1")).toBeInTheDocument();
+    expect(screen.getByText("Salvato")).toBeInTheDocument();
+  });
+
+  it("leaves a draft created in a new tab when it is deleted", async () => {
+    const user = userEvent.setup();
+    const { router } = await openForm("/invoices/new?order=4");
+    await user.click(save());
+    await screen.findByRole("heading", { level: 2, name: "Bozza fattura" });
+    await waitFor(() => {
+      expect(server.queries).toContain("invoiceable?invoice_id=7");
+    });
+    await pause();
+
+    await confirm(user, "Elimina bozza");
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/orders/4");
+    });
   });
 
   it("invoices a part, leaving out a line and putting it back", async () => {

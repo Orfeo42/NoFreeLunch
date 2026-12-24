@@ -71,6 +71,10 @@ const OrderDraft = ({ orderId, ...props }: Props & { orderId: number }): JSX.Ele
     },
     refetchOnMount: "always",
   });
+  const [known, setKnown] = useState(invoiceable.data);
+  if (invoiceable.data !== undefined && invoiceable.data !== known) {
+    setKnown(invoiceable.data);
+  }
   const [entry, setEntry] = useState<{ blocked: ReturnType<typeof blockedBy> } | null>(null);
   if (
     entry === null &&
@@ -99,7 +103,7 @@ const OrderDraft = ({ orderId, ...props }: Props & { orderId: number }): JSX.Ele
             </Stack>
           </>
         ) : (
-          <QueryState query={invoiceable}>
+          <QueryState query={invoiceable} fallback={known}>
             {(available) => <InvoiceForm {...props} order={data} available={available} />}
           </QueryState>
         )

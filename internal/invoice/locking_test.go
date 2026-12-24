@@ -1,7 +1,9 @@
 package invoice_test
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
@@ -13,6 +15,7 @@ import (
 )
 
 const (
+	readTimeout = 5 * time.Second
 	holdOrder   = "SELECT id FROM orders FOR UPDATE"
 	holdInvoice = `WITH made AS (
 			INSERT INTO invoices (order_id, customer_id, invoice_date, due_date, gross_cents)
@@ -69,6 +72,20 @@ func TestOrderLock(t *testing.T) {
 		require.NoError(t, holder.Commit())
 
 		assertFields(t, <-done, field("body.lines[0].quantity", apperr.FieldMoreThanRemaining))
+	})
+
+	t.Run("reading what is left waits for nobody", func(t *testing.T) {
+		service := reset(t, db)
+		source := place(t, db, ordered("10"))
+		holder := hold(t, db, holdInvoice)
+		ctx, cancel := context.WithTimeout(t.Context(), readTimeout)
+		defer cancel()
+
+		lines, err := service.InvoiceableLines(ctx, source.ID, 0)
+
+		require.NoError(t, err)
+		assert.Equal(t, "10", lines[0].AvailableQuantity.String())
+		require.NoError(t, holder.Rollback())
 	})
 
 	t.Run("an order edit waits for an invoice", func(t *testing.T) {

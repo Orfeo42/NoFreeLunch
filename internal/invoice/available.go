@@ -2,6 +2,7 @@ package invoice
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 
 	"github.com/jmoiron/sqlx"
@@ -17,7 +18,7 @@ type InvoiceableLine struct {
 }
 
 func (s *Service) InvoiceableLines(ctx context.Context, orderID, invoiceID int64) ([]InvoiceableLine, error) {
-	tx, err := s.db.BeginTxx(ctx, nil)
+	tx, err := s.db.BeginTxx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return nil, apperr.Wrap(err, "begin invoice transaction")
 	}
@@ -29,7 +30,7 @@ func (s *Service) InvoiceableLines(ctx context.Context, orderID, invoiceID int64
 }
 
 func invoiceableLines(ctx context.Context, tx *sqlx.Tx, orderID, invoiceID int64) ([]InvoiceableLine, error) {
-	source, err := lockSource(ctx, tx, &orderID)
+	source, err := order.ReadForInvoicing(ctx, tx, orderID)
 	if err != nil {
 		return nil, err
 	}

@@ -9,16 +9,18 @@ import { Loading } from "./Loading";
 
 type Props<T> = {
   query: UseQueryResult<T>;
+  fallback?: T;
   children: (data: T) => ReactNode;
 };
 
-export const QueryState = <T,>({ query, children }: Props<T>): JSX.Element => {
+export const QueryState = <T,>({ query, fallback, children }: Props<T>): JSX.Element => {
   const { t } = useTranslation();
   const retry = (): void => {
     void query.refetch();
   };
 
-  if (query.data === undefined) {
+  const data = query.data ?? fallback;
+  if (data === undefined) {
     return query.isError ? (
       <ErrorState message={errorMessage(query.error)} onRetry={retry} />
     ) : (
@@ -42,7 +44,7 @@ export const QueryState = <T,>({ query, children }: Props<T>): JSX.Element => {
           </Stack>
         </Alert>
       ) : null}
-      {children(query.data)}
+      {children(data)}
     </Stack>
   );
 };
