@@ -162,7 +162,11 @@ export const InvoiceForm = ({
     errorTexts["lines"] = above;
     for (let index = 0; index < MAX_LINES; index += 1) {
       errorTexts[`lines.${String(index)}.quantity`] = above;
-      errorTexts[`lines.${String(index)}.net_unit_price`] = above;
+      errorTexts[`lines.${String(index)}.net_unit_price`] =
+        credited === null ? above : { ...above, out_of_range: t("creditNotes.abovePrice") };
+    }
+    if (credited !== null) {
+      errorTexts["date"] = { out_of_range: t("creditNotes.beforeInvoice") };
     }
   }
   const [issuing, setIssuing] = useState(false);

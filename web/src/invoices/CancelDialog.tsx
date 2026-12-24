@@ -125,7 +125,9 @@ export const CancelDialog = ({ invoice, query, onClose, onCancelled }: Props): J
           ) : null}
           {general ? (
             <Alert color="red" role="alert" icon={<IconAlertCircle aria-hidden />}>
-              {errorMessage(cancel.error)}
+              {fieldErrors(cancel.error, {
+                lines: { stock_too_low: t("creditNotes.returnedGone") },
+              })["lines"] ?? errorMessage(cancel.error)}
             </Alert>
           ) : null}
           <Group justify="flex-end">

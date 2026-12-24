@@ -329,6 +329,27 @@ describe("credit note from an invoice", () => {
     expect(server.sent).toEqual([]);
   });
 
+  it("explains a price above the invoice and a date before it", async () => {
+    const user = userEvent.setup();
+    server.write = () =>
+      problem(UNPROCESSABLE, "validation_failed", [
+        { location: "body.lines[0].net_unit_price", code: "out_of_range" },
+        { location: "body.date", code: "out_of_range" },
+      ]);
+    await openNewCredit();
+
+    await user.click(button("Salva"));
+
+    await waitFor(() => {
+      expect(field("Prezzo netto, riga 1")).toHaveAccessibleDescription(
+        "Più alto del prezzo in fattura.",
+      );
+    });
+    expect(screen.getByLabelText(/^Data/)).toHaveAccessibleDescription(
+      "La data non può essere prima di quella della fattura.",
+    );
+  });
+
   it("shows a refusal above what is left next to the quantity", async () => {
     const user = userEvent.setup();
     server.write = () =>
@@ -390,6 +411,22 @@ describe("issuing and cancelling", () => {
 
     await screen.findByRole("heading", { level: 2, name: "Nota di credito 13/2026" });
     expect(server.reads).not.toContain("invoices/20/stock-shortages");
+  });
+
+  it("says why the returned goods cannot leave the stock again", async () => {
+    const user = userEvent.setup();
+    server.write = () =>
+      problem(UNPROCESSABLE, "validation_failed", [{ location: "lines", code: "stock_too_low" }]);
+    await openPage("/invoices/9", "Nota di credito 13/2026");
+
+    await user.click(button("Annulla nota di credito"));
+    const dialog = screen.getByRole("dialog");
+    await user.type(within(dialog).getByRole("textbox"), "Errore");
+    await user.click(within(dialog).getByRole("button", { name: "Annulla nota di credito" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "La merce restituita non è più tutta a magazzino.",
+    );
   });
 
   it("says what cancelling a credit note does", async () => {

@@ -422,7 +422,7 @@ describe("invoice list", () => {
     server.sums = { gross_cents: 123456, owed_cents: 2300 };
     testRoutes(routes, "/invoices");
 
-    expect(await screen.findByText("Totale fatture emesse: 1.234,56 €")).toBeInTheDocument();
+    expect(await screen.findByText("Totale emesso: 1.234,56 €")).toBeInTheDocument();
     expect(screen.getByText("Da incassare: 23,00 €")).toBeInTheDocument();
   });
 
@@ -430,7 +430,7 @@ describe("invoice list", () => {
     server.sums = { gross_cents: 976, owed_cents: 0 };
     testRoutes(routes, "/invoices");
 
-    expect(await screen.findByText("Totale fatture emesse: 9,76 €")).toBeInTheDocument();
+    expect(await screen.findByText("Totale emesso: 9,76 €")).toBeInTheDocument();
     expect(screen.queryByText(/Da incassare:/)).not.toBeInTheDocument();
   });
 
