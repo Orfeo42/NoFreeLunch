@@ -1,4 +1,4 @@
-import { IconHome } from "@tabler/icons-react";
+import { IconHome, IconSettings } from "@tabler/icons-react";
 import type { Icon } from "@tabler/icons-react";
 import type { italian } from "../i18n/it";
 
@@ -8,4 +8,7 @@ type Section = {
   icon: Icon;
 };
 
-export const SECTIONS: readonly Section[] = [{ key: "home", path: "/", icon: IconHome }];
+export const SECTIONS: readonly Section[] = [
+  { key: "home", path: "/", icon: IconHome },
+  { key: "settings", path: "/settings", icon: IconSettings },
+];

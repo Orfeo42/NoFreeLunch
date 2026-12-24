@@ -2,7 +2,7 @@
 
 Billing application for one company: products and stock, orders, invoices and payments.
 
-The work is tracked in the [issues](https://github.com/Orfeo42/NoFreeLunch/issues), in build order. At this stage only the base of the application and the shell of its web interface exist.
+The work is tracked in the [issues](https://github.com/Orfeo42/NoFreeLunch/issues), in build order.
 
 ## Prerequisites
 
@@ -107,7 +107,7 @@ The binary takes one optional argument:
 
 Migrations are [goose](https://github.com/pressly/goose) SQL files in `internal/postgres/migrations`. The `migrate` argument of the binary applies the pending ones, also when several instances run it at once. The application does not apply them when it serves. `just migrate` runs that argument; `just migrate-down` and `just migrate-status` use goose and are for development.
 
-To add one, create a file in that directory with the next number as prefix, for example `00002_add_something.sql`:
+To add one, create a file in that directory with the next number as prefix, for example `00042_add_something.sql`:
 
 ```sql
 -- +goose Up
@@ -118,6 +118,12 @@ DROP TABLE IF EXISTS something;
 ```
 
 Both directions must be idempotent.
+
+## Settings
+
+Settings change how the application behaves without a restart. They are defined in `internal/settings/definition.go` and edited on the settings page. The database stores only the values that differ from the default, and a history of the changes.
+
+To add one, add its key and definition there, run `just generate`, then add its texts to `web/src/i18n/it.ts` and `web/src/i18n/en.ts`: `just web-check` fails until they exist. Passwords, keys and connection details are environment variables, not settings.
 
 ## Deploy
 

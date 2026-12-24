@@ -98,7 +98,9 @@ describe("Shell", () => {
     expect(document.body).toHaveFocus();
 
     await user.click(homeLink());
-    expect(screen.getByRole("main")).toHaveFocus();
+    await waitFor(() => {
+      expect(screen.getByRole("main")).toHaveFocus();
+    });
 
     await user.click(screen.getByLabelText("Apri o chiudi il menu"));
     await act(() => router.navigate(-1));

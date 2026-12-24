@@ -7,18 +7,31 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/validation"
 
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
+)
+
+const (
+	bodyLocation = "body"
+	formLocation = "form"
+
+	bodyRequiredMessage      = "request body is required"
+	fileRequiredMessage      = "File required"
+	filesRequiredMessage     = "At least one file is required"
+	parameterMissingTemplate = "required %s parameter is missing"
 )
 
 type problem struct {
 	Title  string              `json:"title"`
 	Status int                 `json:"status"`
 	Code   apperr.CodeError    `json:"code"`
-	Errors []*huma.ErrorDetail `json:"errors,omitempty"`
+	Errors []apperr.FieldError `json:"errors,omitempty"`
 
+	causes  []string
 	message string
 	handled bool
 }
@@ -38,18 +51,25 @@ func (p *problem) ContentType(contentType string) string {
 	return contentType
 }
 
-func (p *problem) TransformSchema(_ huma.Registry, schema *huma.Schema) *huma.Schema {
+func (p *problem) TransformSchema(registry huma.Registry, schema *huma.Schema) *huma.Schema {
 	codes := apperr.Codes()
 	code := schema.Properties["code"]
 	code.Enum = make([]any, 0, len(codes))
 	for _, value := range codes {
 		code.Enum = append(code.Enum, string(value))
 	}
+	fieldCodes := apperr.FieldCodes()
+	fieldCode := registry.SchemaFromRef(schema.Properties["errors"].Items.Ref).Properties["code"]
+	fieldCode.Enum = make([]any, 0, len(fieldCodes))
+	for _, value := range fieldCodes {
+		fieldCode.Enum = append(fieldCode.Enum, string(value))
+	}
 	return schema
 }
 
 func newProblem(status int, message string, errs ...error) huma.StatusError {
-	var details []*huma.ErrorDetail
+	var fields []apperr.FieldError
+	var causes []string
 	for _, err := range errs {
 		if err == nil {
 			continue
@@ -58,15 +78,91 @@ func newProblem(status int, message string, errs ...error) huma.StatusError {
 		if !ok {
 			detail = &huma.ErrorDetail{Message: err.Error()}
 		}
-		details = append(details, detail)
+		field := toFieldError(detail)
+		fields = append(fields, field)
+
+		cause := detail.Message
+		if _, undecoded := detail.Value.(string); undecoded && detail.Location == bodyLocation {
+			cause = "body not decodable"
+		}
+		if detail.Location != "" {
+			cause = field.Location + ": " + cause
+		}
+		causes = append(causes, cause)
+	}
+	if status == http.StatusBadRequest && message == bodyRequiredMessage {
+		fields = append(fields, apperr.FieldError{Location: bodyLocation, Code: apperr.FieldRequired})
+		causes = append(causes, bodyLocation+": "+message)
 	}
 	return &problem{
 		Title:   http.StatusText(status),
 		Status:  status,
 		Code:    defaultCode(status),
-		Errors:  details,
+		Errors:  fields,
+		causes:  causes,
 		message: message,
 	}
+}
+
+func toFieldError(detail *huma.ErrorDetail) apperr.FieldError {
+	field := apperr.FieldError{Location: detail.Location, Code: apperr.FieldInvalid}
+	if detail.Message == validation.MsgUnexpectedProperty {
+		field.Location = parentLocation(detail)
+		return field
+	}
+	if location, missing := missingLocation(detail); missing {
+		return apperr.FieldError{Location: location, Code: apperr.FieldRequired}
+	}
+	for _, format := range []string{
+		validation.MsgExpectedMinimumNumber,
+		validation.MsgExpectedExclusiveMinimumNumber,
+		validation.MsgExpectedMaximumNumber,
+		validation.MsgExpectedExclusiveMaximumNumber,
+	} {
+		limit, _, _ := strings.Cut(format, "%v")
+		if strings.HasPrefix(detail.Message, limit) {
+			field.Code = apperr.FieldOutOfRange
+		}
+	}
+	return field
+}
+
+func missingLocation(detail *huma.ErrorDetail) (string, bool) {
+	switch detail.Message {
+	case validation.MsgExpectedPropertyNameInObject:
+		return detail.Location, true
+	case fileRequiredMessage, filesRequiredMessage:
+		return formLocation + "." + detail.Location, true
+	}
+	prefix, suffix, _ := strings.Cut(validation.MsgExpectedRequiredProperty, "%s")
+	if rest, found := strings.CutPrefix(detail.Message, prefix); found {
+		if name, found := strings.CutSuffix(rest, suffix); found {
+			return detail.Location + "." + name, true
+		}
+	}
+	prefix, rest, _ := strings.Cut(validation.MsgExpectedDependentRequiredProperty, "%s")
+	separator, _, _ := strings.Cut(rest, "%s")
+	if rest, found := strings.CutPrefix(detail.Message, prefix); found {
+		if name, _, found := strings.Cut(rest, separator); found {
+			return detail.Location + "." + name, true
+		}
+	}
+	prefix, suffix, _ = strings.Cut(parameterMissingTemplate, "%s")
+	return detail.Location, strings.HasPrefix(detail.Message, prefix) && strings.HasSuffix(detail.Message, suffix)
+}
+
+func parentLocation(detail *huma.ErrorDetail) string {
+	object, ok := detail.Value.(map[string]any)
+	if !ok {
+		return bodyLocation
+	}
+	parent := detail.Location
+	for name := range object {
+		if trimmed, found := strings.CutSuffix(detail.Location, "."+name); found && len(trimmed) < len(parent) {
+			parent = trimmed
+		}
+	}
+	return parent
 }
 
 func defaultCode(status int) apperr.CodeError {
@@ -96,23 +192,21 @@ func logRejection(ctx huma.Context, _ string, body any) (any, error) {
 	if !rejected || model.handled {
 		return body, nil
 	}
-	causes := redactServerError(model)
+	causes := takeCauses(model)
 	slog.LogAttrs(ctx.Context(), failureLevel(ctx.Context(), model.Status), "request rejected", append(causes,
 		slog.String("operation_id", ctx.Operation().OperationID),
 		slog.Int("status", model.Status))...)
 	return model, nil
 }
 
-func redactServerError(model *problem) []slog.Attr {
-	if model.Status < http.StatusInternalServerError {
+func takeCauses(model *problem) []slog.Attr {
+	if model.Status >= http.StatusInternalServerError {
+		model.Errors = nil
+	}
+	if len(model.causes) == 0 {
 		return nil
 	}
-	var causes []string
-	for _, detail := range model.Errors {
-		causes = append(causes, detail.Message)
-	}
-	model.Errors = nil
-	return []slog.Attr{slog.Any("causes", causes)}
+	return []slog.Attr{slog.Any("causes", model.causes)}
 }
 
 func failureLevel(ctx context.Context, status int) slog.Level {

@@ -30,7 +30,20 @@ const isProblem = (body: unknown): body is Problem =>
   typeof body.status === "number" &&
   "code" in body &&
   typeof body.code === "string" &&
-  Object.hasOwn(italian.errors, body.code);
+  Object.hasOwn(italian.errors, body.code) &&
+  (!("errors" in body) ||
+    body.errors === null ||
+    (Array.isArray(body.errors) &&
+      body.errors.every(
+        (item: unknown) =>
+          typeof item === "object" &&
+          item !== null &&
+          "location" in item &&
+          typeof item.location === "string" &&
+          "code" in item &&
+          typeof item.code === "string" &&
+          Object.hasOwn(italian.fieldErrors, item.code),
+      )));
 
 export const api = createClient<paths>({ baseUrl: "" });
 

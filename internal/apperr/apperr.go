@@ -47,6 +47,41 @@ func Codes() []CodeError {
 	return codes
 }
 
+type FieldCode string
+
+const (
+	FieldInvalid    FieldCode = "invalid"
+	FieldOutOfRange FieldCode = "out_of_range"
+	FieldRequired   FieldCode = "required"
+)
+
+func FieldCodes() []FieldCode {
+	codes := []FieldCode{
+		FieldInvalid,
+		FieldOutOfRange,
+		FieldRequired,
+	}
+	slices.Sort(codes)
+	return codes
+}
+
+type FieldError struct {
+	Location string    `json:"location"`
+	Code     FieldCode `json:"code"`
+}
+
+type ValidationError struct {
+	Fields []FieldError
+}
+
+func (e *ValidationError) Error() string {
+	return ErrValidation.Error()
+}
+
+func (e *ValidationError) Unwrap() error {
+	return ErrValidation
+}
+
 const callerDepth = 2
 
 type annotated struct {
@@ -70,6 +105,16 @@ func (e *annotated) Unwrap() error {
 
 func New(code CodeError, msg string, attrs ...slog.Attr) error {
 	return &annotated{cause: code, msg: msg, root: true, attrs: attrs, origin: origin()}
+}
+
+func NewValidation(msg string, fields []FieldError) error {
+	return &annotated{
+		cause:  &ValidationError{Fields: fields},
+		msg:    msg,
+		root:   true,
+		attrs:  []slog.Attr{slog.Any("fields", fields)},
+		origin: origin(),
+	}
 }
 
 func Wrap(err error, msg string, attrs ...slog.Attr) error {

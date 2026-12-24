@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Orfeo42/NoFreeLunch/internal/config"
+	"github.com/Orfeo42/NoFreeLunch/internal/testdb/testserver"
 	"github.com/Orfeo42/NoFreeLunch/internal/testutil"
 )
 
@@ -120,17 +121,15 @@ func forward(t *testing.T, listener net.Listener, target string) {
 
 func TestOpen(t *testing.T) {
 	t.Run("connects with a password full of reserved characters", func(t *testing.T) {
-		if testing.Short() {
-			t.Skip("integration test needs postgres")
-		}
+		cfg := testserver.NewDatabase(t)
 
-		db, err := Open(t.Context(), testConfig)
+		db, err := Open(t.Context(), cfg)
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, db.Close()) })
 
 		var user string
 		require.NoError(t, db.GetContext(t.Context(), &user, "SELECT current_user"))
-		assert.Equal(t, testUser, user)
+		assert.Equal(t, cfg.User, user)
 	})
 
 	t.Run("hides the password on unreachable server", func(t *testing.T) {
@@ -154,13 +153,10 @@ func TestOpen(t *testing.T) {
 
 func TestWaitOpen(t *testing.T) {
 	t.Run("succeeds when the database appears late", func(t *testing.T) {
-		if testing.Short() {
-			t.Skip("integration test needs postgres")
-		}
+		cfg := testserver.NewDatabase(t)
+		target := net.JoinHostPort(cfg.Host, strconv.Itoa(int(cfg.Port)))
 		port := testutil.FreePort(t)
-		cfg := testConfig
 		cfg.Host, cfg.Port = testutil.Loopback, port
-		target := net.JoinHostPort(testConfig.Host, strconv.Itoa(int(testConfig.Port)))
 		var db *sqlx.DB
 		var err error
 		opened := make(chan struct{})
@@ -219,20 +215,14 @@ func TestWaitOpen(t *testing.T) {
 	})
 
 	t.Run("fails at once on wrong password", func(t *testing.T) {
-		if testing.Short() {
-			t.Skip("integration test needs postgres")
-		}
-		cfg := testConfig
+		cfg := testserver.NewDatabase(t)
 		cfg.Password = secret
 
 		assertServerRejectsAtOnce(t, cfg)
 	})
 
 	t.Run("fails at once on unknown database", func(t *testing.T) {
-		if testing.Short() {
-			t.Skip("integration test needs postgres")
-		}
-		cfg := testConfig
+		cfg := testserver.NewDatabase(t)
 		cfg.Database = "missing"
 
 		assertServerRejectsAtOnce(t, cfg)

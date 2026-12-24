@@ -55,6 +55,25 @@ describe("api errors", () => {
     },
   );
 
+  it.each([null, [{ location: "body.values[0].value", code: "required" }]])(
+    "keeps a problem with the field errors %o",
+    async (errors) => {
+      const problem = { title: "x", status: NOT_FOUND, code: "validation_failed", errors };
+      answer(NOT_FOUND, problem);
+
+      expect(await failure()).toMatchObject({ problem });
+    },
+  );
+
+  it.each(["text", [null], [{ location: "body" }], [{ location: "body", code: "unheard_of" }]])(
+    "refuses a problem with the field errors %o",
+    async (errors) => {
+      answer(NOT_FOUND, { title: "x", status: NOT_FOUND, code: "validation_failed", errors });
+
+      expect(await failure()).toMatchObject({ problem: null });
+    },
+  );
+
   it("says the server cannot be reached on a network failure", async () => {
     vi.mocked(fetch).mockRejectedValue(new TypeError("failed to fetch"));
 

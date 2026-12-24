@@ -47,7 +47,7 @@ type problemBody struct {
 	Title  string              `json:"title"`
 	Status int                 `json:"status"`
 	Code   apperr.CodeError    `json:"code"`
-	Errors []*huma.ErrorDetail `json:"errors"`
+	Errors []apperr.FieldError `json:"errors"`
 }
 
 func TestMain(m *testing.M) {
@@ -195,6 +195,9 @@ func TestNew(t *testing.T) {
 		assert.Len(t, problem.Properties, 4)
 		assert.Len(t, problem.Properties["code"].Enum, len(apperr.Codes()))
 		assert.Contains(t, spec.Paths["/api/v1/version"].Get.Responses["default"].Content, "application/problem+json")
+		require.Contains(t, schemas, "FieldError")
+		assert.ElementsMatch(t, []string{"location", "code"}, schemas["FieldError"].Required)
+		assert.Len(t, schemas["FieldError"].Properties["code"].Enum, len(apperr.FieldCodes()))
 	})
 
 	t.Run("does not publish the json document", func(t *testing.T) {
@@ -326,15 +329,30 @@ func TestRegisterErrors(t *testing.T) {
 		assert.Equal(t, 2, strings.Count(logs.String(), `"causes":["`+errSecret.Error()+`"]`))
 	})
 
+	t.Run("answers the fields of a validation error and logs them", func(t *testing.T) {
+		logs := testutil.CaptureLogs(t)
+		fields := []apperr.FieldError{{Location: "body.name", Code: apperr.FieldRequired}}
+		handler, _ := httpapi.New(version, failing(apperr.Wrap(apperr.NewValidation("bad", fields), "save")))
+
+		response := get(t.Context(), handler, probe)
+
+		assert.Equal(t, http.StatusUnprocessableEntity, response.Code)
+		assert.Equal(t, fields, decodeProblem(t, response).Errors)
+		require.Equal(t, 1, strings.Count(logs.String(), "\n"))
+		assert.Contains(t, logs.String(), `"fields":[{"location":"body.name","code":"required"}]`)
+	})
+
 	t.Run("keeps the errors of a client error", func(t *testing.T) {
-		testutil.CaptureLogs(t)
+		logs := testutil.CaptureLogs(t)
 		handler, _ := httpapi.New(version, failing(huma.Error400BadRequest("bad", errors.New("field is wrong"))))
 
 		response := get(t.Context(), handler, probe)
 
 		problem := decodeProblem(t, response)
 		require.Len(t, problem.Errors, 1)
-		assert.Equal(t, "field is wrong", problem.Errors[0].Message)
+		assert.Equal(t, apperr.FieldError{Code: apperr.FieldInvalid}, problem.Errors[0])
+		assert.NotContains(t, response.Body.String(), "field is wrong")
+		assert.Contains(t, logs.String(), `"causes":["field is wrong"]`)
 	})
 
 	t.Run("keeps the headers of an error", func(t *testing.T) {
@@ -471,12 +489,13 @@ func TestRejections(t *testing.T) {
 		problem := assertRejected(t, jsonType, `{"value":1}`, http.StatusUnprocessableEntity, apperr.ErrValidation)
 
 		require.Len(t, problem.Errors, 1)
-		assert.Equal(t, "body.value", problem.Errors[0].Location)
-		assert.Equal(t, "expected string", problem.Errors[0].Message)
+		assert.Equal(t, apperr.FieldError{Location: "body.value", Code: apperr.FieldInvalid}, problem.Errors[0])
 	})
 
 	t.Run("invalid value is not logged", func(t *testing.T) {
-		assertRejected(t, jsonType, `{"value":"ok","`+privateValue+`":1}`, http.StatusUnprocessableEntity, apperr.ErrValidation)
+		problem := assertRejected(t, jsonType, `{"value":"ok","`+privateValue+`":1}`, http.StatusUnprocessableEntity, apperr.ErrValidation)
+
+		assert.Equal(t, []apperr.FieldError{{Location: "body", Code: apperr.FieldInvalid}}, problem.Errors)
 	})
 
 	t.Run("malformed body", func(t *testing.T) {
@@ -491,5 +510,78 @@ func TestRejections(t *testing.T) {
 		body := `{"value":"` + strings.Repeat("a", bodyLimit) + `"}`
 
 		assertRejected(t, jsonType, body, http.StatusRequestEntityTooLarge, apperr.ErrPayloadTooLarge)
+	})
+}
+
+type item struct {
+	Key    string `json:"key"`
+	Number int    `json:"number" minimum:"2" maximum:"5"`
+}
+
+type itemsBody struct {
+	Values []item `json:"values"`
+}
+
+func listing(api huma.API) {
+	httpapi.Register(api, huma.Operation{OperationID: "probe", Method: http.MethodPost, Path: "/probe"},
+		func(context.Context, *struct{ Body itemsBody }) (*probeOutput, error) {
+			return &probeOutput{Body: probeBody{Value: "ok"}}, nil
+		})
+}
+
+func assertFields(t *testing.T, body string, fields ...apperr.FieldError) string {
+	t.Helper()
+	logs := testutil.CaptureLogs(t)
+	handler, _ := httpapi.New(version, listing)
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, probe, strings.NewReader(body))
+	request.Header.Set("Content-Type", jsonType)
+	response := httptest.NewRecorder()
+
+	handler.ServeHTTP(response, request)
+
+	assert.ElementsMatch(t, fields, decodeProblem(t, response).Errors)
+	assert.NotContains(t, response.Body.String(), privateValue)
+	assert.NotContains(t, logs.String(), privateValue)
+	return logs.String()
+}
+
+func TestFieldErrors(t *testing.T) {
+	t.Run("missing property is located on itself", func(t *testing.T) {
+		logs := assertFields(t, `{"values":[{"number":3}]}`,
+			apperr.FieldError{Location: "body.values[0].key", Code: apperr.FieldRequired})
+
+		assert.Contains(t, logs, "body.values[0].key: expected required property key to be present")
+	})
+
+	t.Run("missing property of the body", func(t *testing.T) {
+		assertFields(t, `{}`, apperr.FieldError{Location: "body.values", Code: apperr.FieldRequired})
+	})
+
+	t.Run("below the minimum", func(t *testing.T) {
+		assertFields(t, `{"values":[{"key":"a","number":1}]}`,
+			apperr.FieldError{Location: "body.values[0].number", Code: apperr.FieldOutOfRange})
+	})
+
+	t.Run("above the maximum", func(t *testing.T) {
+		assertFields(t, `{"values":[{"key":"a","number":6}]}`,
+			apperr.FieldError{Location: "body.values[0].number", Code: apperr.FieldOutOfRange})
+	})
+
+	t.Run("wrong type does not echo the value", func(t *testing.T) {
+		assertFields(t, `{"values":[{"key":"a","number":"`+privateValue+`"}]}`,
+			apperr.FieldError{Location: "body.values[0].number", Code: apperr.FieldInvalid})
+	})
+
+	t.Run("unexpected property with dots is not echoed", func(t *testing.T) {
+		assertFields(t, `{"values":[{"key":"a","number":3,"a.`+privateValue+`":1}]}`,
+			apperr.FieldError{Location: "body.values[0]", Code: apperr.FieldInvalid})
+	})
+
+	t.Run("undecodable number is not logged", func(t *testing.T) {
+		logs := assertFields(t, `{"values":[{"key":"a","number":1e400}]}`,
+			apperr.FieldError{Location: "body", Code: apperr.FieldInvalid})
+
+		assert.NotContains(t, logs, "1e400")
+		assert.Contains(t, logs, "body: body not decodable")
 	})
 }
