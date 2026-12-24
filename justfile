@@ -80,3 +80,48 @@ _migrate action: check-env
     export PGPASSWORD="${POSTGRES_PASSWORD}" PGDATABASE="${POSTGRES_DB}" PGSSLMODE="${POSTGRES_SSLMODE:-require}"
     go run "github.com/pressly/goose/v3/cmd/goose@${goose_version}" \
         -dir internal/postgres/migrations postgres "" {{ action }}
+
+kind_cluster := "nofreelunch"
+kind_node := "kindest/node:v1.37.0"
+kind_kubeconfig := home_directory() / ".kube/kind-nofreelunch.yaml"
+
+[group('kind')]
+kind-up:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cluster="{{ kind_cluster }}"
+    kubeconfig="{{ kind_kubeconfig }}"
+    clusters="$(kind get clusters)"
+    if grep -qx "${cluster}" <<<"${clusters}"; then
+        kind export kubeconfig --name "${cluster}" --kubeconfig "${kubeconfig}"
+        exit 0
+    fi
+    kind create cluster --name "${cluster}" --image "{{ kind_node }}" --kubeconfig "${kubeconfig}" --wait 90s
+
+[group('kind')]
+kind-deploy: kind-up image
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cluster="{{ kind_cluster }}"
+    export KUBECONFIG="{{ kind_kubeconfig }}"
+    namespace="nofreelunch"
+    secret="nofreelunch-secrets"
+    kind load docker-image nofreelunch:dev --name "${cluster}"
+    kubectl create namespace "${namespace}" --dry-run=client -o yaml | kubectl apply -f -
+    if ! kubectl -n "${namespace}" get secret "${secret}" >/dev/null 2>&1; then
+        password="$(openssl rand -hex 24)"
+        kubectl -n "${namespace}" create secret generic "${secret}" --from-literal=db-password="${password}"
+    fi
+    helm repo add bjw-s https://bjw-s-labs.github.io/helm-charts/ --force-update
+    helm dependency build deploy/chart
+    image_id="$(docker image inspect nofreelunch:dev --format '{{{{.Id}}')"
+    helm upgrade --install nofreelunch deploy/chart -n "${namespace}" \
+        --set image.repository=nofreelunch --set image.tag=dev \
+        --set-string controllers.app.pod.annotations.image-id="${image_id}" \
+        --wait --timeout 2m
+    kubectl -n "${namespace}" get pods
+
+[confirm("Delete the kind cluster nofreelunch and its data?")]
+[group('kind')]
+kind-down:
+    kind delete cluster --name {{ kind_cluster }} --kubeconfig {{ kind_kubeconfig }}
