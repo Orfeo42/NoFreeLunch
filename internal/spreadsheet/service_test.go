@@ -35,6 +35,7 @@ const (
 		+ (SELECT count(*) FROM cash_receipts) + (SELECT count(*) FROM imports)`
 	holdImport = `INSERT INTO imports (file_sha256, customers, invoices, credit_notes, cash_receipts)
 		VALUES ('held', 0, 0, 0, 0)`
+	selectStatistics = `SELECT DISTINCT tablename FROM pg_stats WHERE schemaname = 'public' ORDER BY 1`
 )
 
 type system struct {
@@ -91,6 +92,13 @@ func (s system) count(t *testing.T) int {
 	var found int
 	require.NoError(t, s.db.GetContext(t.Context(), &found, countEverything))
 	return found
+}
+
+func (s system) analyzed(t *testing.T) []string {
+	t.Helper()
+	var tables []string
+	require.NoError(t, s.db.SelectContext(t.Context(), &tables, selectStatistics))
+	return tables
 }
 
 func (s system) send(t *testing.T, method, path, body string) *httptest.ResponseRecorder {
@@ -239,6 +247,18 @@ func TestImport(t *testing.T) {
 		require.NoError(t, made.db.GetContext(t.Context(), &stamped,
 			`SELECT count(*) FROM cash_receipts WHERE imported_at IS NOT NULL`))
 		assert.Equal(t, 1, stamped)
+	})
+
+	t.Run("collects the statistics of the filled tables", func(t *testing.T) {
+		made := newSystem(t)
+
+		_, err := made.load(t, sample(t), false)
+		require.NoError(t, err)
+		assert.Empty(t, made.analyzed(t))
+
+		_, err = made.load(t, sample(t), true)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"cash_receipts", "credit_uses", "customers", "invoices", "payments"}, made.analyzed(t))
 	})
 
 	t.Run("refuses two sheets of one year in the dry run", func(t *testing.T) {

@@ -13,6 +13,7 @@ const (
 	insertNamed = `INSERT INTO customers (kind, name)
 		SELECT :kind, n.name FROM unnest(CAST(:names AS text[])) AS n(name)
 		RETURNING id, name, kind`
+	analyzeCustomers = `ANALYZE customers`
 )
 
 type Named struct {
@@ -42,6 +43,9 @@ func InsertNamed(ctx context.Context, tx *sqlx.Tx, names []string) ([]Named, err
 	var inserted []Named
 	if err := tx.SelectContext(ctx, &inserted, query, args...); err != nil {
 		return nil, apperr.Wrap(err, "store imported customers")
+	}
+	if _, err := tx.ExecContext(ctx, analyzeCustomers); err != nil {
+		return nil, apperr.Wrap(err, "collect customer statistics")
 	}
 	return inserted, nil
 }
