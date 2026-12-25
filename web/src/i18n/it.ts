@@ -211,6 +211,8 @@ export const italian = {
     businessName: "Ragione sociale",
     personName: "Nome e cognome",
     taxCode: "Codice fiscale",
+    vatNumberHelp: "Se non c'è, per esempio per un'associazione, basta il codice fiscale.",
+    taxCodeHelp: "In alternativa basta la partita IVA.",
     address: "Indirizzo",
     contacts: "Contatti",
     payment: "Pagamento",
@@ -766,6 +768,7 @@ export const italian = {
   recordForm: {
     reloadTitle: "Ricaricare i dati?",
     reloadMessage: "Le modifiche non salvate vanno perse.",
+    requiredHint: "I campi contrassegnati con * servono per emettere le fatture.",
   },
   apiError: {
     unreachable: "Il server non è raggiungibile.",

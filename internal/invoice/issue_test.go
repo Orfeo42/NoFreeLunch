@@ -39,6 +39,12 @@ const (
 	normalNumbering = int64(1)
 	eNumbering      = int64(2)
 	bisNumbering    = int64(3)
+
+	forceCustomer = `UPDATE customers SET kind = :kind, name = :name, vat_number = :vat_number, tax_code = :tax_code,
+		street = :address.street, postal_code = :address.postal_code, city = :address.city, country = :address.country
+		WHERE id = 1`
+	forceCompany = `UPDATE company_profile SET name = :name, vat_number = :vat_number, street = :address.street,
+		postal_code = :address.postal_code, city = :address.city, country = :address.country`
 )
 
 func address(country string) check.Address {
@@ -63,6 +69,127 @@ func ready(t *testing.T, db *sqlx.DB) *invoice.Service {
 	_, err := customers(db).Update(t.Context(), 1, buyer(), 1)
 	require.NoError(t, err)
 	return service
+}
+
+func assertCustomerRefusedByBoth(t *testing.T, db *sqlx.DB, details customer.Details, location string) {
+	t.Helper()
+	service := ready(t, db)
+
+	_, saving := customers(db).Update(t.Context(), 1, details, 2)
+	_, err := db.NamedExecContext(t.Context(), forceCustomer, details)
+	require.NoError(t, err)
+	_, issuing := service.Issue(t.Context(), create(t, service, draft(free("1"))).ID, normal(1), 1)
+
+	assertFields(t, saving, field("body."+location, apperr.FieldRequired))
+	assertFields(t, issuing, field("customer."+location, apperr.FieldRequired))
+}
+
+func assertCompanyRefusedByBoth(t *testing.T, db *sqlx.DB, profile company.Profile, location string) {
+	t.Helper()
+	service := ready(t, db)
+
+	saving := company.NewService(db, nil).Update(t.Context(), profile, 1)
+	_, err := db.NamedExecContext(t.Context(), forceCompany, profile)
+	require.NoError(t, err)
+	_, issuing := service.Issue(t.Context(), create(t, service, draft(free("1"))).ID, normal(1), 1)
+
+	assertFields(t, saving, field("body."+location, apperr.FieldRequired))
+	assertFields(t, issuing, field("company."+location, apperr.FieldRequired))
+}
+
+func TestSavingAndIssuingAgree(t *testing.T) {
+	db := testdb.New(t)
+
+	t.Run("customer name", func(t *testing.T) {
+		details := buyer()
+		details.Name = ""
+
+		assertCustomerRefusedByBoth(t, db, details, "name")
+	})
+
+	t.Run("customer street", func(t *testing.T) {
+		details := buyer()
+		details.Address.Street = ""
+
+		assertCustomerRefusedByBoth(t, db, details, "address.street")
+	})
+
+	t.Run("customer city", func(t *testing.T) {
+		details := buyer()
+		details.Address.City = ""
+
+		assertCustomerRefusedByBoth(t, db, details, "address.city")
+	})
+
+	t.Run("customer country", func(t *testing.T) {
+		details := buyer()
+		details.Address.Country = ""
+
+		assertCustomerRefusedByBoth(t, db, details, "address.country")
+	})
+
+	t.Run("customer postal code in Italy", func(t *testing.T) {
+		details := buyer()
+		details.Address.PostalCode = ""
+
+		assertCustomerRefusedByBoth(t, db, details, "address.postal_code")
+	})
+
+	t.Run("business VAT number and tax code in Italy", func(t *testing.T) {
+		details := buyer()
+		details.VATNumber = ""
+
+		assertCustomerRefusedByBoth(t, db, details, "vat_number")
+	})
+
+	t.Run("person tax code and VAT number in Italy", func(t *testing.T) {
+		details := buyer()
+		details.Kind, details.VATNumber = customer.KindPerson, ""
+
+		assertCustomerRefusedByBoth(t, db, details, "tax_code")
+	})
+
+	t.Run("company name", func(t *testing.T) {
+		profile := seller()
+		profile.Name = ""
+
+		assertCompanyRefusedByBoth(t, db, profile, "name")
+	})
+
+	t.Run("company VAT number", func(t *testing.T) {
+		profile := seller()
+		profile.VATNumber = ""
+
+		assertCompanyRefusedByBoth(t, db, profile, "vat_number")
+	})
+
+	t.Run("company street", func(t *testing.T) {
+		profile := seller()
+		profile.Address.Street = ""
+
+		assertCompanyRefusedByBoth(t, db, profile, "address.street")
+	})
+
+	t.Run("company postal code", func(t *testing.T) {
+		profile := seller()
+		profile.Address.PostalCode = ""
+
+		assertCompanyRefusedByBoth(t, db, profile, "address.postal_code")
+	})
+
+	t.Run("company city", func(t *testing.T) {
+		profile := seller()
+		profile.Address.City = ""
+
+		assertCompanyRefusedByBoth(t, db, profile, "address.city")
+	})
+
+	t.Run("company country", func(t *testing.T) {
+		profile := seller()
+		profile.Address.Country = ""
+
+		assertCompanyRefusedByBoth(t, db, profile, "address.country")
+	})
 }
 
 func stocks(db *sqlx.DB) *stock.Service {
@@ -331,6 +458,7 @@ func TestIssue(t *testing.T) {
 	t.Run("no company, no customer data and a future date", func(t *testing.T) {
 		service := reset(t, db)
 		execute(t, db, truncateSeller)
+		execute(t, db, "UPDATE customers SET street = '', postal_code = '', city = '', tax_code = ''")
 		made := draft(free("1"))
 		made.Date = tomorrow
 		created := create(t, service, made)
@@ -355,12 +483,9 @@ func TestIssue(t *testing.T) {
 
 	t.Run("an Italian person without codes", func(t *testing.T) {
 		service := ready(t, db)
-		details := buyer()
-		details.Kind, details.VATNumber = customer.KindPerson, ""
-		_, err := customers(db).Update(t.Context(), 1, details, 2)
-		require.NoError(t, err)
+		execute(t, db, "UPDATE customers SET kind = 'person', vat_number = ''")
 
-		_, err = service.Issue(t.Context(), create(t, service, draft(free("1"))).ID, normal(1), 1)
+		_, err := service.Issue(t.Context(), create(t, service, draft(free("1"))).ID, normal(1), 1)
 
 		assertFields(t, err, field("customer.tax_code", apperr.FieldRequired))
 	})
@@ -391,24 +516,18 @@ func TestIssue(t *testing.T) {
 
 	t.Run("an Italian business without codes", func(t *testing.T) {
 		service := ready(t, db)
-		details := buyer()
-		details.VATNumber = ""
-		_, err := customers(db).Update(t.Context(), 1, details, 2)
-		require.NoError(t, err)
+		execute(t, db, "UPDATE customers SET vat_number = ''")
 
-		_, err = service.Issue(t.Context(), create(t, service, draft(free("1"))).ID, normal(1), 1)
+		_, err := service.Issue(t.Context(), create(t, service, draft(free("1"))).ID, normal(1), 1)
 
 		assertFields(t, err, field("customer.vat_number", apperr.FieldRequired))
 	})
 
 	t.Run("an Italian customer without a postal code", func(t *testing.T) {
 		service := ready(t, db)
-		details := buyer()
-		details.Address.PostalCode = ""
-		_, err := customers(db).Update(t.Context(), 1, details, 2)
-		require.NoError(t, err)
+		execute(t, db, "UPDATE customers SET postal_code = ''")
 
-		_, err = service.Issue(t.Context(), create(t, service, draft(free("1"))).ID, normal(1), 1)
+		_, err := service.Issue(t.Context(), create(t, service, draft(free("1"))).ID, normal(1), 1)
 
 		assertFields(t, err, field("customer.address.postal_code", apperr.FieldRequired))
 	})

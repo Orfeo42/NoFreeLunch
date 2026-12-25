@@ -95,22 +95,26 @@ type logoEntity struct {
 }
 
 func (c Company) MissingForInvoice() []apperr.FieldError {
-	country := c.Address.Country
+	profile := c.Profile
 	if c.Version == 0 {
-		country = ""
+		profile.Address.Country = ""
 	}
+	return profile.missingFields("company")
+}
+
+func (p Profile) missingFields(prefix string) []apperr.FieldError {
 	required := []struct{ location, value string }{
-		{location: "company.name", value: c.Name},
-		{location: "company.vat_number", value: c.VATNumber},
-		{location: "company.address.street", value: c.Address.Street},
-		{location: "company.address.postal_code", value: c.Address.PostalCode},
-		{location: "company.address.city", value: c.Address.City},
-		{location: "company.address.country", value: country},
+		{location: ".name", value: p.Name},
+		{location: ".vat_number", value: p.VATNumber},
+		{location: ".address.street", value: p.Address.Street},
+		{location: ".address.postal_code", value: p.Address.PostalCode},
+		{location: ".address.city", value: p.Address.City},
+		{location: ".address.country", value: p.Address.Country},
 	}
 	var fields []apperr.FieldError
 	for _, needed := range required {
 		if needed.value == "" {
-			fields = append(fields, apperr.FieldError{Location: needed.location, Code: apperr.FieldRequired})
+			fields = append(fields, apperr.FieldError{Location: prefix + needed.location, Code: apperr.FieldRequired})
 		}
 	}
 	return fields
@@ -242,10 +246,7 @@ func normalize(profile Profile) (Profile, []apperr.FieldError) {
 		Phone:    strings.TrimSpace(profile.Phone),
 		BankName: strings.TrimSpace(profile.BankName),
 	}
-	var name, vat, taxCode, email, certified, website, iban apperr.FieldCode
-	if normalized.Name == "" {
-		name = apperr.FieldRequired
-	}
+	var vat, taxCode, email, certified, website, iban apperr.FieldCode
 	normalized.VATNumber, vat = check.VATNumber(address.Country, profile.VATNumber)
 	normalized.TaxCode, taxCode = check.TaxCode(address.Country, profile.TaxCode)
 	normalized.Email, email = check.Email(profile.Email)
@@ -253,7 +254,6 @@ func normalize(profile Profile) (Profile, []apperr.FieldError) {
 	normalized.IBAN, iban = check.IBAN(profile.IBAN)
 	normalized.Website, website = check.Website(profile.Website)
 	fields = append(fields,
-		apperr.FieldError{Location: "body.name", Code: name},
 		apperr.FieldError{Location: "body.vat_number", Code: vat},
 		apperr.FieldError{Location: "body.tax_code", Code: taxCode},
 		apperr.FieldError{Location: "body.email", Code: email},
@@ -261,5 +261,11 @@ func normalize(profile Profile) (Profile, []apperr.FieldError) {
 		apperr.FieldError{Location: "body.website", Code: website},
 		apperr.FieldError{Location: "body.iban", Code: iban},
 	)
-	return normalized, slices.DeleteFunc(fields, func(field apperr.FieldError) bool { return field.Code == "" })
+	fields = slices.DeleteFunc(fields, func(field apperr.FieldError) bool { return field.Code == "" })
+	for _, missing := range normalized.missingFields("body") {
+		if !slices.ContainsFunc(fields, func(field apperr.FieldError) bool { return field.Location == missing.Location }) {
+			fields = append(fields, missing)
+		}
+	}
+	return normalized, fields
 }

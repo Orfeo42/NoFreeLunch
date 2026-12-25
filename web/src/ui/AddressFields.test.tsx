@@ -22,7 +22,7 @@ const Harness = ({ country = "IT" }: Props): JSX.Element => {
 
   return (
     <>
-      <AddressFields form={form} path="billing" />
+      <AddressFields form={form} path="billing" postalCodeRequired={country === "IT"} />
       <output>{JSON.stringify(form.values.billing)}</output>
     </>
   );
@@ -73,6 +73,22 @@ describe("AddressFields", () => {
     testRender(<Harness country={code} />);
 
     expect(screen.getByRole("combobox", { name: "Paese" })).toHaveValue(code);
+  });
+
+  it("marks street, city and country, and the postal code when asked", () => {
+    testRender(<Harness />);
+
+    expect(screen.getByRole("textbox", { name: "Via e numero civico" })).toBeRequired();
+    expect(screen.getByRole("textbox", { name: "CAP" })).toBeRequired();
+    expect(screen.getByRole("textbox", { name: "Città" })).toBeRequired();
+    expect(screen.getByRole("combobox", { name: "Paese" })).toBeRequired();
+    expect(screen.getByRole("textbox", { name: "Provincia" })).not.toBeRequired();
+  });
+
+  it("leaves the postal code unmarked when not asked", () => {
+    testRender(<Harness country="DE" />);
+
+    expect(screen.getByRole("textbox", { name: "CAP" })).not.toBeRequired();
   });
 
   it("is translated in English", async () => {

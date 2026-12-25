@@ -20,7 +20,7 @@ export const DemoAddress = (): JSX.Element => {
   return (
     <Box maw="40rem">
       <TitledCard title="Indirizzo di esempio">
-        <AddressFields form={form} path="address" />
+        <AddressFields form={form} path="address" postalCodeRequired />
       </TitledCard>
     </Box>
   );

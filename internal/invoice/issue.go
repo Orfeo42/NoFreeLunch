@@ -20,7 +20,6 @@ import (
 
 const (
 	numberConstraint = "invoices_year_number"
-	italy            = "IT"
 )
 
 const (
@@ -50,11 +49,6 @@ type issuance struct {
 type cancellation struct {
 	ID     int64  `db:"id"`
 	Reason string `db:"cancel_reason"`
-}
-
-type requiredValue struct {
-	location string
-	value    string
 }
 
 func (s *Service) Issue(ctx context.Context, id int64, asked IssueNumber, version int64) (Invoice, error) {
@@ -172,7 +166,8 @@ func (s *Service) checkComplete(ctx context.Context, tx *sqlx.Tx, draft header,
 		fields = append(fields,
 			apperr.FieldError{Location: "invoice.credited_invoice_id", Code: apperr.FieldInvalid})
 	}
-	fields = append(fields, checkParties(seller, buyer)...)
+	fields = append(fields, seller.MissingForInvoice()...)
+	fields = append(fields, buyer.MissingForInvoice("customer")...)
 	if len(fields) > 0 {
 		return document{}, apperr.NewValidation("invoice not complete", fields)
 	}
@@ -189,30 +184,6 @@ func (s *Service) checkComplete(ctx context.Context, tx *sqlx.Tx, draft header,
 			Phone:     buyer.Phone,
 		},
 	}, nil
-}
-
-func checkParties(seller company.Company, buyer customer.Customer) []apperr.FieldError {
-	required := []requiredValue{
-		{location: "customer.address.street", value: buyer.Address.Street},
-		{location: "customer.address.city", value: buyer.Address.City},
-		{location: "customer.address.country", value: buyer.Address.Country},
-	}
-	if buyer.Address.Country == italy {
-		location := "customer.vat_number"
-		if buyer.Kind == customer.KindPerson {
-			location = "customer.tax_code"
-		}
-		required = append(required,
-			requiredValue{location: "customer.address.postal_code", value: buyer.Address.PostalCode},
-			requiredValue{location: location, value: buyer.VATNumber + buyer.TaxCode})
-	}
-	fields := seller.MissingForInvoice()
-	for _, needed := range required {
-		if needed.value == "" {
-			fields = append(fields, apperr.FieldError{Location: needed.location, Code: apperr.FieldRequired})
-		}
-	}
-	return fields
 }
 
 func storeIssued(ctx context.Context, tx *sqlx.Tx, key recordKey, issued issuance, shown document) error {

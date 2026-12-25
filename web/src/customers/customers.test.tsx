@@ -25,7 +25,12 @@ const customer = (id: number, change: Partial<Customer> = {}): Customer => ({
   id,
   name: `Cliente ${String(id)}`,
   vat_number: "00000000000",
-  address: { ...NEW_CUSTOMER.address, city: "Città Esempio" },
+  address: {
+    ...NEW_CUSTOMER.address,
+    street: "Via di Prova 1",
+    postal_code: "00000",
+    city: "Città Esempio",
+  },
   email: "info@example.com",
   phone: "000 000000",
   version: 1,
@@ -141,6 +146,14 @@ const headers = (): string[] =>
   screen.getAllByRole("columnheader").map((header) => header.textContent);
 const heading = (name: string): HTMLElement => screen.getByRole("heading", { level: 2, name });
 const writes = (): string[] => server.sent.map(({ method, path }) => `${method} ${path}`);
+
+const combobox = (): HTMLElement => screen.getByRole("combobox", { name: "Paese" });
+const fillRequired = async (user: UserEvent): Promise<void> => {
+  await user.type(field("Codice fiscale"), "00000000000");
+  await user.type(field("Via e numero civico"), "Via di Prova 1");
+  await user.type(field("CAP"), "00000");
+  await user.type(field("Città"), "Città Esempio");
+};
 
 const openList = async (path = "/customers"): Promise<ReturnType<typeof testRoutes>> => {
   const result = testRoutes(routes, path);
@@ -351,6 +364,7 @@ describe("new customer", () => {
     await user.click(screen.getByRole("radio", { name: "Persona" }));
     await user.type(field("Nome e cognome"), "  Persona Esempio ");
     await user.type(field("Note"), "prima{Enter}seconda");
+    await fillRequired(user);
     await user.click(saveButton());
 
     await saved();
@@ -386,6 +400,7 @@ describe("new customer", () => {
       });
     const { router } = await openRecord("/customers/new");
 
+    await fillRequired(user);
     await user.type(field("Ragione sociale"), "Ditta{Enter}{Enter}");
     await user.dblClick(saveButton());
     await user.type(field("Telefono"), "123");
@@ -411,6 +426,7 @@ describe("new customer", () => {
         answer = resolve;
       });
     const { router } = await openRecord("/customers/new");
+    await fillRequired(user);
     await user.type(field("Ragione sociale"), "Ditta{Enter}");
 
     await user.click(screen.getByRole("link", { name: "Annulla" }));
@@ -441,6 +457,7 @@ describe("new customer", () => {
   it("requires the name and checks the payment terms before sending", async () => {
     const user = userEvent.setup();
     await openRecord("/customers/new");
+    await fillRequired(user);
 
     await user.type(field("Giorni di pagamento"), "1,5{Enter}");
 
@@ -470,6 +487,7 @@ describe("new customer", () => {
         ]),
       );
     await openRecord("/customers/new");
+    await fillRequired(user);
 
     await user.type(field("Ragione sociale"), "Ditta{Enter}");
 
@@ -477,6 +495,199 @@ describe("new customer", () => {
       expect(field("Partita IVA")).toHaveAccessibleDescription("Valore già usato.");
     });
     expect(field("Partita IVA")).toHaveFocus();
+  });
+});
+
+const BUSINESS_HELP = "Se non c'è, per esempio per un'associazione, basta il codice fiscale.";
+const PERSON_HELP = "In alternativa basta la partita IVA.";
+
+const marks = (): boolean[] =>
+  [
+    field("Via e numero civico"),
+    field("CAP"),
+    field("Città"),
+    field("Partita IVA"),
+    field("Codice fiscale"),
+    combobox(),
+  ].map((input) => input.hasAttribute("required"));
+
+const submitTouched = async (user: UserEvent): Promise<void> => {
+  await user.type(field("Telefono"), "1{Enter}");
+};
+
+const importedOne = (): Customer =>
+  customer(1, {
+    name: "Importata",
+    vat_number: "",
+    address: { ...NEW_CUSTOMER.address, country: "" },
+    email: "",
+    phone: "",
+  });
+
+describe("what an invoice needs", () => {
+  it("is explained and marked for a business in Italy", async () => {
+    await openRecord("/customers/new");
+
+    expect(marks()).toEqual([true, true, true, true, false, true]);
+    expect(field("Ragione sociale")).toBeRequired();
+    expect(field("Partita IVA")).toHaveAccessibleDescription(BUSINESS_HELP);
+    expect(
+      screen.getByText("I campi contrassegnati con * servono per emettere le fatture."),
+    ).toBeInTheDocument();
+  });
+
+  it("moves the mark off the VAT number once a tax code is typed", async () => {
+    const user = userEvent.setup();
+    await openRecord("/customers/new");
+
+    await user.type(field("Codice fiscale"), "0");
+
+    expect(marks()).toEqual([true, true, true, false, false, true]);
+    expect(screen.queryByText(BUSINESS_HELP)).not.toBeInTheDocument();
+  });
+
+  it("marks the tax code of a person in Italy", async () => {
+    const user = userEvent.setup();
+    await openRecord("/customers/new");
+
+    await user.click(screen.getByRole("radio", { name: "Persona" }));
+
+    expect(marks()).toEqual([true, true, true, false, true, true]);
+    expect(field("Codice fiscale")).toHaveAccessibleDescription(PERSON_HELP);
+  });
+
+  it("moves the mark off the tax code once a person has a VAT number", async () => {
+    const user = userEvent.setup();
+    await openRecord("/customers/new");
+    await user.click(screen.getByRole("radio", { name: "Persona" }));
+
+    await user.type(field("Partita IVA"), "0");
+
+    expect(marks()).toEqual([true, true, true, false, false, true]);
+    expect(screen.queryByText(PERSON_HELP)).not.toBeInTheDocument();
+  });
+
+  it("marks only street, city and country abroad", async () => {
+    const user = userEvent.setup();
+    await openRecord("/customers/new");
+
+    await user.selectOptions(combobox(), "Francia");
+
+    expect(marks()).toEqual([true, false, true, false, false, true]);
+    expect(screen.queryByText(BUSINESS_HELP)).not.toBeInTheDocument();
+  });
+
+  it("sends nothing with empty fields and focuses the first one", async () => {
+    const user = userEvent.setup();
+    await openRecord("/customers/new");
+
+    await submitTouched(user);
+
+    expect(screen.getAllByText("Campo obbligatorio.")).toHaveLength(5);
+    expect(field("Ragione sociale")).toHaveFocus();
+    expect(server.sent).toEqual([]);
+  });
+
+  it("asks an Italian person for the tax code", async () => {
+    const user = userEvent.setup();
+    await openRecord("/customers/new");
+    await user.click(screen.getByRole("radio", { name: "Persona" }));
+
+    await submitTouched(user);
+
+    expect(field("Codice fiscale")).toHaveAccessibleDescription(/Campo obbligatorio/);
+    expect(field("Partita IVA")).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("drops the errors that no longer apply to the kind", async () => {
+    const user = userEvent.setup();
+    await openRecord("/customers/new");
+    await submitTouched(user);
+    expect(field("Partita IVA")).toHaveAttribute("aria-invalid", "true");
+
+    await user.click(screen.getByRole("radio", { name: "Persona" }));
+
+    expect(field("Partita IVA")).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("drops the errors that no longer apply to the country", async () => {
+    const user = userEvent.setup();
+    await openRecord("/customers/new");
+    await submitTouched(user);
+
+    await user.selectOptions(combobox(), "Francia");
+
+    expect(field("CAP")).not.toHaveAttribute("aria-invalid");
+    expect(field("Partita IVA")).not.toHaveAttribute("aria-invalid");
+    expect(field("Città")).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("drops the VAT number error once a tax code is typed", async () => {
+    const user = userEvent.setup();
+    await openRecord("/customers/new");
+    await submitTouched(user);
+
+    await user.type(field("Codice fiscale"), "0");
+
+    expect(field("Partita IVA")).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("saves a customer abroad with street, city and country only", async () => {
+    const user = userEvent.setup();
+    await openRecord("/customers/new");
+    await user.selectOptions(combobox(), "Francia");
+    await user.type(field("Ragione sociale"), "Ditta");
+    await user.type(field("Via e numero civico"), "Via di Prova 1");
+    await user.type(field("Città"), "Città Esempio{Enter}");
+
+    await saved();
+
+    expect(server.sent[0]?.body).toMatchObject({ vat_number: "", address: { country: "FR" } });
+  });
+
+  it("shows a server refusal of a missing field at that field", async () => {
+    const user = userEvent.setup();
+    server.write = () =>
+      Promise.resolve(
+        problem(UNPROCESSABLE, "validation_failed", [
+          { location: "body.address.street", code: "required" },
+        ]),
+      );
+    await openRecord("/customers/1");
+
+    await user.type(field("Telefono"), "1{Enter}");
+
+    await waitFor(() => {
+      expect(field("Via e numero civico")).toHaveAccessibleDescription("Campo obbligatorio.");
+    });
+    expect(field("Via e numero civico")).toHaveFocus();
+  });
+
+  it("opens an imported customer without errors and asks on saving", async () => {
+    const user = userEvent.setup();
+    server.customers = [importedOne()];
+    await openRecord("/customers/1");
+    expect(screen.queryByText("Campo obbligatorio.")).not.toBeInTheDocument();
+    expect(marks()).toEqual([true, true, true, true, false, true]);
+
+    await submitTouched(user);
+
+    expect(field("Partita IVA")).toHaveFocus();
+    expect(field("Via e numero civico")).toHaveAttribute("aria-invalid", "true");
+    expect(field("CAP")).toHaveAttribute("aria-invalid", "true");
+    expect(field("Città")).toHaveAttribute("aria-invalid", "true");
+    expect(combobox()).toHaveAttribute("aria-invalid", "true");
+    expect(server.sent).toEqual([]);
+  });
+
+  it("archives an imported customer as it is", async () => {
+    const user = userEvent.setup();
+    server.customers = [importedOne()];
+    await openRecord("/customers/1");
+
+    await archive(user);
+
+    expect(writes()).toEqual(["POST /api/v1/customers/1/archive"]);
   });
 });
 
@@ -557,6 +768,7 @@ describe("customer record", () => {
   it("opens an empty form after a create, and the created customer as it is when going back", async () => {
     const user = userEvent.setup();
     const { router } = await openRecord("/customers/new");
+    await fillRequired(user);
     await user.type(field("Ragione sociale"), "Alfa{Enter}");
     await saved();
     const address = router.state.location.pathname;

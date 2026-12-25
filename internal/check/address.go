@@ -31,7 +31,10 @@ func NormalizeAddress(prefix string, address Address) (Address, []apperr.FieldEr
 		Country:    compact(address.Country),
 	}
 	var fields []apperr.FieldError
-	if !isCountry(normalized.Country) {
+	switch {
+	case normalized.Country == "":
+		fields = append(fields, apperr.FieldError{Location: prefix + ".country", Code: apperr.FieldRequired})
+	case !isCountry(normalized.Country):
 		fields = append(fields, apperr.FieldError{Location: prefix + ".country", Code: apperr.FieldInvalid})
 	}
 	if normalized.Country != italy {

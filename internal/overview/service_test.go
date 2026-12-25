@@ -22,6 +22,7 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/settings"
 	"github.com/Orfeo42/NoFreeLunch/internal/stock"
 	"github.com/Orfeo42/NoFreeLunch/internal/testdb"
+	"github.com/Orfeo42/NoFreeLunch/internal/testutil/testparty"
 )
 
 const (
@@ -112,9 +113,7 @@ func reset(t *testing.T, db *sqlx.DB) services {
 
 func addCustomer(t *testing.T, db *sqlx.DB, name string) int64 {
 	t.Helper()
-	created, err := customer.NewService(db).Create(t.Context(), customer.Details{
-		Kind: customer.KindBusiness, Name: name, Address: check.Address{Country: "IT"},
-	}, 0)
+	created, err := customer.NewService(db).Create(t.Context(), testparty.Customer(name), 0)
 	require.NoError(t, err)
 	return created.ID
 }
@@ -425,9 +424,7 @@ func TestGetSetup(t *testing.T) {
 
 	t.Run("drafts, archived and cancelled records count as steps, not as figures", func(t *testing.T) {
 		wired := reset(t, db)
-		require.NoError(t, company.NewService(db, nil).Update(t.Context(), company.Profile{
-			Name: "Example Seller", Address: check.Address{Country: "IT"},
-		}, 0))
+		execute(t, db, "INSERT INTO company_profile (name, country, version) VALUES ('Example Seller', 'IT', 1)")
 		productID := stocked(t, db, wired, "A", "1")
 		_, err := product.NewService(db).Archive(t.Context(), productID)
 		require.NoError(t, err)

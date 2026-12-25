@@ -18,14 +18,13 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/settings"
 	"github.com/Orfeo42/NoFreeLunch/internal/stock"
 	"github.com/Orfeo42/NoFreeLunch/internal/testdb"
+	"github.com/Orfeo42/NoFreeLunch/internal/testutil/testparty"
 )
 
 func saleInvoice(t *testing.T, db *sqlx.DB, service *stock.Service, productID int64) int64 {
 	t.Helper()
 	customers := customer.NewService(db)
-	buyer, err := customers.Create(t.Context(), customer.Details{
-		Kind: customer.KindBusiness, Name: "Buyer Example", Address: check.Address{Country: "IT"},
-	}, 0)
+	buyer, err := customers.Create(t.Context(), testparty.Customer("Buyer Example"), 0)
 	require.NoError(t, err)
 	created, err := invoice.NewService(db, customers, settings.NewService(db), service).
 		Create(t.Context(), billed(buyer.ID, nil, nil, productID), 0)

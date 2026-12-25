@@ -11,7 +11,6 @@ import (
 
 	"github.com/Orfeo42/NoFreeLunch/internal/amount"
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
-	"github.com/Orfeo42/NoFreeLunch/internal/check"
 	"github.com/Orfeo42/NoFreeLunch/internal/customer"
 	"github.com/Orfeo42/NoFreeLunch/internal/documentline"
 	"github.com/Orfeo42/NoFreeLunch/internal/invoice"
@@ -21,6 +20,7 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/settings"
 	"github.com/Orfeo42/NoFreeLunch/internal/stock"
 	"github.com/Orfeo42/NoFreeLunch/internal/testdb"
+	"github.com/Orfeo42/NoFreeLunch/internal/testutil/testparty"
 	"github.com/Orfeo42/NoFreeLunch/internal/vatrate"
 )
 
@@ -64,9 +64,7 @@ func customers(db *sqlx.DB) *customer.Service {
 
 func addCustomer(t *testing.T, db *sqlx.DB, name string) int64 {
 	t.Helper()
-	created, err := customers(db).Create(t.Context(), customer.Details{
-		Kind: customer.KindBusiness, Name: name, Address: check.Address{Country: "IT"},
-	}, 0)
+	created, err := customers(db).Create(t.Context(), testparty.Customer(name), 0)
 	require.NoError(t, err)
 	return created.ID
 }

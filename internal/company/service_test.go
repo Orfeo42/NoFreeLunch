@@ -24,6 +24,7 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/testdb"
 	"github.com/Orfeo42/NoFreeLunch/internal/testdb/testserver"
 	"github.com/Orfeo42/NoFreeLunch/internal/testutil"
+	"github.com/Orfeo42/NoFreeLunch/internal/testutil/testparty"
 )
 
 const (
@@ -55,7 +56,16 @@ func logoKey(content []byte) string {
 }
 
 func profile() company.Profile {
-	return company.Profile{Name: "Example", Address: check.Address{Country: "IT"}}
+	return testparty.Company("Example")
+}
+
+func assertRefused(t *testing.T, service *company.Service, typed company.Profile, field apperr.FieldError) {
+	t.Helper()
+	err := service.Update(t.Context(), typed, 0)
+
+	var invalid *apperr.ValidationError
+	require.ErrorAs(t, err, &invalid)
+	assert.Equal(t, []apperr.FieldError{field}, invalid.Fields)
 }
 
 func pngImage(t *testing.T, width, height int) []byte {
@@ -200,17 +210,68 @@ func TestUpdate(t *testing.T) {
 		require.ErrorAs(t, err, &invalid)
 		assert.Equal(t, []apperr.FieldError{
 			{Location: "body.address.postal_code", Code: apperr.FieldInvalid},
-			{Location: "body.name", Code: apperr.FieldRequired},
 			{Location: "body.vat_number", Code: apperr.FieldWrongCheckDigit},
 			{Location: "body.tax_code", Code: apperr.FieldInvalid},
 			{Location: "body.email", Code: apperr.FieldInvalid},
 			{Location: "body.certified_email", Code: apperr.FieldInvalid},
 			{Location: "body.website", Code: apperr.FieldInvalid},
 			{Location: "body.iban", Code: apperr.FieldWrongCheckDigit},
+			{Location: "body.name", Code: apperr.FieldRequired},
+			{Location: "body.address.street", Code: apperr.FieldRequired},
+			{Location: "body.address.city", Code: apperr.FieldRequired},
 		}, invalid.Fields)
 		got, err := service.Get(t.Context())
 		require.NoError(t, err)
 		assert.Zero(t, got.Version)
+	})
+
+	t.Run("without a name", func(t *testing.T) {
+		typed := profile()
+		typed.Name = " "
+
+		assertRefused(t, reset(t, db), typed, apperr.FieldError{Location: "body.name", Code: apperr.FieldRequired})
+	})
+
+	t.Run("without a VAT number", func(t *testing.T) {
+		typed := profile()
+		typed.VATNumber = ""
+
+		assertRefused(t, reset(t, db), typed, apperr.FieldError{Location: "body.vat_number", Code: apperr.FieldRequired})
+	})
+
+	t.Run("without a street", func(t *testing.T) {
+		typed := profile()
+		typed.Address.Street = ""
+
+		assertRefused(t, reset(t, db), typed, apperr.FieldError{Location: "body.address.street", Code: apperr.FieldRequired})
+	})
+
+	t.Run("without a postal code", func(t *testing.T) {
+		typed := profile()
+		typed.Address.PostalCode = ""
+
+		assertRefused(t, reset(t, db), typed, apperr.FieldError{Location: "body.address.postal_code", Code: apperr.FieldRequired})
+	})
+
+	t.Run("without a city", func(t *testing.T) {
+		typed := profile()
+		typed.Address.City = ""
+
+		assertRefused(t, reset(t, db), typed, apperr.FieldError{Location: "body.address.city", Code: apperr.FieldRequired})
+	})
+
+	t.Run("without a country", func(t *testing.T) {
+		typed := profile()
+		typed.Address.Country = ""
+
+		assertRefused(t, reset(t, db), typed, apperr.FieldError{Location: "body.address.country", Code: apperr.FieldRequired})
+	})
+
+	t.Run("reports an invalid VAT number once", func(t *testing.T) {
+		typed := profile()
+		typed.VATNumber = "IT"
+
+		assertRefused(t, reset(t, db), typed, apperr.FieldError{Location: "body.vat_number", Code: apperr.FieldInvalid})
 	})
 
 	t.Run("website without a host", func(t *testing.T) {

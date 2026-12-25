@@ -12,6 +12,7 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/customer"
 	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
 	"github.com/Orfeo42/NoFreeLunch/internal/testdb"
+	"github.com/Orfeo42/NoFreeLunch/internal/testutil/testparty"
 )
 
 const (
@@ -33,13 +34,25 @@ func reset(t *testing.T, db *sqlx.DB) *customer.Service {
 }
 
 func named(name string) customer.Details {
-	return customer.Details{Kind: customer.KindBusiness, Name: name, Address: check.Address{Country: "IT"}}
+	return testparty.Customer(name)
+}
+
+func bare(kind customer.Kind, country string) customer.Details {
+	return customer.Details{Kind: kind, Address: check.Address{Country: country}}
 }
 
 func taxed(name, number string) customer.Details {
 	details := named(name)
 	details.VATNumber = number
 	return details
+}
+
+func required(locations ...string) []apperr.FieldError {
+	fields := make([]apperr.FieldError, 0, len(locations))
+	for _, location := range locations {
+		fields = append(fields, field(location, apperr.FieldRequired))
+	}
+	return fields
 }
 
 func located(name, city string) customer.Details {
@@ -129,7 +142,7 @@ func assertSameNumber(t *testing.T, service *customer.Service, first, second cus
 func TestCreate(t *testing.T) {
 	db := testdb.New(t)
 
-	t.Run("needs only the name", func(t *testing.T) {
+	t.Run("stores a complete customer", func(t *testing.T) {
 		service := reset(t, db)
 
 		created := create(t, service, named("Example"))
@@ -147,7 +160,9 @@ func TestCreate(t *testing.T) {
 			TaxCode: " 12345678903 ", Email: " info@example.com ", Phone: " 000 ",
 			Notes:            "\n first\nsecond \n",
 			PaymentTermsDays: new(0),
-			Address:          check.Address{Street: " Street 1 ", City: " Town ", Country: "IT", Province: "xx"},
+			Address: check.Address{
+				Street: " Street 1 ", PostalCode: " 00100 ", City: " Town ", Country: "IT", Province: "xx",
+			},
 		}
 
 		created := create(t, service, details)
@@ -155,7 +170,9 @@ func TestCreate(t *testing.T) {
 		assert.Equal(t, customer.Details{
 			Kind: customer.KindPerson, Name: "Example", VATNumber: vatNumber, TaxCode: vatNumber,
 			Email: "info@example.com", Phone: "000", Notes: "first\nsecond", PaymentTermsDays: new(0),
-			Address: check.Address{Street: "Street 1", City: "Town", Country: "IT", Province: "XX"},
+			Address: check.Address{
+				Street: "Street 1", PostalCode: "00100", City: "Town", Country: "IT", Province: "XX",
+			},
 		}, created.Details)
 	})
 
@@ -164,7 +181,7 @@ func TestCreate(t *testing.T) {
 		details := taxed("   ", "1")
 		details.TaxCode = "x"
 		details.Email = "x"
-		details.Address.PostalCode = "x"
+		details.Address = check.Address{PostalCode: "x", Country: "IT"}
 
 		_, err := service.Create(t.Context(), details, 1)
 
@@ -174,8 +191,95 @@ func TestCreate(t *testing.T) {
 			field("body.tax_code", apperr.FieldInvalid),
 			field("body.email", apperr.FieldInvalid),
 			field("body.address.postal_code", apperr.FieldInvalid),
+			field("body.address.street", apperr.FieldRequired),
+			field("body.address.city", apperr.FieldRequired),
 			field("body.version", apperr.FieldInvalid),
 		)
+	})
+
+	t.Run("asks a business in Italy for everything", func(t *testing.T) {
+		_, err := reset(t, db).Create(t.Context(), bare(customer.KindBusiness, "IT"), 0)
+
+		assertFields(t, err, required("body.name", "body.address.street", "body.address.city",
+			"body.address.postal_code", "body.vat_number")...)
+	})
+
+	t.Run("asks a person in Italy for everything", func(t *testing.T) {
+		_, err := reset(t, db).Create(t.Context(), bare(customer.KindPerson, "IT"), 0)
+
+		assertFields(t, err, required("body.name", "body.address.street", "body.address.city",
+			"body.address.postal_code", "body.tax_code")...)
+	})
+
+	t.Run("asks a business abroad for name, street and city", func(t *testing.T) {
+		_, err := reset(t, db).Create(t.Context(), bare(customer.KindBusiness, "FR"), 0)
+
+		assertFields(t, err, required("body.name", "body.address.street", "body.address.city")...)
+	})
+
+	t.Run("asks a person abroad for name, street and city", func(t *testing.T) {
+		_, err := reset(t, db).Create(t.Context(), bare(customer.KindPerson, "FR"), 0)
+
+		assertFields(t, err, required("body.name", "body.address.street", "body.address.city")...)
+	})
+
+	t.Run("asks for a missing country", func(t *testing.T) {
+		details := named("Example")
+		details.Address.Country = ""
+
+		_, err := reset(t, db).Create(t.Context(), details, 0)
+
+		assertFields(t, err, required("body.address.country")...)
+	})
+
+	t.Run("accepts an association with only a tax code", func(t *testing.T) {
+		details := named("Example")
+		details.VATNumber, details.TaxCode = "", "11111111115"
+
+		create(t, reset(t, db), details)
+	})
+
+	t.Run("accepts a person with only a VAT number", func(t *testing.T) {
+		details := taxed("Example", vatNumber)
+		details.Kind, details.TaxCode = customer.KindPerson, ""
+
+		create(t, reset(t, db), details)
+	})
+
+	t.Run("reports an invalid VAT number once", func(t *testing.T) {
+		details := taxed("Example", "1")
+		details.TaxCode = ""
+
+		_, err := reset(t, db).Create(t.Context(), details, 0)
+
+		assertFields(t, err, field("body.vat_number", apperr.FieldInvalid))
+	})
+
+	t.Run("asks nothing else when a person's VAT number is only its prefix", func(t *testing.T) {
+		details := taxed("Example", "IT")
+		details.Kind, details.TaxCode = customer.KindPerson, ""
+
+		_, err := reset(t, db).Create(t.Context(), details, 0)
+
+		assertFields(t, err, field("body.vat_number", apperr.FieldInvalid))
+	})
+
+	t.Run("reports an invalid tax code once", func(t *testing.T) {
+		details := named("Example")
+		details.Kind, details.TaxCode = customer.KindPerson, "x"
+
+		_, err := reset(t, db).Create(t.Context(), details, 0)
+
+		assertFields(t, err, field("body.tax_code", apperr.FieldInvalid))
+	})
+
+	t.Run("reports an invalid postal code once", func(t *testing.T) {
+		details := named("Example")
+		details.Address.PostalCode = "x"
+
+		_, err := reset(t, db).Create(t.Context(), details, 0)
+
+		assertFields(t, err, field("body.address.postal_code", apperr.FieldInvalid))
 	})
 
 	t.Run("refuses the VAT number of an active customer", func(t *testing.T) {
@@ -613,6 +717,68 @@ func TestLockUsable(t *testing.T) {
 		assert.False(t, refused)
 		assert.True(t, kept)
 		assert.False(t, unknown)
+	})
+}
+
+func imported(t *testing.T, db *sqlx.DB) int64 {
+	t.Helper()
+	tx, err := db.BeginTxx(t.Context(), nil)
+	require.NoError(t, err)
+	inserted, err := customer.InsertNamed(t.Context(), tx, []string{"Imported Example"})
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+	return inserted[0].ID
+}
+
+func TestImported(t *testing.T) {
+	db := testdb.New(t)
+
+	t.Run("can be used in a draft", func(t *testing.T) {
+		reset(t, db)
+		id := imported(t, db)
+		tx, err := db.BeginTxx(t.Context(), nil)
+		require.NoError(t, err)
+		defer func() { require.NoError(t, tx.Rollback()) }()
+
+		usable, err := customer.LockUsable(t.Context(), tx, id, 0)
+
+		require.NoError(t, err)
+		assert.True(t, usable)
+	})
+
+	t.Run("can be archived", func(t *testing.T) {
+		service := reset(t, db)
+
+		archived, err := service.Archive(t.Context(), imported(t, db))
+
+		require.NoError(t, err)
+		assert.True(t, archived.Archived)
+	})
+
+	t.Run("can be restored", func(t *testing.T) {
+		service := reset(t, db)
+		id := imported(t, db)
+		_, err := service.Archive(t.Context(), id)
+		require.NoError(t, err)
+
+		restored, err := service.Restore(t.Context(), id)
+
+		require.NoError(t, err)
+		assert.False(t, restored.Archived)
+	})
+
+	t.Run("is refused on update until complete", func(t *testing.T) {
+		service := reset(t, db)
+		id := imported(t, db)
+		found := get(t, service, id)
+
+		_, refused := service.Update(t.Context(), id, found.Details, found.Version)
+		updated, err := service.Update(t.Context(), id, named("Imported Example"), found.Version)
+
+		assertFields(t, refused, required("body.address.street", "body.address.postal_code", "body.address.city",
+			"body.address.country", "body.vat_number")...)
+		require.NoError(t, err)
+		assert.Equal(t, int64(2), updated.Version)
 	})
 }
 

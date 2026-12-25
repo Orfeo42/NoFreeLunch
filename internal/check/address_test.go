@@ -68,7 +68,10 @@ func TestNormalizeAddress(t *testing.T) {
 		assert.Equal(t, isoCountries, accepted)
 	})
 
-	t.Run("no country", func(t *testing.T) { assertCountryRejected(t, "") })
+	t.Run("no country", func(t *testing.T) {
+		_, fields := check.NormalizeAddress("body.address", check.Address{})
+		assert.Equal(t, []apperr.FieldError{{Location: "body.address.country", Code: apperr.FieldRequired}}, fields)
+	})
 	t.Run("grouping", func(t *testing.T) { assertCountryRejected(t, "EU") })
 	t.Run("unknown", func(t *testing.T) { assertCountryRejected(t, "XX") })
 	t.Run("private use", func(t *testing.T) { assertCountryRejected(t, "XK") })

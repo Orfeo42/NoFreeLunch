@@ -16,6 +16,7 @@ import (
 )
 
 const (
+	italy             = "IT"
 	vatNumberIndex    = "customers_active_vat_number"
 	vatNumberLocation = "body.vat_number"
 )
@@ -96,6 +97,31 @@ type Customer struct {
 	ID       int64 `json:"id" db:"id"`
 	Archived bool  `json:"archived" db:"archived"`
 	Version  int64 `json:"version" db:"version"`
+}
+
+func (d Details) MissingForInvoice(prefix string) []apperr.FieldError {
+	required := []struct{ location, value string }{
+		{location: ".name", value: d.Name},
+		{location: ".address.street", value: d.Address.Street},
+		{location: ".address.city", value: d.Address.City},
+		{location: ".address.country", value: d.Address.Country},
+	}
+	if d.Address.Country == italy || d.Address.Country == "" {
+		location := ".vat_number"
+		if d.Kind == KindPerson {
+			location = ".tax_code"
+		}
+		required = append(required,
+			struct{ location, value string }{location: ".address.postal_code", value: d.Address.PostalCode},
+			struct{ location, value string }{location: location, value: d.VATNumber + d.TaxCode})
+	}
+	var fields []apperr.FieldError
+	for _, needed := range required {
+		if needed.value == "" {
+			fields = append(fields, apperr.FieldError{Location: prefix + needed.location, Code: apperr.FieldRequired})
+		}
+	}
+	return fields
 }
 
 type Filter struct {
@@ -284,20 +310,25 @@ func normalize(details Details) (Details, []apperr.FieldError) {
 		Notes:            strings.TrimSpace(details.Notes),
 		PaymentTermsDays: details.PaymentTermsDays,
 	}
-	var name, vat, taxCode, email apperr.FieldCode
-	if normalized.Name == "" {
-		name = apperr.FieldRequired
-	}
+	var vat, taxCode, email apperr.FieldCode
 	normalized.VATNumber, vat = check.VATNumber(address.Country, details.VATNumber)
+	if vat != "" && normalized.VATNumber == "" {
+		normalized.VATNumber = strings.TrimSpace(details.VATNumber)
+	}
 	normalized.TaxCode, taxCode = check.TaxCode(address.Country, details.TaxCode)
 	normalized.Email, email = check.Email(details.Email)
 	fields = append(fields,
-		apperr.FieldError{Location: "body.name", Code: name},
 		apperr.FieldError{Location: vatNumberLocation, Code: vat},
 		apperr.FieldError{Location: "body.tax_code", Code: taxCode},
 		apperr.FieldError{Location: "body.email", Code: email},
 	)
-	return normalized, slices.DeleteFunc(fields, func(field apperr.FieldError) bool { return field.Code == "" })
+	fields = slices.DeleteFunc(fields, func(field apperr.FieldError) bool { return field.Code == "" })
+	for _, missing := range normalized.MissingForInvoice("body") {
+		if !slices.ContainsFunc(fields, func(field apperr.FieldError) bool { return field.Location == missing.Location }) {
+			fields = append(fields, missing)
+		}
+	}
+	return normalized, fields
 }
 
 func LockUsable(ctx context.Context, tx *sqlx.Tx, id, keptID int64) (bool, error) {

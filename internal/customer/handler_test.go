@@ -19,10 +19,10 @@ const (
 	firstPath     = "/api/v1/customers/1"
 
 	validInput = `{"kind":"business","name":"Example","vat_number":"12345678903","tax_code":"",` +
-		`"address":{"street":"","postal_code":"","city":"","province":"","country":"IT"},` +
+		`"address":{"street":"Via Esempio 1","postal_code":"00100","city":"Roma","province":"","country":"IT"},` +
 		`"email":"","phone":"","notes":"","payment_terms_days":null,"version":0}`
 	stored = `{"id":1,"kind":"business","name":"Example","vat_number":"12345678903","tax_code":"",` +
-		`"address":{"street":"","postal_code":"","city":"","province":"","country":"IT"},` +
+		`"address":{"street":"Via Esempio 1","postal_code":"00100","city":"Roma","province":"","country":"IT"},` +
 		`"email":"","phone":"","notes":"","payment_terms_days":null,"archived":false,"version":1}`
 )
 
@@ -110,6 +110,20 @@ func TestRegister(t *testing.T) {
 
 		assertProblem(t, response, http.StatusUnprocessableEntity, "validation_failed")
 		assert.Contains(t, response.Body.String(), `{"location":"body.vat_number","code":"already_used"}`)
+	})
+
+	t.Run("empty mandatory fields", func(t *testing.T) {
+		restart(t)
+		body := strings.NewReplacer(`"12345678903"`, `""`, `"Via Esempio 1"`, `""`, `"00100"`, `""`, `"Roma"`, `""`).
+			Replace(validInput)
+
+		response := send(t, handler, http.MethodPost, customersPath, body)
+
+		assertProblem(t, response, http.StatusUnprocessableEntity, "validation_failed")
+		assert.Contains(t, response.Body.String(), `{"location":"body.vat_number","code":"required"}`)
+		assert.Contains(t, response.Body.String(), `{"location":"body.address.street","code":"required"}`)
+		assert.Contains(t, response.Body.String(), `{"location":"body.address.postal_code","code":"required"}`)
+		assert.Contains(t, response.Body.String(), `{"location":"body.address.city","code":"required"}`)
 	})
 
 	t.Run("payment terms out of range", func(t *testing.T) {

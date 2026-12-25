@@ -129,7 +129,9 @@ func toFieldError(detail *huma.ErrorDetail) apperr.FieldError {
 	if strings.HasPrefix(detail.Message, tooLong) {
 		field.Code = apperr.FieldTooLong
 	}
-	if detail.Message == fmt.Sprintf(validation.MsgExpectedMinLength, 1) {
+	pattern, _, _ := strings.Cut(validation.MsgExpectedMatchPattern, "%s")
+	emptyPattern := detail.Value == "" && strings.HasPrefix(detail.Message, pattern)
+	if detail.Message == fmt.Sprintf(validation.MsgExpectedMinLength, 1) || emptyPattern {
 		field.Code = apperr.FieldRequired
 	}
 	return field

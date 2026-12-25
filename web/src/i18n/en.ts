@@ -188,6 +188,8 @@ export const english: typeof italian = {
     businessName: "Business name",
     personName: "Full name",
     taxCode: "Tax code",
+    vatNumberHelp: "With no VAT number, for example an association, the tax code is accepted.",
+    taxCodeHelp: "A VAT number is accepted instead.",
     address: "Address",
     contacts: "Contacts",
     payment: "Payment",
@@ -740,6 +742,7 @@ export const english: typeof italian = {
   recordForm: {
     reloadTitle: "Reload the data?",
     reloadMessage: "Your unsaved changes will be lost.",
+    requiredHint: "Fields marked with * are needed to issue invoices.",
   },
   apiError: {
     unreachable: "The server cannot be reached.",
