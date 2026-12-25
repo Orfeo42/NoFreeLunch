@@ -166,7 +166,7 @@ To add one, add its key and definition there, run `just generate`, then add its 
 
 ## VAT rates and payment terms
 
-VAT rates and payment terms are two lists edited on the settings page. Each has one default, which cannot be archived. Only a database whose VAT rates were all archived when the default was introduced has no default rate until one is chosen. Archived entries stay on the records that already use them. A customer without a payment term gets the default one when a due date is proposed.
+VAT rates and payment terms are two lists edited on the settings page. Each has one default, which cannot be archived. Only a database whose VAT rates were all archived when the default was introduced has no default rate until one is chosen. Archived entries stay on the records that already use them. A customer without a payment term gets the default one when a due date is proposed. A payment term can be end of month: 30 days then count as one calendar month and the invoice is due on the last day of the month reached, so the days must be a multiple of 30.
 
 ## Deploy
 

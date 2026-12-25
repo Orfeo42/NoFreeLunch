@@ -1,4 +1,4 @@
-import { TextInput } from "@mantine/core";
+import { Switch, TextInput } from "@mantine/core";
 import type { FormValidateInput } from "@mantine/form";
 import { useQuery } from "@tanstack/react-query";
 import type { QueryKey } from "@tanstack/react-query";
@@ -16,12 +16,14 @@ import { PAYMENT_TERM_RECORD_KEY } from "./queryKeys";
 
 const DESCRIPTION_LENGTH = 100;
 const MAX_DAYS = 365;
+const DAYS_PER_MONTH = 30;
 
 type PaymentTerm = components["schemas"]["PaymentTerm"];
 
 type PaymentTermValues = {
   description: string;
   days: string;
+  end_of_month: boolean;
 };
 
 type Props = {
@@ -33,14 +35,16 @@ const NEW_TERM: PaymentTerm = {
   id: 0,
   description: "",
   days: 0,
+  end_of_month: false,
   default: false,
   archived: false,
   version: 0,
 };
 
-const toValues = ({ id, description, days }: PaymentTerm): PaymentTermValues => ({
+const toValues = ({ id, description, days, end_of_month }: PaymentTerm): PaymentTermValues => ({
   description,
   days: id === 0 ? "" : String(days),
+  end_of_month,
 });
 
 const rules = (): FormValidateInput<PaymentTermValues> => ({
@@ -50,7 +54,7 @@ const rules = (): FormValidateInput<PaymentTermValues> => ({
     }
     return value.trim().length > DESCRIPTION_LENGTH ? i18n.t("fieldErrors.too_long") : null;
   },
-  days: (value) => {
+  days: (value, values) => {
     if (value.trim() === "") {
       return i18n.t("fieldErrors.required");
     }
@@ -58,7 +62,12 @@ const rules = (): FormValidateInput<PaymentTermValues> => ({
     if (days === null) {
       return i18n.t("fieldErrors.invalid");
     }
-    return days < 0 || days > MAX_DAYS ? i18n.t("fieldErrors.out_of_range") : null;
+    if (days < 0 || days > MAX_DAYS) {
+      return i18n.t("fieldErrors.out_of_range");
+    }
+    return values.end_of_month && days % DAYS_PER_MONTH !== 0
+      ? i18n.t("paymentTermsPage.notWholeMonths")
+      : null;
   },
 });
 
@@ -70,7 +79,12 @@ const toInput = (
   if (days === null) {
     throw new Error("days not validated");
   }
-  return { description: values.description.trim(), days, version };
+  return {
+    description: values.description.trim(),
+    days,
+    end_of_month: values.end_of_month,
+    version,
+  };
 };
 
 const termKey = ({ id, version }: PaymentTerm): QueryKey => [
@@ -123,6 +137,9 @@ export const PaymentTermDialog = ({ term, onClose }: Props): JSX.Element => {
     },
   });
   const { form } = state;
+  form.watch("end_of_month", () => {
+    form.clearFieldError("days");
+  });
 
   const title = t(id === null ? "paymentTermsPage.createTitle" : "paymentTermsPage.editTitle");
 
@@ -155,6 +172,12 @@ export const PaymentTermDialog = ({ term, onClose }: Props): JSX.Element => {
           }}
           data-path="days"
           required
+        />
+        <Switch
+          {...form.getInputProps("end_of_month", { type: "checkbox" })}
+          label={t("paymentTermsPage.endOfMonth")}
+          aria-label={t("paymentTermsPage.endOfMonth")}
+          description={t("paymentTermsPage.endOfMonthHelp")}
         />
       </RecordForm>
     </GuardedDialog>

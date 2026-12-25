@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/jmoiron/sqlx"
 
@@ -14,14 +15,17 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/postgres"
 )
 
-const descriptionIndex = "payment_terms_description_key"
+const (
+	descriptionIndex = "payment_terms_description_key"
+	daysPerMonth     = 30
+)
 
 const (
-	termColumns = `SELECT id, description, days, is_default, archived_at IS NOT NULL AS archived, version
+	termColumns = `SELECT id, description, days, end_of_month, is_default, archived_at IS NOT NULL AS archived, version
 		FROM payment_terms`
 	selectTerms = termColumns + `
 		WHERE :status = 'all' OR (archived_at IS NOT NULL) = (:status = 'archived')
-		ORDER BY days, description COLLATE italian, id`
+		ORDER BY days, end_of_month, description COLLATE italian, id`
 	selectTerm        = termColumns + ` WHERE id = :id`
 	lockTerm          = selectTerm + " FOR UPDATE"
 	selectAppliedTerm = termColumns + `
@@ -33,8 +37,9 @@ const (
 		WHERE is_default`
 	setDefaultTerm = `UPDATE payment_terms SET is_default = true, version = version + 1, updated_at = now()
 		WHERE id = :id`
-	insertTerm = `INSERT INTO payment_terms (description, days) VALUES (:description, :days) RETURNING id`
-	updateTerm = `UPDATE payment_terms SET description = :description, days = :days,
+	insertTerm = `INSERT INTO payment_terms (description, days, end_of_month)
+		VALUES (:description, :days, :end_of_month) RETURNING id`
+	updateTerm = `UPDATE payment_terms SET description = :description, days = :days, end_of_month = :end_of_month,
 			version = version + 1, updated_at = now()
 		WHERE id = :id`
 	archiveTerm = `UPDATE payment_terms SET archived_at = now(), version = version + 1, updated_at = now()
@@ -47,6 +52,7 @@ type PaymentTerm struct {
 	ID          int64  `json:"id" db:"id"`
 	Description string `json:"description" db:"description"`
 	Days        int    `json:"days" db:"days"`
+	EndOfMonth  bool   `json:"end_of_month" db:"end_of_month"`
 	Default     bool   `json:"default" db:"is_default"`
 	Archived    bool   `json:"archived" db:"archived"`
 	Version     int64  `json:"version" db:"version"`
@@ -55,6 +61,15 @@ type PaymentTerm struct {
 type Draft struct {
 	Description string
 	Days        int
+	EndOfMonth  bool
+}
+
+func (t PaymentTerm) DueDate(from time.Time) time.Time {
+	if !t.EndOfMonth {
+		return from.AddDate(0, 0, t.Days)
+	}
+	monthAfter := from.Month() + time.Month(t.Days/daysPerMonth) + 1
+	return time.Date(from.Year(), monthAfter, 0, 0, 0, 0, 0, from.Location())
 }
 
 type listFilter struct {
@@ -247,10 +262,15 @@ func storeFailure(err error) error {
 }
 
 func normalize(draft Draft) (PaymentTerm, []apperr.FieldError) {
-	term := PaymentTerm{Description: strings.TrimSpace(draft.Description), Days: draft.Days}
+	term := PaymentTerm{
+		Description: strings.TrimSpace(draft.Description), Days: draft.Days, EndOfMonth: draft.EndOfMonth,
+	}
 	var fields []apperr.FieldError
 	if term.Description == "" {
 		fields = append(fields, apperr.FieldError{Location: "body.description", Code: apperr.FieldRequired})
+	}
+	if term.EndOfMonth && term.Days%daysPerMonth != 0 {
+		fields = append(fields, apperr.FieldError{Location: "body.days", Code: apperr.FieldInvalid})
 	}
 	return term, fields
 }

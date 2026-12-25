@@ -17,6 +17,7 @@ const (
 type paymentTermInput struct {
 	Description string `json:"description" minLength:"1" maxLength:"100"`
 	Days        int    `json:"days" minimum:"0" maximum:"365"`
+	EndOfMonth  bool   `json:"end_of_month"`
 	Version     int64  `json:"version" minimum:"0"`
 }
 
@@ -61,7 +62,9 @@ func (s *Service) Register(api huma.API) {
 	httpapi.Register(api, huma.Operation{
 		OperationID: "create-payment-term", Method: http.MethodPost, Path: termsPath, DefaultStatus: http.StatusCreated,
 	}, func(ctx context.Context, input *createInput) (*paymentTermOutput, error) {
-		draft := Draft{Description: input.Body.Description, Days: input.Body.Days}
+		draft := Draft{
+			Description: input.Body.Description, Days: input.Body.Days, EndOfMonth: input.Body.EndOfMonth,
+		}
 		term, err := s.Create(ctx, draft, input.Body.Version)
 		if err != nil {
 			return nil, err
@@ -82,7 +85,9 @@ func (s *Service) registerRecord(api huma.API) {
 		})
 	httpapi.Register(api, huma.Operation{OperationID: "update-payment-term", Method: http.MethodPut, Path: termPath},
 		func(ctx context.Context, input *updateInput) (*paymentTermOutput, error) {
-			draft := Draft{Description: input.Body.Description, Days: input.Body.Days}
+			draft := Draft{
+				Description: input.Body.Description, Days: input.Body.Days, EndOfMonth: input.Body.EndOfMonth,
+			}
 			term, err := s.Update(ctx, input.ID, draft, input.Body.Version)
 			if err != nil {
 				return nil, err

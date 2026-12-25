@@ -30,6 +30,7 @@ import { useRefreshDocuments } from "../documents/useRefreshDocuments";
 import { i18n } from "../i18n/i18n";
 import { orderNumber } from "../orders/order";
 import type { Order } from "../orders/order";
+import { termLength } from "../paymentTerms/termLength";
 import { AnnounceContext } from "../ui/announce";
 import { DateInput } from "../ui/DateInput";
 import { parseDecimal } from "../ui/decimal";
@@ -282,7 +283,7 @@ export const InvoiceForm = ({
   if (proposed !== undefined) {
     hint = t(
       proposed.source === "default" ? "invoicesPage.termsDefault" : "invoicesPage.termsCustomer",
-      { count: proposed.days },
+      { length: termLength(proposed) },
     );
   } else if (askable) {
     hint = t("invoicesPage.dueOnSave");

@@ -1764,6 +1764,8 @@ components:
           type: boolean
         description:
           type: string
+        end_of_month:
+          type: boolean
         id:
           format: int64
           type: integer
@@ -1774,6 +1776,7 @@ components:
         - id
         - description
         - days
+        - end_of_month
         - default
         - archived
         - version
@@ -1790,6 +1793,8 @@ components:
           maxLength: 100
           minLength: 1
           type: string
+        end_of_month:
+          type: boolean
         version:
           format: int64
           minimum: 0
@@ -1797,6 +1802,7 @@ components:
       required:
         - description
         - days
+        - end_of_month
         - version
       type: object
     PaymentTermList:
@@ -1991,6 +1997,8 @@ components:
         due_date:
           format: date
           type: string
+        end_of_month:
+          type: boolean
         source:
           enum:
             - customer
@@ -1999,6 +2007,7 @@ components:
       required:
         - due_date
         - days
+        - end_of_month
         - source
       type: object
     Setting:

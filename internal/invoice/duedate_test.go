@@ -19,6 +19,9 @@ const (
 	termOfZeroDays = 1
 	termOf30Days   = 2
 	termOf60Days   = 3
+
+	termOf30DaysEndOfMonth = 5
+	termOf60DaysEndOfMonth = 6
 )
 
 func withTerm(t *testing.T, db *sqlx.DB, termID int64) int64 {
@@ -109,6 +112,44 @@ func TestProposedDueDate(t *testing.T) {
 		assert.Equal(t, invoice.ProposedDueDate{DueDate: "2026-03-25", Days: 15, Source: invoice.DueDateFromDefault}, after)
 	})
 
+	t.Run("an end of month term of the customer", func(t *testing.T) {
+		service := reset(t, db)
+
+		proposed, err := service.ProposedDueDate(t.Context(), withTerm(t, db, termOf30DaysEndOfMonth), today)
+
+		require.NoError(t, err)
+		assert.Equal(t, invoice.ProposedDueDate{
+			DueDate: "2026-04-30", Days: 30, EndOfMonth: true, Source: invoice.DueDateFromCustomer,
+		}, proposed)
+	})
+
+	t.Run("an end of month default", func(t *testing.T) {
+		service := reset(t, db)
+		terms := paymentterm.NewService(db)
+		_, err := terms.SetDefault(t.Context(), termOf60DaysEndOfMonth)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_, err := terms.SetDefault(context.Background(), termOf30Days)
+			require.NoError(t, err)
+		})
+
+		proposed, err := service.ProposedDueDate(t.Context(), 1, today)
+
+		require.NoError(t, err)
+		assert.Equal(t, invoice.ProposedDueDate{
+			DueDate: "2026-05-31", Days: 60, EndOfMonth: true, Source: invoice.DueDateFromDefault,
+		}, proposed)
+	})
+
+	t.Run("an end of month date never after the last date", func(t *testing.T) {
+		service := reset(t, db)
+
+		proposed, err := service.ProposedDueDate(t.Context(), withTerm(t, db, termOf30DaysEndOfMonth), "2100-12-20")
+
+		require.NoError(t, err)
+		assert.Equal(t, "2100-12-31", proposed.DueDate)
+	})
+
 	t.Run("never after the last date", func(t *testing.T) {
 		service := reset(t, db)
 
@@ -146,6 +187,15 @@ func TestDueDateLeftEmpty(t *testing.T) {
 		created := create(t, service, undated(withTerm(t, db, termOf60Days)))
 
 		assert.Equal(t, new("2026-05-09"), created.DueDate)
+	})
+
+	t.Run("a customer with end of month terms", func(t *testing.T) {
+		service := reset(t, db)
+
+		created := create(t, service, undated(withTerm(t, db, termOf30DaysEndOfMonth)))
+
+		assert.Equal(t, new("2026-04-30"), created.DueDate)
+		assert.Equal(t, created.DueDate, get(t, service, created.ID).DueDate)
 	})
 
 	t.Run("a customer without terms", func(t *testing.T) {

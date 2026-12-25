@@ -42,6 +42,7 @@ const customer = (id: number, change: Partial<Customer> = {}): Customer => ({
 const term = (id: number, days: number, change: Partial<PaymentTerm> = {}): PaymentTerm => ({
   id,
   days,
+  end_of_month: false,
   description: `Termine ${String(days)}`,
   default: false,
   archived: false,
@@ -980,5 +981,30 @@ describe("customer record", () => {
         name: "Customers",
       }),
     ).toHaveAttribute("aria-current", "true");
+  });
+});
+
+describe("default term to the end of the month", () => {
+  const monthly = term(1, 30, { default: true, end_of_month: true });
+
+  it("says it in the option of the default", async () => {
+    server.terms = [monthly, long];
+    await openRecord("/customers/new");
+
+    await waitFor(() => {
+      expect(terms()).toHaveValue("Predefinito (30 giorni fine mese)");
+    });
+  });
+
+  it("says it in English", async () => {
+    await i18n.changeLanguage("en");
+    server.terms = [monthly, long];
+    testRoutes(routes, "/customers/new");
+
+    await waitFor(() => {
+      expect(screen.getByRole("combobox", { name: "Payment terms" })).toHaveValue(
+        "Default (30 days end of month)",
+      );
+    });
   });
 });

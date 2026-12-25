@@ -17,9 +17,10 @@ const (
 )
 
 type ProposedDueDate struct {
-	DueDate string        `json:"due_date" format:"date"`
-	Days    int           `json:"days"`
-	Source  DueDateSource `json:"source" enum:"customer,default"`
+	DueDate    string        `json:"due_date" format:"date"`
+	Days       int           `json:"days"`
+	EndOfMonth bool          `json:"end_of_month"`
+	Source     DueDateSource `json:"source" enum:"customer,default"`
 }
 
 func (s *Service) ProposedDueDate(ctx context.Context, customerID int64, date string) (ProposedDueDate, error) {
@@ -40,11 +41,11 @@ func (s *Service) ProposedDueDate(ctx context.Context, customerID int64, date st
 	if err != nil {
 		return ProposedDueDate{}, err
 	}
-	proposed := ProposedDueDate{Days: term.Days, Source: DueDateFromCustomer}
+	proposed := ProposedDueDate{Days: term.Days, EndOfMonth: term.EndOfMonth, Source: DueDateFromCustomer}
 	if buyer.PaymentTermID == nil {
 		proposed.Source = DueDateFromDefault
 	}
-	proposed.DueDate = min(from.AddDate(0, 0, proposed.Days).Format(time.DateOnly), documentline.LastDate)
+	proposed.DueDate = min(term.DueDate(from).Format(time.DateOnly), documentline.LastDate)
 	return proposed, nil
 }
 

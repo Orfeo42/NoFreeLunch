@@ -186,6 +186,7 @@ const server = {
   summaries: [] as InvoiceSummary[],
   customer: CUSTOMER,
   terms: 30,
+  endOfMonth: false,
   proposalFails: false,
   proposalHeld: false,
   available: {} as Record<number, string>,
@@ -375,6 +376,7 @@ const respond = async (request: Request): Promise<Response> => {
     return Response.json({
       due_date: later(url.searchParams.get("date") ?? "", days),
       days,
+      end_of_month: server.endOfMonth,
       source: own === null ? "default" : "customer",
     });
   }
@@ -389,6 +391,7 @@ beforeEach(() => {
   server.sums = { gross_cents: 0, owed_cents: 0 };
   server.customer = CUSTOMER;
   server.terms = 30;
+  server.endOfMonth = false;
   server.proposalFails = false;
   server.proposalHeld = false;
   server.available = {};
@@ -523,6 +526,24 @@ describe("due date", () => {
 
     expect(due()).toHaveValue(expected);
     expect(due()).toHaveAccessibleDescription(hint);
+  });
+
+  it("says that the customer terms run to the end of the month", async () => {
+    server.endOfMonth = true;
+
+    await openForm("/invoices/new?customer=1");
+
+    expect(due()).toHaveAccessibleDescription("60 giorni fine mese, dal cliente");
+  });
+
+  it("says that the default runs to the end of the month", async () => {
+    server.customer = { ...CUSTOMER, payment_term_id: null };
+    server.terms = 0;
+    server.endOfMonth = true;
+
+    await openForm("/invoices/new?customer=1");
+
+    expect(due()).toHaveAccessibleDescription("fine mese, predefinito");
   });
 
   it.each([

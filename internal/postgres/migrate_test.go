@@ -27,6 +27,7 @@ const (
 	beforeImports        = 14
 	beforeNumberings     = 15
 	beforeDefaultRate    = 16
+	beforeEndOfMonth     = 18
 )
 
 func emptyDatabase(t *testing.T) *sqlx.DB {
@@ -95,6 +96,16 @@ const (
 	restoredQuery    = "SELECT name || ':' || coalesce(payment_terms_days::text, '-') FROM customers ORDER BY id"
 	termSettingQuery = "SELECT value::text FROM settings WHERE key = 'payment_terms_days'"
 
+	endOfMonthColumnQuery = "SELECT EXISTS (SELECT 1 FROM information_schema.columns " +
+		"WHERE table_name = 'payment_terms' AND column_name = 'end_of_month')"
+	endOfMonthCheckQuery = "SELECT EXISTS (SELECT 1 FROM pg_constraint " +
+		"WHERE conname = 'payment_terms_end_of_month_in_months')"
+	monthlyTermsQuery = "SELECT description || ':' || days || ':' || end_of_month || ':' || is_default " +
+		"FROM payment_terms ORDER BY id"
+	keptTermsQuery = "SELECT CAST(to_jsonb(t) - 'end_of_month' AS text) FROM payment_terms AS t " +
+		"WHERE to_jsonb(t) ->> 'end_of_month' IS DISTINCT FROM 'true' ORDER BY id"
+	keptCustomersQuery = "SELECT CAST(to_jsonb(c) AS text) FROM customers AS c ORDER BY id"
+
 	seededCustomers = `INSERT INTO customers (kind, name, payment_terms_days) VALUES
 		('business', 'a', 0), ('business', 'b', 1), ('business', 'c', 30), ('business', 'd', 45),
 		('business', 'e', NULL)`
@@ -119,6 +130,20 @@ func beforeTerms(t *testing.T, statements ...string) (*sqlx.DB, *goose.Provider)
 		require.NoError(t, err)
 	}
 	return db, provider
+}
+
+func beforeMonthEnd(t *testing.T, statements ...string) *sqlx.DB {
+	t.Helper()
+	db := emptyDatabase(t)
+	provider, err := newProvider(db)
+	require.NoError(t, err)
+	_, err = provider.UpTo(t.Context(), beforeEndOfMonth)
+	require.NoError(t, err)
+	for _, statement := range statements {
+		_, err = db.ExecContext(t.Context(), statement)
+		require.NoError(t, err)
+	}
+	return db
 }
 
 func upStatements(t *testing.T, name string) []string {
@@ -463,6 +488,7 @@ func TestMigrate(t *testing.T) {
 		terms := []string{
 			"Pagamento immediato:0:false", "30 giorni:30:false", "60 giorni:60:false", "90 giorni:90:false",
 			"1 giorno:1:false", "45 giorni:45:true",
+			"30 giorni fine mese:30:false", "60 giorni fine mese:60:false", "90 giorni fine mese:90:false",
 		}
 		linked := []string{"a:0", "b:1", "c:30", "d:45", "e:-"}
 
@@ -505,7 +531,7 @@ func TestMigrate(t *testing.T) {
 
 		require.NoError(t, Migrate(t.Context(), db))
 
-		assert.True(t, exists(t, db, "SELECT count(*) = 4 FROM payment_terms"))
+		assert.True(t, exists(t, db, "SELECT count(*) = 7 FROM payment_terms"))
 		assert.Equal(t, []string{"30 giorni"},
 			column(t, db, "SELECT description FROM payment_terms WHERE is_default"))
 		assert.Empty(t, column(t, db, termSettingQuery))
@@ -516,7 +542,7 @@ func TestMigrate(t *testing.T) {
 
 		require.NoError(t, Migrate(t.Context(), db))
 
-		assert.True(t, exists(t, db, "SELECT count(*) = 4 FROM payment_terms"))
+		assert.True(t, exists(t, db, "SELECT count(*) = 7 FROM payment_terms"))
 		assert.True(t, exists(t, db, "SELECT days = 30 FROM payment_terms WHERE is_default"))
 	})
 
@@ -525,7 +551,7 @@ func TestMigrate(t *testing.T) {
 
 		require.NoError(t, Migrate(t.Context(), db))
 
-		assert.True(t, exists(t, db, "SELECT count(*) = 4 FROM payment_terms"))
+		assert.True(t, exists(t, db, "SELECT count(*) = 7 FROM payment_terms"))
 		assert.True(t, exists(t, db, "SELECT days = 30 FROM payment_terms WHERE is_default"))
 	})
 
@@ -540,6 +566,135 @@ func TestMigrate(t *testing.T) {
 		}
 
 		assert.Equal(t, terms, column(t, db, termsQuery))
+	})
+
+	t.Run("adds the end of month terms", func(t *testing.T) {
+		db := beforeMonthEnd(t)
+
+		require.NoError(t, Migrate(t.Context(), db))
+
+		assert.Equal(t, []string{
+			"Pagamento immediato:0:false:false", "30 giorni:30:false:true", "60 giorni:60:false:false",
+			"90 giorni:90:false:false", "30 giorni fine mese:30:true:false", "60 giorni fine mese:60:true:false",
+			"90 giorni fine mese:90:true:false",
+		}, column(t, db, monthlyTermsQuery))
+		assert.True(t, exists(t, db, "SELECT bool_and(archived_at IS NULL) FROM payment_terms"))
+		assert.True(t, exists(t, db, endOfMonthCheckQuery))
+	})
+
+	t.Run("leaves a term of the same name as it is", func(t *testing.T) {
+		db := beforeMonthEnd(t, "INSERT INTO payment_terms (description, days) VALUES ('30 GIORNI Fine Mese', 45)")
+		kept := column(t, db, keptTermsQuery)
+
+		require.NoError(t, Migrate(t.Context(), db))
+
+		assert.Equal(t, kept, column(t, db, keptTermsQuery))
+		assert.Equal(t, []string{"30 GIORNI Fine Mese:45:false:false"},
+			column(t, db, "SELECT description || ':' || days || ':' || end_of_month || ':' || is_default "+
+				"FROM payment_terms WHERE lower(description) = '30 giorni fine mese'"))
+		assert.True(t, exists(t, db, "SELECT count(*) = 2 FROM payment_terms WHERE end_of_month"))
+	})
+
+	t.Run("leaves terms, default and customers unchanged", func(t *testing.T) {
+		db := beforeMonthEnd(t,
+			"UPDATE payment_terms SET is_default = false",
+			"UPDATE payment_terms SET is_default = true WHERE days = 60",
+			"INSERT INTO customers (kind, name, payment_term_id) VALUES ('business', 'a', 4), ('business', 'b', NULL)")
+		terms := column(t, db, keptTermsQuery)
+		customers := column(t, db, keptCustomersQuery)
+
+		require.NoError(t, Migrate(t.Context(), db))
+
+		assert.Equal(t, terms, column(t, db, keptTermsQuery))
+		assert.Equal(t, customers, column(t, db, keptCustomersQuery))
+	})
+
+	t.Run("the statements of the end of month terms can run again", func(t *testing.T) {
+		db := emptyDatabase(t)
+		require.NoError(t, Migrate(t.Context(), db))
+		terms := column(t, db, monthlyTermsQuery)
+		content, err := migrationsFS.ReadFile("migrations/00019_add_end_of_month_terms.sql")
+		require.NoError(t, err)
+		up, _, found := strings.Cut(string(content), "-- +goose Down")
+		require.True(t, found)
+
+		_, err = db.ExecContext(t.Context(), up)
+		require.NoError(t, err)
+		_, err = db.ExecContext(t.Context(), up)
+		require.NoError(t, err)
+
+		assert.Equal(t, terms, column(t, db, monthlyTermsQuery))
+	})
+
+	t.Run("end of month wants whole months and is off unless given", func(t *testing.T) {
+		db := emptyDatabase(t)
+		require.NoError(t, Migrate(t.Context(), db))
+
+		_, err := db.ExecContext(t.Context(),
+			"INSERT INTO payment_terms (description, days, end_of_month) VALUES ('x', 45, true)")
+		require.ErrorContains(t, err, "payment_terms_end_of_month_in_months")
+		_, err = db.ExecContext(t.Context(), "INSERT INTO payment_terms (description, days) VALUES ('y', 45)")
+		require.NoError(t, err)
+
+		assert.True(t, exists(t, db, "SELECT NOT end_of_month FROM payment_terms WHERE description = 'y'"))
+	})
+
+	t.Run("down is refused with an end of month default and changes nothing", func(t *testing.T) {
+		db := emptyDatabase(t)
+		require.NoError(t, Migrate(t.Context(), db))
+		_, err := db.ExecContext(t.Context(), `
+			UPDATE payment_terms SET is_default = false;
+			UPDATE payment_terms SET is_default = true WHERE end_of_month AND days = 30;`)
+		require.NoError(t, err)
+		terms := column(t, db, monthlyTermsQuery)
+		provider, err := newProvider(db)
+		require.NoError(t, err)
+
+		_, err = provider.DownTo(t.Context(), beforeEndOfMonth)
+
+		require.ErrorContains(t, err, "the default payment term is an end of month term")
+		assert.Equal(t, terms, column(t, db, monthlyTermsQuery))
+		assert.True(t, exists(t, db, endOfMonthCheckQuery))
+	})
+
+	t.Run("down is refused with a customer on an end of month term and changes nothing", func(t *testing.T) {
+		db := emptyDatabase(t)
+		require.NoError(t, Migrate(t.Context(), db))
+		_, err := db.ExecContext(t.Context(), `INSERT INTO customers (kind, name, payment_term_id)
+			SELECT 'business', 'a', id FROM payment_terms WHERE end_of_month AND days = 60`)
+		require.NoError(t, err)
+		terms := column(t, db, monthlyTermsQuery)
+		provider, err := newProvider(db)
+		require.NoError(t, err)
+
+		_, err = provider.DownTo(t.Context(), beforeEndOfMonth)
+
+		require.ErrorContains(t, err, "customers use an end of month payment term")
+		assert.Equal(t, terms, column(t, db, monthlyTermsQuery))
+		assert.True(t, exists(t, db, endOfMonthCheckQuery))
+	})
+
+	t.Run("removes the end of month terms going down and adds them going up", func(t *testing.T) {
+		db := emptyDatabase(t)
+		require.NoError(t, Migrate(t.Context(), db))
+		provider, err := newProvider(db)
+		require.NoError(t, err)
+
+		_, err = provider.DownTo(t.Context(), beforeEndOfMonth)
+		require.NoError(t, err)
+
+		assert.False(t, exists(t, db, endOfMonthColumnQuery))
+		assert.False(t, exists(t, db, endOfMonthCheckQuery))
+		assert.True(t, exists(t, db, "SELECT count(*) = 4 FROM payment_terms"))
+		content, err := migrationsFS.ReadFile("migrations/00019_add_end_of_month_terms.sql")
+		require.NoError(t, err)
+		_, down, found := strings.Cut(string(content), "-- +goose Down")
+		require.True(t, found)
+		_, err = db.ExecContext(t.Context(), down)
+		require.NoError(t, err)
+		require.NoError(t, Migrate(t.Context(), db))
+		assert.True(t, exists(t, db, "SELECT count(*) = 3 FROM payment_terms WHERE end_of_month"))
+		assert.True(t, exists(t, db, "SELECT count(*) = 7 FROM payment_terms"))
 	})
 
 	t.Run("the default rate is the highest without one of 22", func(t *testing.T) {
