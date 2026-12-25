@@ -8,19 +8,17 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
-	"github.com/Orfeo42/NoFreeLunch/internal/check"
-	"github.com/Orfeo42/NoFreeLunch/internal/customer"
 	"github.com/Orfeo42/NoFreeLunch/internal/invoice"
 	"github.com/Orfeo42/NoFreeLunch/internal/settings"
 	"github.com/Orfeo42/NoFreeLunch/internal/testdb"
+	"github.com/Orfeo42/NoFreeLunch/internal/testutil/testparty"
 )
 
 func withTerms(t *testing.T, db *sqlx.DB, days int) int64 {
 	t.Helper()
-	created, err := customers(db).Create(t.Context(), customer.Details{
-		Kind: customer.KindBusiness, Name: "Terms Example", Address: check.Address{Country: "IT"},
-		PaymentTermsDays: &days,
-	}, 0)
+	details := testparty.Customer("Terms Example")
+	details.PaymentTermsDays = &days
+	created, err := customers(db).Create(t.Context(), details, 0)
 	require.NoError(t, err)
 	return created.ID
 }

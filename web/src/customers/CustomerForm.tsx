@@ -1,4 +1,12 @@
-import { Input, SegmentedControl, SimpleGrid, Stack, Textarea, TextInput } from "@mantine/core";
+import {
+  Input,
+  SegmentedControl,
+  SimpleGrid,
+  Stack,
+  Text,
+  Textarea,
+  TextInput,
+} from "@mantine/core";
 import { hasLength } from "@mantine/form";
 import type { FormValidateInput } from "@mantine/form";
 import type { UseQueryResult } from "@tanstack/react-query";
@@ -12,11 +20,12 @@ import { CustomerInvoices } from "../invoices/CustomerInvoices";
 import { CustomerOrders } from "../orders/CustomerOrders";
 import { useSettings } from "../settings/useSettings";
 import { AddressFields } from "../ui/AddressFields";
-import { addressRules } from "../ui/addressRules";
+import { addressRules, needsItalianData } from "../ui/addressRules";
 import { ArchiveActions } from "../ui/ArchiveActions";
 import type { ArchiveAction } from "../ui/ArchiveActions";
 import { CARD_COLUMNS } from "../ui/cardColumns";
 import { CardGrid } from "../ui/CardGrid";
+import { HINT_BELOW } from "../ui/hintBelow";
 import { PageHeader } from "../ui/PageHeader";
 import { RecordForm } from "../ui/RecordForm";
 import { recordKey } from "../ui/recordState";
@@ -59,14 +68,26 @@ const daysRule = (value: string): string | null => {
   return days < 0 || days > MAX_PAYMENT_TERMS_DAYS ? i18n.t("fieldErrors.out_of_range") : null;
 };
 
+const needsVatNumber = ({ kind, tax_code, address }: CustomerValues): boolean =>
+  kind === "business" && needsItalianData(address.country) && tax_code.trim() === "";
+
+const needsTaxCode = ({ kind, vat_number, address }: CustomerValues): boolean =>
+  kind === "person" && needsItalianData(address.country) && vat_number.trim() === "";
+
 const rules = (): FormValidateInput<CustomerValues> => {
   const tooLong = i18n.t("fieldErrors.too_long");
   const name = hasLength({ max: NAME_LENGTH }, tooLong);
+  const vatNumber = hasLength({ max: VAT_NUMBER_LENGTH }, tooLong);
+  const taxCode = hasLength({ max: TAX_CODE_LENGTH }, tooLong);
   return {
-    name: (value) => (value === "" ? i18n.t("fieldErrors.required") : name(value)),
-    vat_number: hasLength({ max: VAT_NUMBER_LENGTH }, tooLong),
-    tax_code: hasLength({ max: TAX_CODE_LENGTH }, tooLong),
-    address: addressRules(),
+    name: (value) => (value.trim() === "" ? i18n.t("fieldErrors.required") : name(value)),
+    vat_number: (value, values) =>
+      value.trim() === "" && needsVatNumber(values)
+        ? i18n.t("fieldErrors.required")
+        : vatNumber(value),
+    tax_code: (value, values) =>
+      value.trim() === "" && needsTaxCode(values) ? i18n.t("fieldErrors.required") : taxCode(value),
+    address: addressRules("in_italy"),
     email: hasLength({ max: EMAIL_LENGTH }, tooLong),
     phone: hasLength({ max: PHONE_LENGTH }, tooLong),
     payment_terms_days: daysRule,
@@ -122,6 +143,32 @@ export const CustomerForm = ({ customer, query }: Props): JSX.Element => {
     validate: rules(),
   });
   const { form } = state;
+  const vatNumberMarked = needsVatNumber(form.values);
+  const taxCodeMarked = needsTaxCode(form.values);
+
+  form.watch("kind", () => {
+    for (const code of ["vat_number", "tax_code"] as const) {
+      if (form.getValues()[code].trim() === "") {
+        form.clearFieldError(code);
+      }
+    }
+  });
+  form.watch("address.country", () => {
+    form.clearFieldError("vat_number");
+    form.clearFieldError("tax_code");
+    form.clearFieldError("address.postal_code");
+    form.clearFieldError("address.province");
+  });
+  form.watch("vat_number", () => {
+    if (form.getValues().tax_code.trim() === "") {
+      form.clearFieldError("tax_code");
+    }
+  });
+  form.watch("tax_code", () => {
+    if (form.getValues().vat_number.trim() === "") {
+      form.clearFieldError("vat_number");
+    }
+  });
 
   const changeArchive = async (action: ArchiveAction): Promise<Customer> => {
     const options = { params: { path: { id: customer.id } } };
@@ -158,6 +205,9 @@ export const CustomerForm = ({ customer, query }: Props): JSX.Element => {
           label={t("customersPage.formLabel")}
           cancelPath={creating ? "/customers" : undefined}
         >
+          <Text size="sm" c="dimmed">
+            {t("recordForm.requiredHint")}
+          </Text>
           <CardGrid>
             <TitledCard title={t("customersPage.data")}>
               <Input.Wrapper label={t("customersPage.kind")} labelElement="div">
@@ -185,19 +235,29 @@ export const CustomerForm = ({ customer, query }: Props): JSX.Element => {
                 <TextInput
                   {...form.getInputProps("vat_number")}
                   label={t("customersPage.vatNumber")}
+                  description={vatNumberMarked ? t("customersPage.vatNumberHelp") : undefined}
+                  inputWrapperOrder={HINT_BELOW}
+                  required={vatNumberMarked}
                   autoCapitalize="characters"
                   spellCheck={false}
                 />
                 <TextInput
                   {...form.getInputProps("tax_code")}
                   label={t("customersPage.taxCode")}
+                  description={taxCodeMarked ? t("customersPage.taxCodeHelp") : undefined}
+                  inputWrapperOrder={HINT_BELOW}
+                  required={taxCodeMarked}
                   autoCapitalize="characters"
                   spellCheck={false}
                 />
               </SimpleGrid>
             </TitledCard>
             <TitledCard title={t("customersPage.address")}>
-              <AddressFields form={form} path="address" />
+              <AddressFields
+                form={form}
+                path="address"
+                postalCodeRequired={needsItalianData(form.values.address.country)}
+              />
             </TitledCard>
             <TitledCard title={t("customersPage.contacts")}>
               <TextInput

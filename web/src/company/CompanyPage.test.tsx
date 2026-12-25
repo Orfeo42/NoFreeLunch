@@ -216,7 +216,7 @@ describe("CompanyPage", () => {
     expect(form.compareDocumentPosition(logoCard())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
-  it("saves a new profile, asking only for the name", async () => {
+  it("saves a new profile once what an invoice needs is filled in", async () => {
     const user = userEvent.setup();
     server.company = empty;
     await open();
@@ -224,10 +224,13 @@ describe("CompanyPage", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     await user.type(field("CAP"), "00000{Enter}");
-    expect(screen.getAllByText("Campo obbligatorio.")).toHaveLength(1);
+    expect(screen.getAllByText("Campo obbligatorio.")).toHaveLength(4);
     expect(server.sent).toEqual([]);
 
     await user.type(nameField(), "Ditta di Prova");
+    await user.type(field("Partita IVA"), "00000000000");
+    await user.type(field("Via e numero civico"), "Via di Prova 1");
+    await user.type(field("Città"), "Città Esempio");
     await user.click(saveButton());
 
     await saved();
@@ -238,6 +241,53 @@ describe("CompanyPage", () => {
       version: 0,
     });
     expect(saveButton()).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("marks what an invoice needs, also abroad, and explains the mark", async () => {
+    const user = userEvent.setup();
+    await open();
+    const marked = ["Nome o ragione sociale", "Partita IVA", "Via e numero civico", "CAP", "Città"];
+
+    await user.selectOptions(screen.getByRole("combobox", { name: "Paese" }), "Francia");
+
+    for (const name of marked) {
+      expect(field(name)).toBeRequired();
+    }
+    expect(screen.getByRole("combobox", { name: "Paese" })).toBeRequired();
+    expect(field("Codice fiscale")).not.toBeRequired();
+    expect(
+      screen.getByText("I campi contrassegnati con * servono per emettere le fatture."),
+    ).toBeInTheDocument();
+  });
+
+  it("sends nothing with empty fields and focuses the first one", async () => {
+    const user = userEvent.setup();
+    server.company = empty;
+    await open();
+
+    await user.type(field("Telefono"), "1{Enter}");
+
+    expect(screen.getAllByText("Campo obbligatorio.")).toHaveLength(5);
+    expect(nameField()).toHaveFocus();
+    expect(server.sent).toEqual([]);
+  });
+
+  it("shows a server refusal of a missing field at that field", async () => {
+    const user = userEvent.setup();
+    server.put = () =>
+      Promise.resolve(
+        problem(UNPROCESSABLE, "validation_failed", [
+          { location: "body.vat_number", code: "required" },
+        ]),
+      );
+    await open();
+
+    await replace(user, "Telefono", "1{Enter}");
+
+    await waitFor(() => {
+      expect(field("Partita IVA")).toHaveAccessibleDescription("Campo obbligatorio.");
+    });
+    expect(field("Partita IVA")).toHaveFocus();
   });
 
   it("sends the text as typed, shows what the server stored and saves again", async () => {

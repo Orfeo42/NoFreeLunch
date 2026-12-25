@@ -98,6 +98,25 @@ type Customer struct {
 	Version  int64 `json:"version" db:"version"`
 }
 
+func (d Details) MissingForInvoice(prefix string) []apperr.FieldError {
+	required := []check.Value{
+		{Location: ".name", Text: d.Name},
+		{Location: ".address.street", Text: d.Address.Street},
+		{Location: ".address.city", Text: d.Address.City},
+		{Location: ".address.country", Text: d.Address.Country},
+	}
+	if d.Address.Country == check.Italy || d.Address.Country == "" {
+		location := ".vat_number"
+		if d.Kind == KindPerson {
+			location = ".tax_code"
+		}
+		required = append(required,
+			check.Value{Location: ".address.postal_code", Text: d.Address.PostalCode},
+			check.Value{Location: location, Text: d.VATNumber + d.TaxCode})
+	}
+	return check.Missing(prefix, required)
+}
+
 type Filter struct {
 	Search    string
 	Status    httpapi.Status
@@ -284,20 +303,19 @@ func normalize(details Details) (Details, []apperr.FieldError) {
 		Notes:            strings.TrimSpace(details.Notes),
 		PaymentTermsDays: details.PaymentTermsDays,
 	}
-	var name, vat, taxCode, email apperr.FieldCode
-	if normalized.Name == "" {
-		name = apperr.FieldRequired
-	}
+	var vat, taxCode, email apperr.FieldCode
 	normalized.VATNumber, vat = check.VATNumber(address.Country, details.VATNumber)
+	if vat != "" && normalized.VATNumber == "" {
+		normalized.VATNumber = strings.TrimSpace(details.VATNumber)
+	}
 	normalized.TaxCode, taxCode = check.TaxCode(address.Country, details.TaxCode)
 	normalized.Email, email = check.Email(details.Email)
 	fields = append(fields,
-		apperr.FieldError{Location: "body.name", Code: name},
 		apperr.FieldError{Location: vatNumberLocation, Code: vat},
 		apperr.FieldError{Location: "body.tax_code", Code: taxCode},
 		apperr.FieldError{Location: "body.email", Code: email},
 	)
-	return normalized, slices.DeleteFunc(fields, func(field apperr.FieldError) bool { return field.Code == "" })
+	return normalized, check.AddMissing(fields, normalized.MissingForInvoice("body"))
 }
 
 func LockUsable(ctx context.Context, tx *sqlx.Tx, id, keptID int64) (bool, error) {

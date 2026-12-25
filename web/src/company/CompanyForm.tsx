@@ -1,4 +1,4 @@
-import { SimpleGrid, TextInput } from "@mantine/core";
+import { SimpleGrid, Text, TextInput } from "@mantine/core";
 import { hasLength } from "@mantine/form";
 import type { FormValidateInput } from "@mantine/form";
 import type { UseQueryResult } from "@tanstack/react-query";
@@ -37,11 +37,13 @@ type Props = {
 const rules = (): FormValidateInput<CompanyValues> => {
   const tooLong = i18n.t("fieldErrors.too_long");
   const name = hasLength({ max: NAME_LENGTH }, tooLong);
+  const vatNumber = hasLength({ max: VAT_NUMBER_LENGTH }, tooLong);
   return {
-    name: (value) => (value === "" ? i18n.t("fieldErrors.required") : name(value)),
-    vat_number: hasLength({ max: VAT_NUMBER_LENGTH }, tooLong),
+    name: (value) => (value.trim() === "" ? i18n.t("fieldErrors.required") : name(value)),
+    vat_number: (value) =>
+      value.trim() === "" ? i18n.t("fieldErrors.required") : vatNumber(value),
     tax_code: hasLength({ max: TAX_CODE_LENGTH }, tooLong),
-    address: addressRules(),
+    address: addressRules("always"),
     email: hasLength({ max: EMAIL_LENGTH }, tooLong),
     certified_email: hasLength({ max: EMAIL_LENGTH }, tooLong),
     phone: hasLength({ max: PHONE_LENGTH }, tooLong),
@@ -86,6 +88,9 @@ export const CompanyForm = ({ company, query }: Props): JSX.Element => {
 
   return (
     <RecordForm state={state} label={t("companyPage.formLabel")}>
+      <Text size="sm" c="dimmed">
+        {t("recordForm.requiredHint")}
+      </Text>
       <CardGrid>
         <TitledCard title={t("companyPage.data")}>
           <TextInput {...form.getInputProps("name")} label={t("companyPage.name")} required />
@@ -93,6 +98,7 @@ export const CompanyForm = ({ company, query }: Props): JSX.Element => {
             <TextInput
               {...form.getInputProps("vat_number")}
               label={t("companyPage.vatNumber")}
+              required
               autoCapitalize="characters"
               spellCheck={false}
             />
@@ -105,7 +111,7 @@ export const CompanyForm = ({ company, query }: Props): JSX.Element => {
           </SimpleGrid>
         </TitledCard>
         <TitledCard title={t("companyPage.address")}>
-          <AddressFields form={form} path="address" />
+          <AddressFields form={form} path="address" postalCodeRequired />
         </TitledCard>
         <TitledCard title={t("companyPage.contacts")}>
           <TextInput {...form.getInputProps("email")} label={t("companyPage.email")} type="email" />

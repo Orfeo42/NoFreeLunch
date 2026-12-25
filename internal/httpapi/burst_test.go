@@ -13,12 +13,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Orfeo42/NoFreeLunch/internal/check"
 	"github.com/Orfeo42/NoFreeLunch/internal/customer"
 	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
 	"github.com/Orfeo42/NoFreeLunch/internal/order"
 	"github.com/Orfeo42/NoFreeLunch/internal/postgres"
 	"github.com/Orfeo42/NoFreeLunch/internal/testdb/testserver"
+	"github.com/Orfeo42/NoFreeLunch/internal/testutil/testparty"
 )
 
 const (
@@ -40,9 +40,7 @@ func TestRequestBurst(t *testing.T) {
 		t.Cleanup(func() { require.NoError(t, db.Close()) })
 		require.NoError(t, postgres.Migrate(t.Context(), db))
 		customers := customer.NewService(db)
-		_, err = customers.Create(t.Context(), customer.Details{
-			Kind: customer.KindBusiness, Name: "Acme Example", Address: check.Address{Country: "IT"},
-		}, 0)
+		_, err = customers.Create(t.Context(), testparty.Customer("Acme Example"), 0)
 		require.NoError(t, err)
 		handler, _ := httpapi.New(version, customers.Register, order.NewService(db).Register)
 		ctx, cancel := context.WithTimeout(t.Context(), burstTimeout)

@@ -27,8 +27,8 @@ const (
 		`"address":{"street":"","postal_code":"","city":"","province":"","country":"IT"},` +
 		`"email":"","certified_email":"","phone":"","website":"","bank_name":"","iban":"",` +
 		`"version":0,"logo_version":""}`
-	validInput = `{"name":"Example","vat_number":"","tax_code":"",` +
-		`"address":{"street":"","postal_code":"","city":"","province":"","country":"IT"},` +
+	validInput = `{"name":"Example","vat_number":"12345678903","tax_code":"",` +
+		`"address":{"street":"Via Esempio 1","postal_code":"00100","city":"Roma","province":"","country":"IT"},` +
 		`"email":"","certified_email":"","phone":"","website":"","bank_name":"","iban":"","version":0}`
 )
 
@@ -114,6 +114,29 @@ func TestRegister(t *testing.T) {
 		assert.Contains(t, response.Body.String(), `{"location":"body.name","code":"required"}`)
 	})
 
+	t.Run("empty mandatory fields", func(t *testing.T) {
+		reset(t, db)
+		testutil.CaptureLogs(t)
+		body := strings.NewReplacer(`"12345678903"`, `""`, `"Via Esempio 1"`, `""`, `"00100"`, `""`, `"Roma"`, `""`).
+			Replace(validInput)
+
+		response := putCompany(t, handler, body)
+
+		assertProblem(t, response, http.StatusUnprocessableEntity, "validation_failed")
+		assert.Contains(t, response.Body.String(), `{"location":"body.vat_number","code":"required"}`)
+		assert.Contains(t, response.Body.String(), `{"location":"body.address.street","code":"required"}`)
+		assert.Contains(t, response.Body.String(), `{"location":"body.address.postal_code","code":"required"}`)
+		assert.Contains(t, response.Body.String(), `{"location":"body.address.city","code":"required"}`)
+	})
+
+	t.Run("empty country", func(t *testing.T) {
+		testutil.CaptureLogs(t)
+
+		response := putCompany(t, handler, strings.Replace(validInput, `"country":"IT"`, `"country":""`, 1))
+
+		assert.Contains(t, response.Body.String(), `{"location":"body.address.country","code":"required"}`)
+	})
+
 	t.Run("text the database cannot store", func(t *testing.T) {
 		reset(t, db)
 		logs := testutil.CaptureLogs(t)
@@ -129,7 +152,7 @@ func TestRegister(t *testing.T) {
 		testutil.CaptureLogs(t)
 
 		response := putCompany(t, handler,
-			strings.Replace(validInput, `"street":""`, `"street":"`+strings.Repeat("a", longestStreet+1)+`"`, 1))
+			strings.Replace(validInput, `"street":"Via Esempio 1"`, `"street":"`+strings.Repeat("a", longestStreet+1)+`"`, 1))
 
 		assert.Contains(t, response.Body.String(), `{"location":"body.address.street","code":"too_long"}`)
 	})

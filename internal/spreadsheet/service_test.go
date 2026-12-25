@@ -16,7 +16,6 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/amount"
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
 	"github.com/Orfeo42/NoFreeLunch/internal/cashreceipt"
-	"github.com/Orfeo42/NoFreeLunch/internal/check"
 	"github.com/Orfeo42/NoFreeLunch/internal/company"
 	"github.com/Orfeo42/NoFreeLunch/internal/customer"
 	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
@@ -27,6 +26,7 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/settings"
 	"github.com/Orfeo42/NoFreeLunch/internal/stock"
 	"github.com/Orfeo42/NoFreeLunch/internal/testdb"
+	"github.com/Orfeo42/NoFreeLunch/internal/testutil/testparty"
 )
 
 const (
@@ -139,8 +139,9 @@ func TestImport(t *testing.T) {
 
 	t.Run("writes the documents with the totals of each year", func(t *testing.T) {
 		made := newSystem(t)
-		existing, err := customer.NewService(made.db).Create(t.Context(),
-			customer.Details{Kind: customer.KindPerson, Name: "ALFA  PROVA", Address: check.Address{Country: "IT"}}, 0)
+		details := testparty.Customer("ALFA  PROVA")
+		details.Kind = customer.KindPerson
+		existing, err := customer.NewService(made.db).Create(t.Context(), details, 0)
 		require.NoError(t, err)
 
 		report, err := made.load(t, sample(t), true)

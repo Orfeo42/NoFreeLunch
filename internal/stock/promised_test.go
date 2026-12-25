@@ -17,14 +17,12 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/settings"
 	"github.com/Orfeo42/NoFreeLunch/internal/stock"
 	"github.com/Orfeo42/NoFreeLunch/internal/testdb"
+	"github.com/Orfeo42/NoFreeLunch/internal/testutil/testparty"
 )
 
 func promise(t *testing.T, db *sqlx.DB, productID int64, quantities ...string) int64 {
 	t.Helper()
-	buyer, err := customer.NewService(db).Create(t.Context(),
-		customer.Details{
-			Kind: customer.KindBusiness, Name: "Acme Example", Address: check.Address{Country: "IT"},
-		}, 0)
+	buyer, err := customer.NewService(db).Create(t.Context(), testparty.Customer("Acme Example"), 0)
 	require.NoError(t, err)
 	draft := order.Draft{CustomerID: buyer.ID, Date: today}
 	for _, quantity := range quantities {

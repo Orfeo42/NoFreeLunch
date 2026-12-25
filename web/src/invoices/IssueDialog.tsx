@@ -37,6 +37,7 @@ const COMPANY_TEXTS = {
 } as const;
 
 const CUSTOMER_TEXTS = {
+  "customer.name": "issueInvoice.companyName",
   "customer.address.street": "issueInvoice.street",
   "customer.address.postal_code": "issueInvoice.postalCode",
   "customer.address.city": "issueInvoice.city",

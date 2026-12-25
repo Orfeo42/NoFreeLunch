@@ -530,6 +530,7 @@ type item struct {
 	Label  string `json:"label,omitempty" maxLength:"3"`
 	Title  string `json:"title,omitempty" required:"false" minLength:"1"`
 	Code   string `json:"code,omitempty" minLength:"2"`
+	Land   string `json:"land,omitempty" required:"false" pattern:"^[A-Z]{2}$"`
 }
 
 type itemsBody struct {
@@ -614,6 +615,16 @@ func TestFieldErrors(t *testing.T) {
 	t.Run("text shorter than a longer minimum", func(t *testing.T) {
 		assertFields(t, `{"values":[{"key":"a","number":3,"code":"a"}]}`,
 			apperr.FieldError{Location: "body.values[0].code", Code: apperr.FieldInvalid})
+	})
+
+	t.Run("empty text that needs a pattern", func(t *testing.T) {
+		assertFields(t, `{"values":[{"key":"a","number":3,"land":""}]}`,
+			apperr.FieldError{Location: "body.values[0].land", Code: apperr.FieldRequired})
+	})
+
+	t.Run("text that does not match a pattern", func(t *testing.T) {
+		assertFields(t, `{"values":[{"key":"a","number":3,"land":"x"}]}`,
+			apperr.FieldError{Location: "body.values[0].land", Code: apperr.FieldInvalid})
 	})
 
 	t.Run("wrong type does not echo the value", func(t *testing.T) {
