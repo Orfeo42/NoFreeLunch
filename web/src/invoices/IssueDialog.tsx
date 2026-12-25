@@ -103,11 +103,12 @@ export const IssueDialog = ({ invoice, query, onClose, onIssued }: Props): JSX.E
       return data;
     },
     onSuccess: onIssued,
-    onError: (error) => {
+    onError: (error, sent) => {
       sending.current = false;
       if (error instanceof ApiError) {
         const refused = error.problem?.errors?.find((item) => item.location === NUMBER_LOCATION);
         if (refused !== undefined) {
+          setChoice(String(sent.numberingId));
           setTyped(text);
           setProblem(t(`fieldErrors.${refused.code}`));
           if (refused.code === "already_used") {

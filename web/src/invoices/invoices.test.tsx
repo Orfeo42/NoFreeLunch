@@ -1943,6 +1943,22 @@ describe("numberings", () => {
     expect(within(dialog).getByText(warning)).toBeInTheDocument();
   });
 
+  it("keeps the numbering of a refused number when the default changes elsewhere", async () => {
+    const user = userEvent.setup();
+    const dialog = await openProposed(user);
+    refuse([{ location: "body.number", code: "already_used" }]);
+    server.next = 13;
+    server.defaultNumbering = 2;
+
+    await user.click(issueIn(dialog));
+
+    expect(
+      await within(dialog).findByRole("button", { name: "Prossimo numero libero: 13" }),
+    ).toBeVisible();
+    expect(numberingField()).toHaveValue("1");
+    expect(numberField()).toHaveValue("12");
+  });
+
   it("asks before discarding a changed numbering", async () => {
     const user = userEvent.setup();
     await openProposed(user);
