@@ -12,6 +12,7 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
 	"github.com/Orfeo42/NoFreeLunch/internal/check"
 	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
+	"github.com/Orfeo42/NoFreeLunch/internal/paymentterm"
 	"github.com/Orfeo42/NoFreeLunch/internal/postgres"
 )
 
@@ -25,17 +26,17 @@ const (
 	customerColumns = `id, kind, name, vat_number, tax_code,
 		street AS "address.street", postal_code AS "address.postal_code", city AS "address.city",
 		province AS "address.province", country AS "address.country",
-		email, phone, notes, payment_terms_days, archived_at IS NOT NULL AS archived, version`
+		email, phone, notes, payment_term_id, archived_at IS NOT NULL AS archived, version`
 	selectCustomer = "SELECT " + customerColumns + " FROM customers WHERE id = :id"
 	insertCustomer = `INSERT INTO customers (kind, name, vat_number, tax_code, street, postal_code, city, province,
-			country, email, phone, notes, payment_terms_days)
+			country, email, phone, notes, payment_term_id)
 		VALUES (:kind, :name, :vat_number, :tax_code, :address.street, :address.postal_code, :address.city,
-			:address.province, :address.country, :email, :phone, :notes, :payment_terms_days)
+			:address.province, :address.country, :email, :phone, :notes, :payment_term_id)
 		RETURNING ` + customerColumns
 	updateCustomer = `UPDATE customers SET kind = :kind, name = :name, vat_number = :vat_number,
 			tax_code = :tax_code, street = :address.street, postal_code = :address.postal_code, city = :address.city,
 			province = :address.province, country = :address.country, email = :email, phone = :phone,
-			notes = :notes, payment_terms_days = :payment_terms_days, version = version + 1, updated_at = now()
+			notes = :notes, payment_term_id = :payment_term_id, version = version + 1, updated_at = now()
 		WHERE id = :id AND version = :version
 		RETURNING ` + customerColumns
 	archiveCustomer = `UPDATE customers SET archived_at = now(), version = version + 1, updated_at = now()
@@ -45,6 +46,7 @@ const (
 		WHERE id = :id AND archived_at IS NOT NULL
 		RETURNING ` + customerColumns
 	lockArchived    = `SELECT archived_at IS NOT NULL FROM customers WHERE id = :id FOR SHARE`
+	lockStored      = `SELECT payment_term_id, version FROM customers WHERE id = :id FOR NO KEY UPDATE`
 	selectDuplicate = `SELECT EXISTS (SELECT 1 FROM customers
 			WHERE vat_identity(country, vat_number) = vat_identity(:address.country, :vat_number)
 				AND archived_at IS NULL AND id <> :id)
@@ -79,15 +81,15 @@ const (
 )
 
 type Details struct {
-	Kind             Kind          `json:"kind" db:"kind" enum:"business,person"`
-	Name             string        `json:"name" db:"name"`
-	VATNumber        string        `json:"vat_number" db:"vat_number"`
-	TaxCode          string        `json:"tax_code" db:"tax_code"`
-	Address          check.Address `json:"address" db:"address"`
-	Email            string        `json:"email" db:"email"`
-	Phone            string        `json:"phone" db:"phone"`
-	Notes            string        `json:"notes" db:"notes"`
-	PaymentTermsDays *int          `json:"payment_terms_days" db:"payment_terms_days"`
+	Kind          Kind          `json:"kind" db:"kind" enum:"business,person"`
+	Name          string        `json:"name" db:"name"`
+	VATNumber     string        `json:"vat_number" db:"vat_number"`
+	TaxCode       string        `json:"tax_code" db:"tax_code"`
+	Address       check.Address `json:"address" db:"address"`
+	Email         string        `json:"email" db:"email"`
+	Phone         string        `json:"phone" db:"phone"`
+	Notes         string        `json:"notes" db:"notes"`
+	PaymentTermID *int64        `json:"payment_term_id" db:"payment_term_id"`
 }
 
 type Customer struct {
@@ -209,10 +211,74 @@ func (s *Service) Create(ctx context.Context, details Details, version int64) (C
 	if version != 0 {
 		fields = append(fields, apperr.FieldError{Location: "body.version", Code: apperr.FieldInvalid})
 	}
-	if len(fields) > 0 {
-		return Customer{}, s.refusal(ctx, Customer{Details: normalized}, fields)
+	tx, err := s.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return Customer{}, apperr.Wrap(err, "begin customer transaction")
 	}
-	customer, err := s.queryOne(ctx, insertCustomer, Customer{Details: normalized})
+	customer, err := save(ctx, tx, insertCustomer, Customer{Details: normalized}, nil, fields)
+	if err != nil {
+		return Customer{}, errors.Join(err, apperr.Wrap(tx.Rollback(), "roll back customer transaction"))
+	}
+	if err := tx.Commit(); err != nil {
+		return Customer{}, apperr.Wrap(err, "commit customer transaction")
+	}
+	return customer, nil
+}
+
+func (s *Service) Update(ctx context.Context, id int64, details Details, version int64) (Customer, error) {
+	normalized, fields := normalize(details)
+	next := Customer{ID: id, Details: normalized, Version: version}
+	tx, err := s.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return Customer{}, apperr.Wrap(err, "begin customer transaction")
+	}
+	customer, err := update(ctx, tx, next, fields)
+	if err != nil {
+		return Customer{}, errors.Join(err, apperr.Wrap(tx.Rollback(), "roll back customer transaction"))
+	}
+	if err := tx.Commit(); err != nil {
+		return Customer{}, apperr.Wrap(err, "commit customer transaction")
+	}
+	return customer, nil
+}
+
+func update(ctx context.Context, tx *sqlx.Tx, next Customer, fields []apperr.FieldError) (Customer, error) {
+	query, args, err := tx.BindNamed(lockStored, next)
+	if err != nil {
+		return Customer{}, apperr.Wrap(err, "bind stored customer")
+	}
+	var stored Customer
+	err = tx.GetContext(ctx, &stored, query, args...)
+	missing := errors.Is(err, sql.ErrNoRows)
+	if err != nil && !missing {
+		return Customer{}, apperr.Wrap(err, "lock stored customer")
+	}
+	switch {
+	case len(fields) > 0:
+	case missing:
+		return Customer{}, apperr.New(apperr.ErrNotFound, "no customer")
+	case stored.Version != next.Version:
+		return Customer{}, apperr.New(apperr.ErrOutdated, "customer changed since it was loaded")
+	}
+	return save(ctx, tx, updateCustomer, next, stored.PaymentTermID, fields)
+}
+
+func save(ctx context.Context, tx *sqlx.Tx, statement string, next Customer, keptTermID *int64,
+	fields []apperr.FieldError,
+) (Customer, error) {
+	if next.PaymentTermID != nil {
+		usable, err := paymentterm.LockUsable(ctx, tx, *next.PaymentTermID, keptTermID)
+		if err != nil {
+			return Customer{}, err
+		}
+		if !usable {
+			fields = append(fields, apperr.FieldError{Location: "body.payment_term_id", Code: apperr.FieldInvalid})
+		}
+	}
+	if len(fields) > 0 {
+		return Customer{}, refusal(ctx, tx, next, fields)
+	}
+	customer, err := queryOne(ctx, tx, statement, next)
 	if postgres.IsUniqueViolation(err, vatNumberIndex) {
 		return Customer{}, apperr.NewValidation("customer VAT number taken",
 			[]apperr.FieldError{{Location: vatNumberLocation, Code: apperr.FieldAlreadyUsed}})
@@ -220,29 +286,8 @@ func (s *Service) Create(ctx context.Context, details Details, version int64) (C
 	return customer, err
 }
 
-func (s *Service) Update(ctx context.Context, id int64, details Details, version int64) (Customer, error) {
-	normalized, fields := normalize(details)
-	next := Customer{ID: id, Details: normalized, Version: version}
-	if len(fields) > 0 {
-		return Customer{}, s.refusal(ctx, next, fields)
-	}
-	customer, err := s.queryOne(ctx, updateCustomer, next)
-	switch {
-	case postgres.IsUniqueViolation(err, vatNumberIndex):
-		return Customer{}, apperr.NewValidation("customer VAT number taken",
-			[]apperr.FieldError{{Location: vatNumberLocation, Code: apperr.FieldAlreadyUsed}})
-	case errors.Is(err, sql.ErrNoRows):
-		if _, err := s.Get(ctx, id); err != nil {
-			return Customer{}, err
-		}
-		return Customer{}, apperr.New(apperr.ErrOutdated, "customer changed since it was loaded")
-	default:
-		return customer, err
-	}
-}
-
 func (s *Service) Archive(ctx context.Context, id int64) (Customer, error) {
-	customer, err := s.queryOne(ctx, archiveCustomer, Customer{ID: id})
+	customer, err := queryOne(ctx, s.db, archiveCustomer, Customer{ID: id})
 	if errors.Is(err, sql.ErrNoRows) {
 		return s.Get(ctx, id)
 	}
@@ -250,7 +295,7 @@ func (s *Service) Archive(ctx context.Context, id int64) (Customer, error) {
 }
 
 func (s *Service) Restore(ctx context.Context, id int64) (Customer, error) {
-	customer, err := s.queryOne(ctx, restoreCustomer, Customer{ID: id})
+	customer, err := queryOne(ctx, s.db, restoreCustomer, Customer{ID: id})
 	switch {
 	case postgres.IsUniqueViolation(err, vatNumberIndex):
 		return Customer{}, apperr.New(apperr.ErrVATNumberInUse, "an active customer has the same VAT number")
@@ -261,29 +306,31 @@ func (s *Service) Restore(ctx context.Context, id int64) (Customer, error) {
 	}
 }
 
-func (s *Service) queryOne(ctx context.Context, statement string, parameters Customer) (Customer, error) {
-	query, args, err := s.db.BindNamed(statement, parameters)
+func queryOne(ctx context.Context, queryer sqlx.QueryerContext, statement string, parameters Customer) (
+	Customer, error,
+) {
+	query, args, err := sqlx.BindNamed(sqlx.DOLLAR, statement, parameters)
 	if err != nil {
 		return Customer{}, apperr.Wrap(err, "bind customer statement")
 	}
 	var customer Customer
-	if err := s.db.GetContext(ctx, &customer, query, args...); err != nil {
+	if err := sqlx.GetContext(ctx, queryer, &customer, query, args...); err != nil {
 		return Customer{}, apperr.Wrap(err, "run customer statement")
 	}
 	return customer, nil
 }
 
-func (s *Service) refusal(ctx context.Context, refused Customer, fields []apperr.FieldError) error {
+func refusal(ctx context.Context, tx *sqlx.Tx, refused Customer, fields []apperr.FieldError) error {
 	vatNumberWrong := slices.ContainsFunc(fields, func(field apperr.FieldError) bool {
 		return field.Location == vatNumberLocation
 	})
 	if refused.VATNumber != "" && !vatNumberWrong {
-		query, args, err := s.db.BindNamed(selectDuplicate, refused)
+		query, args, err := tx.BindNamed(selectDuplicate, refused)
 		if err != nil {
 			return apperr.Wrap(err, "bind customer VAT number lookup")
 		}
 		var taken bool
-		if err := s.db.GetContext(ctx, &taken, query, args...); err != nil {
+		if err := tx.GetContext(ctx, &taken, query, args...); err != nil {
 			return apperr.Wrap(err, "look up customer VAT number")
 		}
 		if taken {
@@ -296,12 +343,12 @@ func (s *Service) refusal(ctx context.Context, refused Customer, fields []apperr
 func normalize(details Details) (Details, []apperr.FieldError) {
 	address, fields := check.NormalizeAddress("body.address", details.Address)
 	normalized := Details{
-		Kind:             details.Kind,
-		Name:             strings.TrimSpace(details.Name),
-		Address:          address,
-		Phone:            strings.TrimSpace(details.Phone),
-		Notes:            strings.TrimSpace(details.Notes),
-		PaymentTermsDays: details.PaymentTermsDays,
+		Kind:          details.Kind,
+		Name:          strings.TrimSpace(details.Name),
+		Address:       address,
+		Phone:         strings.TrimSpace(details.Phone),
+		Notes:         strings.TrimSpace(details.Notes),
+		PaymentTermID: details.PaymentTermID,
 	}
 	var vat, taxCode, email apperr.FieldCode
 	normalized.VATNumber, vat = check.VATNumber(address.Country, details.VATNumber)

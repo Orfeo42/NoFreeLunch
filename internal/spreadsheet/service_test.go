@@ -22,6 +22,7 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/invoice"
 	"github.com/Orfeo42/NoFreeLunch/internal/order"
 	"github.com/Orfeo42/NoFreeLunch/internal/overview"
+	"github.com/Orfeo42/NoFreeLunch/internal/paymentterm"
 	"github.com/Orfeo42/NoFreeLunch/internal/product"
 	"github.com/Orfeo42/NoFreeLunch/internal/settings"
 	"github.com/Orfeo42/NoFreeLunch/internal/stock"
@@ -53,7 +54,7 @@ func newSystem(t *testing.T) system {
 		return time.Date(2026, time.March, 10, 12, 0, 0, 0, time.UTC)
 	})
 	buyers := customer.NewService(db)
-	invoices := invoice.NewService(db, buyers, config, stocks)
+	invoices := invoice.NewService(db, buyers, paymentterm.NewService(db), stocks)
 	overviews := overview.NewService(invoices, order.NewService(db), stocks, cashreceipt.NewService(db, stocks),
 		company.NewService(db, nil), buyers, product.NewService(db))
 	handler, _ := httpapi.New("test", invoices.Register, overviews.Register)

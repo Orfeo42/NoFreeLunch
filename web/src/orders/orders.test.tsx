@@ -43,6 +43,7 @@ const RATE = {
   exemption_reason: "",
   archived: false,
   version: 1,
+  default: true,
 };
 
 const line = (id: number, change: Partial<Line> = {}): Line => ({
@@ -172,7 +173,7 @@ const respond = async (request: Request): Promise<Response> => {
   if (path === "customers") {
     return Response.json({ items: [server.customer], total: 1 });
   }
-  if (path === "settings") {
+  if (path === "payment-terms") {
     return Response.json({ items: [] });
   }
   return Response.json({ version: "1.2.3" });

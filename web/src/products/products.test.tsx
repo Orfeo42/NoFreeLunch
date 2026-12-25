@@ -10,7 +10,7 @@ import { NEW_PRODUCT } from "./product";
 import type { Product } from "./product";
 
 type ProductInput = components["schemas"]["ProductInput"];
-type VatRate = components["schemas"]["VatRate"];
+type ManagedVatRate = components["schemas"]["ManagedVatRate"];
 
 const CREATED = 201;
 const NOT_FOUND = 404;
@@ -18,18 +18,23 @@ const CONFLICT = 409;
 const UNPROCESSABLE = 422;
 const INTERNAL = 500;
 
-const rate = (id: number, percentage: string, change: Partial<VatRate> = {}): VatRate => ({
+const rate = (
+  id: number,
+  percentage: string,
+  change: Partial<ManagedVatRate> = {},
+): ManagedVatRate => ({
   id,
   percentage,
   description: `Aliquota ${percentage}`,
   exemption_reason: "",
   archived: false,
+  default: false,
   version: 1,
   ...change,
 });
 
 const reduced = rate(1, "10");
-const ordinary = rate(2, "22");
+const ordinary = rate(2, "22", { default: true });
 const old = rate(3, "8.25", { description: "Vecchia", archived: true });
 
 const product = (id: number, change: Partial<Product> = {}): Product => ({
@@ -47,7 +52,7 @@ const product = (id: number, change: Partial<Product> = {}): Product => ({
 
 const server = {
   products: [] as Product[],
-  rates: [] as VatRate[],
+  rates: [] as ManagedVatRate[],
   queries: [] as string[],
   sent: [] as { method: string; path: string; body: ProductInput | null }[],
   write: null as (() => Response) | null,
@@ -286,7 +291,26 @@ describe("product list", () => {
 });
 
 describe("new product", () => {
-  it("creates one with the 22% rate preselected and stays on its record", async () => {
+  it("starts with the default rate, also when it is not the ordinary one", async () => {
+    server.rates = [
+      { ...reduced, default: true },
+      { ...ordinary, default: false },
+    ];
+
+    await openRecord("/products/new");
+
+    expect(vatRate()).toHaveValue("10% - Aliquota 10");
+  });
+
+  it("starts without a rate when none is the default", async () => {
+    server.rates = [reduced, { ...ordinary, default: false }];
+
+    await openRecord("/products/new");
+
+    expect(vatRate()).toHaveValue("");
+  });
+
+  it("creates one with the default rate preselected and stays on its record", async () => {
     const user = userEvent.setup();
     const { router } = await openRecord("/products/new");
     expect(document.title).toBe("Nuovo prodotto · Prodotti · NoFreeLunch");

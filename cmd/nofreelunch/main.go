@@ -25,6 +25,7 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/invoice"
 	"github.com/Orfeo42/NoFreeLunch/internal/order"
 	"github.com/Orfeo42/NoFreeLunch/internal/overview"
+	"github.com/Orfeo42/NoFreeLunch/internal/paymentterm"
 	"github.com/Orfeo42/NoFreeLunch/internal/postgres"
 	"github.com/Orfeo42/NoFreeLunch/internal/pricing"
 	"github.com/Orfeo42/NoFreeLunch/internal/product"
@@ -125,12 +126,13 @@ func importSpreadsheet(ctx context.Context, confirm bool, stdin io.Reader, stdou
 func registrars(db *sqlx.DB, store *storage.Store) []httpapi.Registrar {
 	settingsService := settings.NewService(db)
 	vatRateService := vatrate.NewService(db)
+	paymentTermService := paymentterm.NewService(db)
 	customerService := customer.NewService(db)
 	stockService := stock.NewService(db, settingsService, time.Now)
 	orderService := order.NewService(db)
 	companyService := company.NewService(db, store)
 	productService := product.NewService(db)
-	invoiceService := invoice.NewService(db, customerService, settingsService, stockService)
+	invoiceService := invoice.NewService(db, customerService, paymentTermService, stockService)
 	receiptService := cashreceipt.NewService(db, stockService)
 	overviewService := overview.NewService(invoiceService, orderService, stockService, receiptService,
 		companyService, customerService, productService)
@@ -139,6 +141,7 @@ func registrars(db *sqlx.DB, store *storage.Store) []httpapi.Registrar {
 		companyService.Register,
 		customerService.Register,
 		vatRateService.Register,
+		paymentTermService.Register,
 		productService.Register,
 		stockService.Register,
 		pricing.NewService(vatRateService).Register,

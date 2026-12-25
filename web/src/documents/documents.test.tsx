@@ -12,7 +12,7 @@ import type { Product } from "../products/product";
 import { testRender } from "../ui/testRender";
 import { CustomerPicker } from "./CustomerPicker";
 import { blankLine, MAX_LINES } from "./documentLine";
-import type { LineValues, VatRate } from "./documentLine";
+import type { LineValues, ManagedVatRate } from "./documentLine";
 import { DocumentLines } from "./DocumentLines";
 import { DocumentTotals } from "./DocumentTotals";
 import type * as ProductPickerModule from "./ProductPicker";
@@ -37,12 +37,13 @@ const PAUSE_MS = 450;
 const PICKER_SIZE = 20;
 const MANY_CUSTOMERS = 25;
 
-const rate = (id: number, percentage: string, archived = false): VatRate => ({
+const rate = (id: number, percentage: string, archived = false): ManagedVatRate => ({
   id,
   percentage,
   description: `Aliquota ${percentage}`,
   exemption_reason: "",
   archived,
+  default: percentage === "22",
   version: 1,
 });
 
@@ -173,7 +174,9 @@ const line = (change: Partial<LineValues> = {}): LineValues => ({
 const Editor = ({
   initial,
   errors = {},
+  offered = RATES,
 }: {
+  offered?: ManagedVatRate[];
   initial: LineValues[];
   errors?: Record<string, string>;
 }): JSX.Element => {
@@ -197,7 +200,7 @@ const Editor = ({
     <>
       <DocumentLines
         lines={form.values.lines}
-        rates={RATES}
+        rates={offered}
         amounts={totals.amounts}
         errors={form.errors}
         onChange={handlers.change}
@@ -236,6 +239,28 @@ describe("DocumentLines", () => {
     await user.click(screen.getByRole("button", { name: "Rimuovi riga 1" }));
     expect(addButton()).toHaveFocus();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("starts an added line with the default rate, also when it is not 22%", async () => {
+    const user = userEvent.setup();
+    const offered = [
+      { ...rate(1, "22"), default: false },
+      { ...rate(2, "10"), default: true },
+    ];
+    testRender(<Editor initial={[line()]} offered={offered} />);
+
+    await user.click(addButton());
+
+    expect(rates(2)).toHaveDisplayValue("10%");
+  });
+
+  it("leaves the rate of an added line empty when no rate is the default", async () => {
+    const user = userEvent.setup();
+    testRender(<Editor initial={[line()]} offered={[{ ...rate(1, "22"), default: false }]} />);
+
+    await user.click(addButton());
+
+    expect(rates(2)).toHaveValue("");
   });
 
   it("fills the line from the chosen product and keeps the texts when it is cleared", async () => {

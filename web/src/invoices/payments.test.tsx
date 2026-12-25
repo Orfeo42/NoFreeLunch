@@ -139,7 +139,7 @@ const respond = async (request: Request): Promise<Response> => {
   if (path === "orders") {
     return Response.json({ items: [], total: 0 });
   }
-  if (path === "settings") {
+  if (path === "payment-terms") {
     return Response.json({ items: [] });
   }
   return Response.json({ version: "1.2.3" });

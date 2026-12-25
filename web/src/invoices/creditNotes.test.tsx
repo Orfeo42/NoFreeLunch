@@ -25,6 +25,7 @@ const RATE = {
   exemption_reason: "",
   archived: false,
   version: 1,
+  default: true,
 };
 
 const line = (id: number, change: Partial<InvoiceLine> = {}): InvoiceLine => ({
@@ -243,7 +244,7 @@ const respond = async (request: Request): Promise<Response> => {
   if (path === "orders" || path === "products") {
     return Response.json({ items: [], total: 0 });
   }
-  if (path === "settings") {
+  if (path === "payment-terms") {
     return Response.json({ items: [] });
   }
   return Response.json({ version: "1.2.3" });

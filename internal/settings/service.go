@@ -36,8 +36,6 @@ type Setting struct {
 	Type         Type    `json:"type"`
 	Value        Value   `json:"value"`
 	DefaultValue Value   `json:"default_value"`
-	Minimum      *int    `json:"minimum,omitempty"`
-	Maximum      *int    `json:"maximum,omitempty"`
 }
 
 type Update struct {
@@ -98,19 +96,9 @@ func (s *Service) List(ctx context.Context) ([]Setting, error) {
 			Type:         defined.kind,
 			Value:        values[defined.key],
 			DefaultValue: defined.fallback,
-			Minimum:      defined.minimum,
-			Maximum:      defined.maximum,
 		})
 	}
 	return list, nil
-}
-
-func (s *Service) PaymentTermsDays(ctx context.Context) (int, error) {
-	values, err := effectiveValues(ctx, s.db)
-	if err != nil {
-		return 0, err
-	}
-	return values[KeyPaymentTermsDays].Number, nil
 }
 
 func (s *Service) AllowNegativeStock(ctx context.Context, queryer sqlx.QueryerContext) (bool, error) {

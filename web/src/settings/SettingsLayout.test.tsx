@@ -23,11 +23,11 @@ const company = {
 const settings = {
   items: [
     {
-      key: "payment_terms_days",
-      section: "invoices",
-      type: "integer",
-      value: 30,
-      default_value: 30,
+      key: "allow_negative_stock",
+      section: "stock",
+      type: "boolean",
+      value: true,
+      default_value: true,
     },
   ],
 };
@@ -61,7 +61,7 @@ describe("SettingsLayout", () => {
   it("links the tabs, marks the current one and follows the back button", async () => {
     const user = userEvent.setup();
     const { router } = testRoutes(routes, "/settings");
-    await screen.findByRole("textbox", { name: "Giorni di pagamento" });
+    await screen.findByRole("switch", { name: "Consenti giacenza sotto zero" });
 
     expect(tab("Generali")).toHaveAttribute("href", "/settings");
     expect(tab("Generali")).toHaveAttribute("aria-current", "page");
@@ -83,7 +83,9 @@ describe("SettingsLayout", () => {
 
     await act(() => router.navigate(-1));
 
-    expect(await screen.findByRole("textbox", { name: "Giorni di pagamento" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("switch", { name: "Consenti giacenza sotto zero" }),
+    ).toBeInTheDocument();
     expect(tab("Generali")).toHaveAttribute("aria-current", "page");
   });
 
@@ -103,7 +105,9 @@ describe("SettingsLayout", () => {
     await user.click(tab("Generali"));
     await user.click(await screen.findByRole("button", { name: "Abbandona modifiche" }));
 
-    expect(await screen.findByRole("textbox", { name: "Giorni di pagamento" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("switch", { name: "Consenti giacenza sotto zero" }),
+    ).toBeInTheDocument();
   });
 
   it("is translated in English", async () => {

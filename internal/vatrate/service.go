@@ -10,6 +10,7 @@ import (
 
 	"github.com/Orfeo42/NoFreeLunch/internal/amount"
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
+	"github.com/Orfeo42/NoFreeLunch/internal/defaultrow"
 	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
 	"github.com/Orfeo42/NoFreeLunch/internal/postgres"
 )
@@ -17,13 +18,21 @@ import (
 const activeRateIndex = "vat_rates_active_key"
 
 const (
-	selectRates = `SELECT id, percentage, description, exemption_reason, archived_at IS NOT NULL AS archived, version
+	selectRates = `SELECT id, percentage, description, exemption_reason, archived_at IS NOT NULL AS archived, version,
+			is_default
 		FROM vat_rates
 		WHERE :status = 'all' OR (archived_at IS NOT NULL) = (:status = 'archived')
 		ORDER BY percentage DESC, description COLLATE italian, id`
-	selectRate = `SELECT id, percentage, description, exemption_reason, archived_at IS NOT NULL AS archived, version
+	selectRate = `SELECT id, percentage, description, exemption_reason, archived_at IS NOT NULL AS archived, version,
+			is_default
 		FROM vat_rates WHERE id = :id`
-	lockRate   = selectRate + " FOR UPDATE"
+	lockRate  = selectRate + " FOR UPDATE"
+	lockRates = `SELECT id, is_default, archived_at IS NOT NULL AS archived FROM vat_rates
+		ORDER BY id FOR NO KEY UPDATE`
+	clearDefaultRate = `UPDATE vat_rates SET is_default = false, version = version + 1, updated_at = now()
+		WHERE is_default`
+	setDefaultRate = `UPDATE vat_rates SET is_default = true, version = version + 1, updated_at = now()
+		WHERE id = :id`
 	insertRate = `INSERT INTO vat_rates (percentage, description, exemption_reason)
 		VALUES (:percentage, :description, :exemption_reason)
 		RETURNING id`
@@ -49,6 +58,16 @@ type VatRate struct {
 	Version         int64             `json:"version" db:"version"`
 }
 
+type ManagedVatRate struct {
+	VatRate
+
+	Default bool `json:"default" db:"is_default"`
+}
+
+func rateDefaults() defaultrow.Statements {
+	return defaultrow.Statements{LockAll: lockRates, Clear: clearDefaultRate, Set: setDefaultRate}
+}
+
 type Draft struct {
 	Percentage      string
 	Description     string
@@ -67,79 +86,110 @@ func NewService(db *sqlx.DB) *Service {
 	return &Service{db: db}
 }
 
-func (s *Service) List(ctx context.Context, status httpapi.Status) ([]VatRate, error) {
+func (s *Service) List(ctx context.Context, status httpapi.Status) ([]ManagedVatRate, error) {
 	query, args, err := s.db.BindNamed(selectRates, listFilter{Status: status})
 	if err != nil {
 		return nil, apperr.Wrap(err, "bind vat rates")
 	}
-	rates := []VatRate{}
+	rates := []ManagedVatRate{}
 	if err := s.db.SelectContext(ctx, &rates, query, args...); err != nil {
 		return nil, apperr.Wrap(err, "read vat rates")
 	}
 	return rates, nil
 }
 
-func (s *Service) Get(ctx context.Context, id int64) (VatRate, error) {
+func (s *Service) Get(ctx context.Context, id int64) (ManagedVatRate, error) {
 	query, args, err := s.db.BindNamed(selectRate, VatRate{ID: id})
 	if err != nil {
-		return VatRate{}, apperr.Wrap(err, "bind vat rate")
+		return ManagedVatRate{}, apperr.Wrap(err, "bind vat rate")
 	}
-	var rate VatRate
+	var rate ManagedVatRate
 	err = s.db.GetContext(ctx, &rate, query, args...)
 	if errors.Is(err, sql.ErrNoRows) {
-		return VatRate{}, apperr.New(apperr.ErrNotFound, "no such vat rate")
+		return ManagedVatRate{}, apperr.New(apperr.ErrNotFound, "no such vat rate")
 	}
 	if err != nil {
-		return VatRate{}, apperr.Wrap(err, "read vat rate")
+		return ManagedVatRate{}, apperr.Wrap(err, "read vat rate")
 	}
 	return rate, nil
 }
 
-func (s *Service) Create(ctx context.Context, draft Draft, version int64) (VatRate, error) {
+func (s *Service) Create(ctx context.Context, draft Draft, version int64) (ManagedVatRate, error) {
 	rate, fields := normalize(draft)
 	if version != 0 {
 		fields = append(fields, apperr.FieldError{Location: "body.version", Code: apperr.FieldInvalid})
 	}
 	if len(fields) > 0 {
-		return VatRate{}, apperr.NewValidation("invalid vat rate", fields)
+		return ManagedVatRate{}, apperr.NewValidation("invalid vat rate", fields)
 	}
 	query, args, err := s.db.BindNamed(insertRate, rate)
 	if err != nil {
-		return VatRate{}, apperr.Wrap(err, "bind new vat rate")
+		return ManagedVatRate{}, apperr.Wrap(err, "bind new vat rate")
 	}
 	var id int64
 	if err := s.db.GetContext(ctx, &id, query, args...); err != nil {
-		return VatRate{}, storeFailure(err, "store vat rate")
+		return ManagedVatRate{}, storeFailure(err, "store vat rate")
 	}
 	return s.Get(ctx, id)
 }
 
-func (s *Service) Update(ctx context.Context, id int64, draft Draft, version int64) (VatRate, error) {
+func (s *Service) Update(ctx context.Context, id int64, draft Draft, version int64) (ManagedVatRate, error) {
 	tx, err := s.db.BeginTxx(ctx, nil)
 	if err != nil {
-		return VatRate{}, apperr.Wrap(err, "begin vat rate transaction")
+		return ManagedVatRate{}, apperr.Wrap(err, "begin vat rate transaction")
 	}
 	if err := update(ctx, tx, id, draft, version); err != nil {
-		return VatRate{}, errors.Join(err, apperr.Wrap(tx.Rollback(), "roll back vat rate transaction"))
+		return ManagedVatRate{}, errors.Join(err, apperr.Wrap(tx.Rollback(), "roll back vat rate transaction"))
 	}
 	if err := tx.Commit(); err != nil {
-		return VatRate{}, apperr.Wrap(err, "commit vat rate transaction")
+		return ManagedVatRate{}, apperr.Wrap(err, "commit vat rate transaction")
 	}
 	return s.Get(ctx, id)
 }
 
-func (s *Service) Archive(ctx context.Context, id int64) (VatRate, error) {
-	if _, err := s.db.NamedExecContext(ctx, archiveRate, VatRate{ID: id}); err != nil {
-		return VatRate{}, apperr.Wrap(err, "archive vat rate")
+func (s *Service) Archive(ctx context.Context, id int64) (ManagedVatRate, error) {
+	tx, err := s.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return ManagedVatRate{}, apperr.Wrap(err, "begin vat rate transaction")
+	}
+	if err := archive(ctx, tx, id); err != nil {
+		return ManagedVatRate{}, errors.Join(err, apperr.Wrap(tx.Rollback(), "roll back vat rate transaction"))
+	}
+	if err := tx.Commit(); err != nil {
+		return ManagedVatRate{}, apperr.Wrap(err, "commit vat rate transaction")
 	}
 	return s.Get(ctx, id)
 }
 
-func (s *Service) Restore(ctx context.Context, id int64) (VatRate, error) {
+func (s *Service) Restore(ctx context.Context, id int64) (ManagedVatRate, error) {
 	if _, err := s.db.NamedExecContext(ctx, restoreRate, VatRate{ID: id}); err != nil {
-		return VatRate{}, storeFailure(err, "restore vat rate")
+		return ManagedVatRate{}, storeFailure(err, "restore vat rate")
 	}
 	return s.Get(ctx, id)
+}
+
+func (s *Service) SetDefault(ctx context.Context, id int64) (ManagedVatRate, error) {
+	tx, err := s.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return ManagedVatRate{}, apperr.Wrap(err, "begin vat rate transaction")
+	}
+	if err := defaultrow.Make(ctx, tx, rateDefaults(), id); err != nil {
+		return ManagedVatRate{}, errors.Join(err, apperr.Wrap(tx.Rollback(), "roll back vat rate transaction"))
+	}
+	if err := tx.Commit(); err != nil {
+		return ManagedVatRate{}, apperr.Wrap(err, "commit vat rate transaction")
+	}
+	return s.Get(ctx, id)
+}
+
+func archive(ctx context.Context, tx *sqlx.Tx, id int64) error {
+	if err := defaultrow.CheckArchivable(ctx, tx, rateDefaults(), id); err != nil {
+		return err
+	}
+	if _, err := tx.NamedExecContext(ctx, archiveRate, VatRate{ID: id}); err != nil {
+		return apperr.Wrap(err, "archive vat rate")
+	}
+	return nil
 }
 
 func update(ctx context.Context, tx *sqlx.Tx, id int64, draft Draft, version int64) error {
@@ -168,21 +218,21 @@ func update(ctx context.Context, tx *sqlx.Tx, id int64, draft Draft, version int
 	return nil
 }
 
-func lockCurrent(ctx context.Context, tx *sqlx.Tx, id, version int64) (VatRate, error) {
+func lockCurrent(ctx context.Context, tx *sqlx.Tx, id, version int64) (ManagedVatRate, error) {
 	query, args, err := tx.BindNamed(lockRate, VatRate{ID: id})
 	if err != nil {
-		return VatRate{}, apperr.Wrap(err, "bind vat rate lock")
+		return ManagedVatRate{}, apperr.Wrap(err, "bind vat rate lock")
 	}
-	var current VatRate
+	var current ManagedVatRate
 	err = tx.GetContext(ctx, &current, query, args...)
 	if errors.Is(err, sql.ErrNoRows) {
-		return VatRate{}, apperr.New(apperr.ErrNotFound, "no such vat rate")
+		return ManagedVatRate{}, apperr.New(apperr.ErrNotFound, "no such vat rate")
 	}
 	if err != nil {
-		return VatRate{}, apperr.Wrap(err, "lock vat rate")
+		return ManagedVatRate{}, apperr.Wrap(err, "lock vat rate")
 	}
 	if current.Version != version {
-		return VatRate{}, apperr.New(apperr.ErrOutdated, "vat rate changed since it was loaded")
+		return ManagedVatRate{}, apperr.New(apperr.ErrOutdated, "vat rate changed since it was loaded")
 	}
 	return current, nil
 }

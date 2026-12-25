@@ -452,7 +452,7 @@ func TestArchiveNumbering(t *testing.T) {
 
 		_, err := service.ArchiveNumbering(t.Context(), normalNumbering)
 
-		require.ErrorIs(t, err, apperr.ErrNumberingRequired)
+		require.ErrorIs(t, err, apperr.ErrDefaultRequired)
 		assert.False(t, numbering(t, service, normalNumbering).Archived)
 	})
 
@@ -486,7 +486,7 @@ func TestArchiveNumbering(t *testing.T) {
 		testdb.WaitForLock(t, db)
 		require.NoError(t, holder.Commit())
 
-		require.ErrorIs(t, <-done, apperr.ErrNumberingRequired)
+		require.ErrorIs(t, <-done, apperr.ErrDefaultRequired)
 	})
 
 	t.Run("unknown id", func(t *testing.T) {
@@ -549,7 +549,7 @@ func TestSetDefaultNumbering(t *testing.T) {
 
 		_, err = service.SetDefaultNumbering(t.Context(), eNumbering)
 
-		require.ErrorIs(t, err, apperr.ErrNumberingArchived)
+		require.ErrorIs(t, err, apperr.ErrDefaultArchived)
 		assert.Equal(t, []int64{normalNumbering}, defaults(t, service))
 	})
 
@@ -572,7 +572,7 @@ func TestSetDefaultNumbering(t *testing.T) {
 		testdb.WaitForLock(t, db)
 		require.NoError(t, holder.Commit())
 
-		require.ErrorIs(t, <-done, apperr.ErrNumberingArchived)
+		require.ErrorIs(t, <-done, apperr.ErrDefaultArchived)
 	})
 
 	t.Run("two at the same time", func(t *testing.T) {
@@ -600,8 +600,8 @@ func TestSetDefaultNumbering(t *testing.T) {
 		)
 
 		require.NoError(t, failures[1])
-		if !errors.Is(failures[0], apperr.ErrNumberingArchived) {
-			require.ErrorIs(t, failures[0], apperr.ErrNumberingRequired)
+		if !errors.Is(failures[0], apperr.ErrDefaultArchived) {
+			require.ErrorIs(t, failures[0], apperr.ErrDefaultRequired)
 		}
 		assert.Len(t, defaults(t, service), 1)
 	})

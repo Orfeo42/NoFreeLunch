@@ -5,12 +5,12 @@ import (
 	"database/sql"
 	"errors"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/jmoiron/sqlx"
 
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
+	"github.com/Orfeo42/NoFreeLunch/internal/defaultrow"
 	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
 	"github.com/Orfeo42/NoFreeLunch/internal/postgres"
 )
@@ -22,7 +22,6 @@ const (
 	numberingMarkLocation    = "body.mark"
 	invalidNumberingMessage  = "invalid numbering"
 	noSuchNumberingMessage   = "no such numbering"
-	defaultNumberingIsNeeded = "the default numbering cannot be archived"
 	outdatedNumberingMessage = "numbering changed since it was loaded"
 )
 
@@ -41,8 +40,9 @@ const (
 	selectNumbering = numberingColumns + ` WHERE n.id = :id`
 	numberingState  = `SELECT id, mark, is_default, archived_at IS NOT NULL AS archived, version FROM numberings`
 	lockNumbering   = numberingState + ` WHERE id = :id FOR UPDATE`
-	lockNumberings  = numberingState + ` ORDER BY id FOR NO KEY UPDATE`
-	clearDefault    = `UPDATE numberings SET is_default = false, version = version + 1, updated_at = now()
+	lockNumberings  = `SELECT id, is_default, archived_at IS NOT NULL AS archived FROM numberings
+		ORDER BY id FOR NO KEY UPDATE`
+	clearDefault = `UPDATE numberings SET is_default = false, version = version + 1, updated_at = now()
 		WHERE is_default`
 	setDefault = `UPDATE numberings SET is_default = true, version = version + 1, updated_at = now()
 		WHERE id = :id`
@@ -57,6 +57,10 @@ const (
 	restoreNumbering = `UPDATE numberings SET archived_at = NULL, version = version + 1, updated_at = now()
 		WHERE id = :id AND archived_at IS NOT NULL`
 )
+
+func numberingDefaults() defaultrow.Statements {
+	return defaultrow.Statements{LockAll: lockNumberings, Clear: clearDefault, Set: setDefault}
+}
 
 type Numbering struct {
 	ID          int64  `json:"id" db:"id"`
@@ -168,7 +172,7 @@ func (s *Service) SetDefaultNumbering(ctx context.Context, id int64) (Numbering,
 	if err != nil {
 		return Numbering{}, apperr.Wrap(err, "begin numbering transaction")
 	}
-	if err := makeDefault(ctx, tx, id); err != nil {
+	if err := defaultrow.Make(ctx, tx, numberingDefaults(), id); err != nil {
 		return Numbering{}, errors.Join(err, apperr.Wrap(tx.Rollback(), "roll back numbering transaction"))
 	}
 	if err := tx.Commit(); err != nil {
@@ -198,39 +202,11 @@ func (s *Service) RestoreNumbering(ctx context.Context, id int64) (Numbering, er
 	return s.GetNumbering(ctx, id)
 }
 
-func makeDefault(ctx context.Context, tx *sqlx.Tx, id int64) error {
-	var all []Numbering
-	if err := tx.SelectContext(ctx, &all, lockNumberings); err != nil {
-		return apperr.Wrap(err, "lock numberings")
-	}
-	index := slices.IndexFunc(all, func(found Numbering) bool { return found.ID == id })
-	if index < 0 {
-		return apperr.New(apperr.ErrNotFound, noSuchNumberingMessage)
-	}
-	if all[index].Archived {
-		return apperr.New(apperr.ErrNumberingArchived, "an archived numbering cannot be the default")
-	}
-	if all[index].Default {
-		return nil
-	}
-	if _, err := tx.ExecContext(ctx, clearDefault); err != nil {
-		return apperr.Wrap(err, "clear default numbering")
-	}
-	if _, err := tx.NamedExecContext(ctx, setDefault, all[index]); err != nil {
-		return apperr.Wrap(err, "store default numbering")
-	}
-	return nil
-}
-
 func archive(ctx context.Context, tx *sqlx.Tx, id int64) error {
-	current, err := lockCurrentNumbering(ctx, tx, id)
-	if err != nil {
+	if err := defaultrow.CheckArchivable(ctx, tx, numberingDefaults(), id); err != nil {
 		return err
 	}
-	if current.Default {
-		return apperr.New(apperr.ErrNumberingRequired, defaultNumberingIsNeeded)
-	}
-	if _, err := tx.NamedExecContext(ctx, archiveNumbering, current); err != nil {
+	if _, err := tx.NamedExecContext(ctx, archiveNumbering, numberingKey{ID: id}); err != nil {
 		return apperr.Wrap(err, "archive numbering")
 	}
 	return nil

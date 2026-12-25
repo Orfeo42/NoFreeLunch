@@ -4,12 +4,10 @@ import { useMutation } from "@tanstack/react-query";
 import { IconAlertCircle } from "@tabler/icons-react";
 import { useEffect, useEffectEvent, useId, useRef } from "react";
 import type { JSX } from "react";
-import { useTranslation } from "react-i18next";
 import { errorMessage } from "../api/errorMessage";
 import { fieldErrors } from "../api/fieldErrors";
 import { FormActions } from "../ui/FormActions";
-import { toInput, toValue } from "./formSetting";
-import type { FieldInput, FormSetting, Update } from "./formSetting";
+import type { FormSetting, SettingValue, Update } from "./formSetting";
 import { SettingField } from "./SettingField";
 
 type Props<K extends string, S extends string> = {
@@ -25,8 +23,8 @@ type Rejection = {
   unmatched: boolean;
 };
 
-const toInputs = (settings: FormSetting<string, string>[]): Record<string, FieldInput> =>
-  Object.fromEntries(settings.map(({ key, value }) => [key, toInput(value)]));
+const valuesOf = (settings: FormSetting<string, string>[]): Record<string, SettingValue> =>
+  Object.fromEntries(settings.map(({ key, value }) => [key, value]));
 
 const rejection = (error: unknown, sent: Update<string>[]): Rejection => {
   const errors = Object.entries(fieldErrors(error));
@@ -48,35 +46,19 @@ export const SettingsSection = <K extends string, S extends string>({
   onSave,
   onUnsavedChange,
 }: Props<K, S>): JSX.Element => {
-  const { t } = useTranslation();
   const titleId = useId();
-  const loaded = useRef(toInputs(settings));
-  const form = useForm<Record<string, FieldInput>>({
-    initialValues: toInputs(settings),
-    validate: (values) =>
-      Object.fromEntries(
-        Object.entries(values)
-          .filter(([, input]) => toValue(input) === null)
-          .map(([key, input]) => [
-            key,
-            String(input).trim() === "" ? t("fieldErrors.required") : t("fieldErrors.invalid"),
-          ]),
-      ),
-  });
-  const inputOf = (setting: FormSetting<K, S>): FieldInput =>
-    form.values[setting.key] ?? toInput(setting.value);
-  const changed = settings.filter((setting) => toValue(inputOf(setting)) !== setting.value);
+  const loaded = useRef(valuesOf(settings));
+  const form = useForm<Record<string, SettingValue>>({ initialValues: valuesOf(settings) });
+  const inputOf = (setting: FormSetting<K, S>): SettingValue =>
+    form.values[setting.key] ?? setting.value;
+  const changed = settings.filter((setting) => inputOf(setting) !== setting.value);
 
   const save = useMutation({
     mutationFn: onSave,
     onSuccess: (_, sent) => {
       for (const { key, value } of sent) {
         const path: string = key;
-        loaded.current[path] = toInput(value);
-        const input = form.getValues()[path];
-        if (input !== undefined && toValue(input) === value) {
-          form.setFieldValue(path, toInput(value));
-        }
+        loaded.current[path] = value;
       }
     },
     onError: (error, sent) => {
@@ -84,14 +66,14 @@ export const SettingsSection = <K extends string, S extends string>({
     },
   });
 
-  const takeLoadedValues = useEffectEvent((next: Record<string, FieldInput>) => {
+  const takeLoadedValues = useEffectEvent((next: Record<string, SettingValue>) => {
     for (const [key, value] of Object.entries(next)) {
       const before = loaded.current[key];
       if (before === value) {
         continue;
       }
       const input = form.getValues()[key];
-      if (input === undefined || before === undefined || toValue(input) === toValue(before)) {
+      if (input === undefined || before === undefined || input === before) {
         form.setFieldValue(key, value);
       }
       loaded.current[key] = value;
@@ -99,7 +81,7 @@ export const SettingsSection = <K extends string, S extends string>({
   });
 
   useEffect(() => {
-    takeLoadedValues(toInputs(settings));
+    takeLoadedValues(valuesOf(settings));
   }, [settings]);
 
   const unsaved = changed.length > 0;
@@ -116,12 +98,7 @@ export const SettingsSection = <K extends string, S extends string>({
         noValidate
         aria-labelledby={titleId}
         onSubmit={form.onSubmit(() => {
-          save.mutate(
-            changed.flatMap((setting) => {
-              const value = toValue(inputOf(setting));
-              return value === null ? [] : [{ key: setting.key, value }];
-            }),
-          );
+          save.mutate(changed.map((setting) => ({ key: setting.key, value: inputOf(setting) })));
         })}
       >
         <Stack gap="lg">
@@ -155,7 +132,7 @@ export const SettingsSection = <K extends string, S extends string>({
             saving={save.isPending}
             saved={save.isSuccess && !unsaved}
             onDiscard={() => {
-              loaded.current = toInputs(settings);
+              loaded.current = valuesOf(settings);
               form.setValues(loaded.current);
               form.clearErrors();
               save.reset();

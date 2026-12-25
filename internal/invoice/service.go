@@ -15,8 +15,8 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/customer"
 	"github.com/Orfeo42/NoFreeLunch/internal/documentline"
 	"github.com/Orfeo42/NoFreeLunch/internal/order"
+	"github.com/Orfeo42/NoFreeLunch/internal/paymentterm"
 	"github.com/Orfeo42/NoFreeLunch/internal/pricing"
-	"github.com/Orfeo42/NoFreeLunch/internal/settings"
 	"github.com/Orfeo42/NoFreeLunch/internal/stock"
 )
 
@@ -159,14 +159,14 @@ type prepared struct {
 type Service struct {
 	db        *sqlx.DB
 	customers *customer.Service
-	settings  *settings.Service
+	terms     *paymentterm.Service
 	stocks    *stock.Service
 }
 
-func NewService(db *sqlx.DB, customers *customer.Service, settingsService *settings.Service,
+func NewService(db *sqlx.DB, customers *customer.Service, terms *paymentterm.Service,
 	stocks *stock.Service,
 ) *Service {
-	return &Service{db: db, customers: customers, settings: settingsService, stocks: stocks}
+	return &Service{db: db, customers: customers, terms: terms, stocks: stocks}
 }
 
 func (s *Service) Create(ctx context.Context, draft Draft, version int64) (Invoice, error) {

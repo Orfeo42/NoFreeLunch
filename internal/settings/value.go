@@ -1,8 +1,6 @@
 package settings
 
 import (
-	"encoding/json"
-	"math"
 	"strconv"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -10,20 +8,11 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
 )
 
-const (
-	valueSchemaName = "SettingValue"
-	maxExactInteger = 1 << 53
-	decimalBase     = 10
-)
+const valueSchemaName = "SettingValue"
 
 type Value struct {
-	Type   Type
-	Number int
-	Flag   bool
-}
-
-func Integer(number int) Value {
-	return Value{Type: TypeInteger, Number: number}
+	Type Type
+	Flag bool
 }
 
 func Boolean(flag bool) Value {
@@ -31,14 +20,10 @@ func Boolean(flag bool) Value {
 }
 
 func (v Value) MarshalJSON() ([]byte, error) {
-	switch v.Type {
-	case TypeInteger:
-		return strconv.AppendInt(nil, int64(v.Number), decimalBase), nil
-	case TypeBoolean:
-		return strconv.AppendBool(nil, v.Flag), nil
-	default:
+	if v.Type != TypeBoolean {
 		return nil, apperr.New(apperr.ErrInternal, "setting value has no type")
 	}
+	return strconv.AppendBool(nil, v.Flag), nil
 }
 
 func (v *Value) UnmarshalJSON(data []byte) error {
@@ -50,20 +35,11 @@ func (v *Value) UnmarshalJSON(data []byte) error {
 		*v = Boolean(false)
 		return nil
 	}
-	var number *float64
-	if err := json.Unmarshal(data, &number); err != nil || number == nil ||
-		*number != math.Trunc(*number) || math.Abs(*number) > maxExactInteger {
-		return apperr.New(apperr.ErrValidation, "setting value is neither an integer nor a boolean")
-	}
-	*v = Integer(int(*number))
-	return nil
+	return apperr.New(apperr.ErrValidation, "setting value is not a boolean")
 }
 
 func (Value) Schema(registry huma.Registry) *huma.Schema {
-	schema := &huma.Schema{OneOf: []*huma.Schema{
-		{Type: huma.TypeInteger, Format: "int64"},
-		{Type: huma.TypeBoolean},
-	}}
+	schema := &huma.Schema{Type: huma.TypeBoolean}
 	schema.PrecomputeMessages()
 	registry.Map()[valueSchemaName] = schema
 	return &huma.Schema{Ref: schemaRefPrefix + valueSchemaName}

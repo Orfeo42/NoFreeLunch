@@ -1,6 +1,7 @@
 package vatrate_test
 
 import (
+	"sync"
 	"testing"
 
 	"github.com/jmoiron/sqlx"
@@ -55,7 +56,7 @@ func exempt() vatrate.Draft {
 	return vatrate.Draft{Percentage: "0", Description: "Exempt", ExemptionReason: "Art. 10"}
 }
 
-func create(t *testing.T, service *vatrate.Service, draft vatrate.Draft) vatrate.VatRate {
+func create(t *testing.T, service *vatrate.Service, draft vatrate.Draft) vatrate.ManagedVatRate {
 	t.Helper()
 	rate, err := service.Create(t.Context(), draft, 0)
 	require.NoError(t, err)
@@ -92,6 +93,8 @@ func TestList(t *testing.T) {
 		require.Len(t, rates, 4)
 		assert.Equal(t, "Aliquota ordinaria", rates[0].Description)
 		assert.Equal(t, "Aliquota minima 4%", rates[3].Description)
+		assert.True(t, rates[0].Default)
+		assert.False(t, rates[1].Default)
 	})
 
 	t.Run("orders by percentage and description and filters by status", func(t *testing.T) {
@@ -109,16 +112,16 @@ func TestList(t *testing.T) {
 		require.NoError(t, activeErr)
 		require.NoError(t, archivedErr)
 		require.NoError(t, allErr)
-		assert.Equal(t, []vatrate.VatRate{first, second}, active)
-		assert.Equal(t, []vatrate.VatRate{free}, archived)
-		assert.Equal(t, []vatrate.VatRate{first, second, free}, all)
+		assert.Equal(t, []vatrate.ManagedVatRate{first, second}, active)
+		assert.Equal(t, []vatrate.ManagedVatRate{free}, archived)
+		assert.Equal(t, []vatrate.ManagedVatRate{first, second, free}, all)
 	})
 
 	t.Run("answers an empty list", func(t *testing.T) {
 		rates, err := reset(t, db).List(t.Context(), httpapi.StatusAll)
 
 		require.NoError(t, err)
-		assert.Equal(t, []vatrate.VatRate{}, rates)
+		assert.Equal(t, []vatrate.ManagedVatRate{}, rates)
 	})
 
 	t.Run("fails without a database", func(t *testing.T) {
@@ -158,7 +161,9 @@ func TestCreate(t *testing.T) {
 		rate := create(t, reset(t, db),
 			vatrate.Draft{Percentage: "0.00", Description: " Exempt ", ExemptionReason: " Art. 10 "})
 
-		assert.Equal(t, vatrate.VatRate{ID: 1, Description: "Exempt", ExemptionReason: "Art. 10", Version: 1}, rate)
+		assert.Equal(t, vatrate.ManagedVatRate{VatRate: vatrate.VatRate{
+			ID: 1, Description: "Exempt", ExemptionReason: "Art. 10", Version: 1,
+		}}, rate)
 	})
 
 	t.Run("zero needs a reason", func(t *testing.T) {
@@ -245,8 +250,9 @@ func TestUpdate(t *testing.T) {
 		saved, err := service.Update(t.Context(), rate.ID, exempt(), rate.Version)
 
 		require.NoError(t, err)
-		assert.Equal(t,
-			vatrate.VatRate{ID: rate.ID, Description: "Exempt", ExemptionReason: "Art. 10", Version: 2}, saved)
+		assert.Equal(t, vatrate.ManagedVatRate{VatRate: vatrate.VatRate{
+			ID: rate.ID, Description: "Exempt", ExemptionReason: "Art. 10", Version: 2,
+		}}, saved)
 	})
 
 	t.Run("old version", func(t *testing.T) {
@@ -418,7 +424,7 @@ func TestArchive(t *testing.T) {
 		service := reset(t, db)
 		rate := create(t, service, ordinary())
 		holder := begin(t, db, "UPDATE vat_rates SET description = 'Changed', version = version + 1")
-		done := make(chan vatrate.VatRate, 1)
+		done := make(chan vatrate.ManagedVatRate, 1)
 		go func() {
 			archived, err := service.Archive(t.Context(), rate.ID)
 			assert.NoError(t, err)
@@ -428,9 +434,49 @@ func TestArchive(t *testing.T) {
 		testdb.WaitForLock(t, db)
 		require.NoError(t, holder.Commit())
 
-		assert.Equal(t, vatrate.VatRate{
+		assert.Equal(t, vatrate.ManagedVatRate{VatRate: vatrate.VatRate{
 			ID: rate.ID, Percentage: rate.Percentage, Description: "Changed", Archived: true, Version: 3,
-		}, <-done)
+		}}, <-done)
+	})
+
+	t.Run("the default rate", func(t *testing.T) {
+		service := reset(t, db)
+		rate := create(t, service, ordinary())
+		_, err := service.SetDefault(t.Context(), rate.ID)
+		require.NoError(t, err)
+
+		_, err = service.Archive(t.Context(), rate.ID)
+
+		require.ErrorIs(t, err, apperr.ErrDefaultRequired)
+		found, err := service.Get(t.Context(), rate.ID)
+		require.NoError(t, err)
+		assert.False(t, found.Archived)
+	})
+
+	t.Run("against SetDefault on the same rate", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
+		service := reset(t, db)
+		first := create(t, service, ordinary())
+		second := create(t, service, exempt())
+		_, err := service.SetDefault(t.Context(), first.ID)
+		require.NoError(t, err)
+		var chosen, archived error
+		var wg sync.WaitGroup
+
+		wg.Go(func() { _, chosen = service.SetDefault(t.Context(), second.ID) })
+		wg.Go(func() { _, archived = service.Archive(t.Context(), second.ID) })
+		wg.Wait()
+
+		found, err := service.Get(t.Context(), second.ID)
+		require.NoError(t, err)
+		if found.Archived {
+			require.NoError(t, archived)
+			require.ErrorIs(t, chosen, apperr.ErrDefaultArchived)
+		} else {
+			require.NoError(t, chosen)
+			require.ErrorIs(t, archived, apperr.ErrDefaultRequired)
+		}
+		assert.Len(t, defaults(t, service), 1)
 	})
 
 	t.Run("unknown id", func(t *testing.T) {
@@ -491,6 +537,96 @@ func TestRestore(t *testing.T) {
 		require.NoError(t, closed.Close())
 
 		_, err := vatrate.NewService(closed).Restore(t.Context(), 1)
+
+		require.Error(t, err)
+	})
+}
+
+func defaults(t *testing.T, service *vatrate.Service) []int64 {
+	t.Helper()
+	rates, err := service.List(t.Context(), httpapi.StatusAll)
+	require.NoError(t, err)
+	found := []int64{}
+	for _, rate := range rates {
+		if rate.Default {
+			found = append(found, rate.ID)
+		}
+	}
+	return found
+}
+
+func TestSetDefault(t *testing.T) {
+	db := testdb.New(t)
+
+	t.Run("moves the default and raises both versions", func(t *testing.T) {
+		service := reset(t, db)
+		first := create(t, service, ordinary())
+		second := create(t, service, exempt())
+		_, err := service.SetDefault(t.Context(), first.ID)
+		require.NoError(t, err)
+
+		chosen, err := service.SetDefault(t.Context(), second.ID)
+
+		require.NoError(t, err)
+		old, err := service.Get(t.Context(), first.ID)
+		require.NoError(t, err)
+		assert.True(t, chosen.Default)
+		assert.Equal(t, int64(2), chosen.Version)
+		assert.False(t, old.Default)
+		assert.Equal(t, int64(3), old.Version)
+	})
+
+	t.Run("the current default again", func(t *testing.T) {
+		service := reset(t, db)
+		rate := create(t, service, ordinary())
+		chosen, err := service.SetDefault(t.Context(), rate.ID)
+		require.NoError(t, err)
+
+		again, err := service.SetDefault(t.Context(), rate.ID)
+
+		require.NoError(t, err)
+		assert.Equal(t, chosen, again)
+	})
+
+	t.Run("an archived rate", func(t *testing.T) {
+		service := reset(t, db)
+		rate := create(t, service, ordinary())
+		_, err := service.Archive(t.Context(), rate.ID)
+		require.NoError(t, err)
+
+		_, err = service.SetDefault(t.Context(), rate.ID)
+
+		require.ErrorIs(t, err, apperr.ErrDefaultArchived)
+	})
+
+	t.Run("unknown id", func(t *testing.T) {
+		_, err := reset(t, db).SetDefault(t.Context(), unknownID)
+
+		require.ErrorIs(t, err, apperr.ErrNotFound)
+	})
+
+	t.Run("two at the same time leave one default", func(t *testing.T) {
+		testdb.AllowParallel(t, db)
+		service := reset(t, db)
+		first := create(t, service, ordinary())
+		second := create(t, service, exempt())
+		var firstErr, secondErr error
+		var wg sync.WaitGroup
+
+		wg.Go(func() { _, firstErr = service.SetDefault(t.Context(), first.ID) })
+		wg.Go(func() { _, secondErr = service.SetDefault(t.Context(), second.ID) })
+		wg.Wait()
+
+		require.NoError(t, firstErr)
+		require.NoError(t, secondErr)
+		assert.Len(t, defaults(t, service), 1)
+	})
+
+	t.Run("fails without a database", func(t *testing.T) {
+		closed := testdb.New(t)
+		require.NoError(t, closed.Close())
+
+		_, err := vatrate.NewService(closed).SetDefault(t.Context(), 1)
 
 		require.Error(t, err)
 	})

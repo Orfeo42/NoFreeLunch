@@ -12,6 +12,7 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/documentline"
 	"github.com/Orfeo42/NoFreeLunch/internal/invoice"
 	"github.com/Orfeo42/NoFreeLunch/internal/order"
+	"github.com/Orfeo42/NoFreeLunch/internal/paymentterm"
 	"github.com/Orfeo42/NoFreeLunch/internal/product"
 	"github.com/Orfeo42/NoFreeLunch/internal/settings"
 	"github.com/Orfeo42/NoFreeLunch/internal/stock"
@@ -20,7 +21,7 @@ import (
 
 func newInvoices(db *sqlx.DB) *invoice.Service {
 	config := settings.NewService(db)
-	return invoice.NewService(db, customers(db), config, stock.NewService(db, config, time.Now))
+	return invoice.NewService(db, customers(db), paymentterm.NewService(db), stock.NewService(db, config, time.Now))
 }
 
 func bill(t *testing.T, db *sqlx.DB, source order.Order, position int, quantity string) {

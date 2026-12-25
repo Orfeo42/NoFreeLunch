@@ -11,19 +11,8 @@ const SWITCH: FormSetting<string, string> = {
   sectionTitle: "Sezione di prova",
   name: "Interruttore di prova",
   description: "Descrizione di prova.",
-  type: "boolean",
   value: false,
   defaultValue: true,
-};
-
-const NUMBER: FormSetting<string, string> = {
-  ...SWITCH,
-  key: "invented_number",
-  name: "Numero di prova",
-  type: "integer",
-  unit: { one: "pezzo", other: "pezzi" },
-  value: 1,
-  defaultValue: 1,
 };
 
 describe("SettingField", () => {
@@ -42,38 +31,5 @@ describe("SettingField", () => {
 
     expect(onChange.mock.calls).toEqual([[true], [true]]);
     expect(control).toHaveFocus();
-  });
-
-  it.each([
-    { minimum: 1, maximum: undefined, range: "Valore minimo: 1." },
-    { minimum: undefined, maximum: 9, range: "Valore massimo: 9." },
-    { minimum: undefined, maximum: undefined, range: "" },
-  ])("describes the limits $minimum to $maximum", ({ minimum, maximum, range }) => {
-    testRender(
-      <SettingField
-        setting={{ ...NUMBER, minimum, maximum }}
-        value="1"
-        error={null}
-        onChange={() => undefined}
-      />,
-    );
-
-    const field = screen.getByRole("textbox", { name: "Numero di prova" });
-    expect(field).toHaveValue("1");
-    expect(screen.getByText("pezzo")).toBeInTheDocument();
-    expect(field).toHaveAccessibleDescription(`Descrizione di prova. ${range}`.trim());
-    expect(screen.queryByRole("button", { name: /Ripristina/ })).not.toBeInTheDocument();
-  });
-
-  it.each([
-    { value: "2", unit: "pezzi" },
-    { value: "-1", unit: "pezzo" },
-    { value: "due", unit: "pezzi" },
-  ])("follows what is typed with the unit: $value", ({ value, unit }) => {
-    testRender(
-      <SettingField setting={NUMBER} value={value} error={null} onChange={() => undefined} />,
-    );
-
-    expect(screen.getByText(unit)).toBeInTheDocument();
   });
 });

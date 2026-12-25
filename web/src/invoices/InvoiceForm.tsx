@@ -21,7 +21,7 @@ import {
   QUANTITY_DECIMALS,
   toLineInput,
 } from "../documents/documentLine";
-import type { LineValues, VatRate } from "../documents/documentLine";
+import type { LineValues, ManagedVatRate } from "../documents/documentLine";
 import { DocumentLines } from "../documents/DocumentLines";
 import { DocumentTotals } from "../documents/DocumentTotals";
 import { useDocumentForm } from "../documents/useDocumentForm";
@@ -44,7 +44,13 @@ import { today } from "../ui/today";
 import { useOpenCreated } from "../ui/useOpenCreated";
 import { parseWholeNumber } from "../ui/wholeNumber";
 import { VAT_RATE_LIST_KEY } from "../vatRates/queryKeys";
-import { fromInvoiceLine, fromOrderLine, INVOICES_KEY, invoiceNumber } from "./invoice";
+import {
+  fromInvoiceLine,
+  fromOrderLine,
+  INVOICES_KEY,
+  invoiceNumber,
+  PROPOSED_DUE_DATE_KEY,
+} from "./invoice";
 import type { Invoice, InvoiceInput } from "./invoice";
 import { InvoiceStatusBadge } from "./InvoiceStatusBadge";
 import { IssueDialog } from "./IssueDialog";
@@ -64,7 +70,7 @@ type InvoiceValues = {
 type Props = {
   invoice: Invoice;
   query: UseQueryResult<Invoice>;
-  rates: VatRate[];
+  rates: ManagedVatRate[];
   order: Order | null;
   available: ReadonlyMap<number, string>;
   creditNote: boolean;
@@ -258,7 +264,7 @@ export const InvoiceForm = ({
   const untouchedDue = form.values.due_date === null;
   const askable = !creditNote && untouchedDue && customerId !== null && form.values.date !== "";
   const proposal = useQuery({
-    queryKey: ["proposed-due-date", customerId, form.values.date],
+    queryKey: [...PROPOSED_DUE_DATE_KEY, customerId, form.values.date],
     queryFn: async ({ signal }) => {
       const { data, response } = await api.GET("/api/v1/proposed-due-date", {
         params: { query: { customer_id: customerId ?? 0, date: form.values.date } },

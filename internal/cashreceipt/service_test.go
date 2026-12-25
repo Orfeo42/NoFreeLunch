@@ -14,6 +14,7 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/customer"
 	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
 	"github.com/Orfeo42/NoFreeLunch/internal/invoice"
+	"github.com/Orfeo42/NoFreeLunch/internal/paymentterm"
 	"github.com/Orfeo42/NoFreeLunch/internal/settings"
 	"github.com/Orfeo42/NoFreeLunch/internal/stock"
 	"github.com/Orfeo42/NoFreeLunch/internal/testdb"
@@ -27,7 +28,7 @@ const (
 	rateID    = int64(1)
 	unknownID = int64(999)
 
-	restoreRates = "UPDATE vat_rates SET archived_at = NULL, percentage = 2200, description = 'Aliquota ordinaria' " +
+	restoreRates = "UPDATE vat_rates SET archived_at = NULL, is_default = false, percentage = 2200, description = 'Aliquota ordinaria' " +
 		"WHERE id = 1"
 	issuedInvoice = `
 		INSERT INTO customers (kind, name) VALUES ('business', 'Acme Example');
@@ -249,7 +250,7 @@ func TestRecord(t *testing.T) {
 	t.Run("leaves balance, invoice numbering and stock unchanged", func(t *testing.T) {
 		service := reset(t, db)
 		execute(t, db, issuedInvoice)
-		invoices := invoice.NewService(db, customer.NewService(db), settings.NewService(db), stocks(db))
+		invoices := invoice.NewService(db, customer.NewService(db), paymentterm.NewService(db), stocks(db))
 		balance, err := invoices.CustomerBalance(t.Context(), 1)
 		require.NoError(t, err)
 		next, err := invoices.ListNumberings(t.Context(), httpapi.StatusAll, 2026)

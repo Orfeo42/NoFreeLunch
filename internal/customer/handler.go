@@ -18,16 +18,16 @@ const (
 )
 
 type customerInput struct {
-	Kind             Kind          `json:"kind" enum:"business,person"`
-	Name             string        `json:"name" minLength:"1" maxLength:"200"`
-	VATNumber        string        `json:"vat_number" maxLength:"20"`
-	TaxCode          string        `json:"tax_code" maxLength:"20"`
-	Address          check.Address `json:"address"`
-	Email            string        `json:"email" maxLength:"254"`
-	Phone            string        `json:"phone" maxLength:"50"`
-	Notes            string        `json:"notes" maxLength:"2000"`
-	PaymentTermsDays *int          `json:"payment_terms_days" minimum:"0" maximum:"365"`
-	Version          int64         `json:"version" minimum:"0"`
+	Kind          Kind          `json:"kind" enum:"business,person"`
+	Name          string        `json:"name" minLength:"1" maxLength:"200"`
+	VATNumber     string        `json:"vat_number" maxLength:"20"`
+	TaxCode       string        `json:"tax_code" maxLength:"20"`
+	Address       check.Address `json:"address"`
+	Email         string        `json:"email" maxLength:"254"`
+	Phone         string        `json:"phone" maxLength:"50"`
+	Notes         string        `json:"notes" maxLength:"2000"`
+	PaymentTermID *int64        `json:"payment_term_id" minimum:"1"`
+	Version       int64         `json:"version" minimum:"0"`
 }
 
 type listInput struct {
@@ -128,14 +128,14 @@ func (s *Service) registerArchiving(api huma.API) {
 
 func toDetails(input customerInput) Details {
 	return Details{
-		Kind:             input.Kind,
-		Name:             input.Name,
-		VATNumber:        input.VATNumber,
-		TaxCode:          input.TaxCode,
-		Address:          input.Address,
-		Email:            input.Email,
-		Phone:            input.Phone,
-		Notes:            input.Notes,
-		PaymentTermsDays: input.PaymentTermsDays,
+		Kind:          input.Kind,
+		Name:          input.Name,
+		VATNumber:     input.VATNumber,
+		TaxCode:       input.TaxCode,
+		Address:       input.Address,
+		Email:         input.Email,
+		Phone:         input.Phone,
+		Notes:         input.Notes,
+		PaymentTermID: input.PaymentTermID,
 	}
 }

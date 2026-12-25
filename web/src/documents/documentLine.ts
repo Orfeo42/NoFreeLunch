@@ -17,6 +17,7 @@ export type DocumentLine = Omit<
 >;
 export type DocumentLineInput = components["schemas"]["OrderLineInput"];
 export type VatRate = components["schemas"]["VatRate"];
+export type ManagedVatRate = components["schemas"]["ManagedVatRate"];
 export type TotalsLine = components["schemas"]["TotalsLineInput"];
 
 export type LineValues = {
@@ -51,7 +52,7 @@ const language = (): string => i18n.resolvedLanguage ?? "it";
 
 let lineCount = 0;
 
-export const blankLine = (rates: VatRate[], key?: string): LineValues => {
+export const blankLine = (rates: ManagedVatRate[], key?: string): LineValues => {
   lineCount += 1;
   const rate = defaultVatRate(rates);
   return {

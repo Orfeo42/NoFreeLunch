@@ -2,11 +2,13 @@ package postgres
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/jmoiron/sqlx"
+	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/lock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -24,6 +26,7 @@ const (
 	beforeCreditNotes    = 13
 	beforeImports        = 14
 	beforeNumberings     = 15
+	beforeDefaultRate    = 16
 )
 
 func emptyDatabase(t *testing.T) *sqlx.DB {
@@ -77,7 +80,60 @@ const (
 		"AND to_regclass('credit_uses_credit_note') IS NOT NULL AND to_regclass('credit_uses_invoice') IS NOT NULL " +
 		"AND to_regclass('invoices_credited_invoice') IS NOT NULL " +
 		"AND to_regclass('invoice_lines_credited_line') IS NOT NULL"
+	paymentTermsQuery = "SELECT to_regclass('payment_terms') IS NOT NULL " +
+		"AND to_regclass('payment_terms_description_key') IS NOT NULL " +
+		"AND to_regclass('payment_terms_one_default') IS NOT NULL " +
+		"AND to_regclass('customers_payment_term_id') IS NOT NULL"
+	defaultRateColumnQuery = "SELECT EXISTS (SELECT 1 FROM information_schema.columns " +
+		"WHERE table_name = 'vat_rates' AND column_name = 'is_default')"
+	daysColumnQuery = "SELECT EXISTS (SELECT 1 FROM information_schema.columns " +
+		"WHERE table_name = 'customers' AND column_name = 'payment_terms_days')"
+	defaultRateQuery = "SELECT percentage FROM vat_rates WHERE is_default"
+	termsQuery       = "SELECT description || ':' || days || ':' || is_default FROM payment_terms ORDER BY id"
+	linkedQuery      = "SELECT c.name || ':' || coalesce(t.days::text, '-') FROM customers AS c " +
+		"LEFT JOIN payment_terms AS t ON t.id = c.payment_term_id ORDER BY c.id"
+	restoredQuery    = "SELECT name || ':' || coalesce(payment_terms_days::text, '-') FROM customers ORDER BY id"
+	termSettingQuery = "SELECT value::text FROM settings WHERE key = 'payment_terms_days'"
+
+	seededCustomers = `INSERT INTO customers (kind, name, payment_terms_days) VALUES
+		('business', 'a', 0), ('business', 'b', 1), ('business', 'c', 30), ('business', 'd', 45),
+		('business', 'e', NULL)`
 )
+
+func column(t *testing.T, db *sqlx.DB, query string) []string {
+	t.Helper()
+	found := []string{}
+	require.NoError(t, db.SelectContext(t.Context(), &found, query))
+	return found
+}
+
+func beforeTerms(t *testing.T, statements ...string) (*sqlx.DB, *goose.Provider) {
+	t.Helper()
+	db := emptyDatabase(t)
+	provider, err := newProvider(db)
+	require.NoError(t, err)
+	_, err = provider.UpTo(t.Context(), beforeDefaultRate)
+	require.NoError(t, err)
+	for _, statement := range statements {
+		_, err = db.ExecContext(t.Context(), statement)
+		require.NoError(t, err)
+	}
+	return db, provider
+}
+
+func upStatements(t *testing.T, name string) []string {
+	t.Helper()
+	content, err := migrationsFS.ReadFile("migrations/" + name)
+	require.NoError(t, err)
+	up, _, found := strings.Cut(string(content), "-- +goose Down")
+	require.True(t, found)
+	up = strings.TrimPrefix(up, "-- +goose Up\n")
+	before, rest, found := strings.Cut(up, "-- +goose StatementBegin\n")
+	require.True(t, found)
+	block, after, found := strings.Cut(rest, "-- +goose StatementEnd\n")
+	require.True(t, found)
+	return []string{before, block, after}
+}
 
 func TestMigrate(t *testing.T) {
 	t.Run("up, down to zero and up again", func(t *testing.T) {
@@ -96,6 +152,8 @@ func TestMigrate(t *testing.T) {
 		assert.True(t, exists(t, db, paymentsQuery))
 		assert.True(t, exists(t, db, cashReceiptsQuery))
 		assert.True(t, exists(t, db, creditNotesQuery))
+		assert.True(t, exists(t, db, paymentTermsQuery))
+		assert.True(t, exists(t, db, defaultRateColumnQuery))
 
 		provider, err := newProvider(db)
 		require.NoError(t, err)
@@ -113,6 +171,7 @@ func TestMigrate(t *testing.T) {
 		assert.False(t, exists(t, db, paymentsQuery))
 		assert.False(t, exists(t, db, cashReceiptsQuery))
 		assert.False(t, exists(t, db, creditNotesQuery))
+		assert.False(t, exists(t, db, paymentTermsQuery))
 
 		require.NoError(t, Migrate(t.Context(), db))
 		assert.True(t, exists(t, db, collationQuery))
@@ -127,6 +186,8 @@ func TestMigrate(t *testing.T) {
 		assert.True(t, exists(t, db, paymentsQuery))
 		assert.True(t, exists(t, db, cashReceiptsQuery))
 		assert.True(t, exists(t, db, creditNotesQuery))
+		assert.True(t, exists(t, db, paymentTermsQuery))
+		assert.True(t, exists(t, db, defaultRateColumnQuery))
 	})
 
 	t.Run("down and up again with an issued credit note", func(t *testing.T) {
@@ -394,6 +455,111 @@ func TestMigrate(t *testing.T) {
 		assert.Equal(t, []string{
 			"2200 Aliquota ordinaria", "1000 Aliquota ridotta 10%", "500 Aliquota ridotta 5%", "400 Aliquota minima 4%",
 		}, rates)
+	})
+
+	t.Run("moves the days of customers to terms, down and up again", func(t *testing.T) {
+		db, provider := beforeTerms(t, seededCustomers,
+			"INSERT INTO settings (key, value) VALUES ('payment_terms_days', '45')")
+		terms := []string{
+			"Pagamento immediato:0:false", "30 giorni:30:false", "60 giorni:60:false", "90 giorni:90:false",
+			"1 giorno:1:false", "45 giorni:45:true",
+		}
+		linked := []string{"a:0", "b:1", "c:30", "d:45", "e:-"}
+
+		require.NoError(t, Migrate(t.Context(), db))
+
+		assert.Equal(t, terms, column(t, db, termsQuery))
+		assert.Equal(t, linked, column(t, db, linkedQuery))
+		assert.False(t, exists(t, db, daysColumnQuery))
+		assert.Empty(t, column(t, db, termSettingQuery))
+		assert.Equal(t, []string{"2200"}, column(t, db, defaultRateQuery))
+
+		_, err := provider.DownTo(t.Context(), beforeDefaultRate)
+		require.NoError(t, err)
+
+		assert.Equal(t, []string{"a:0", "b:1", "c:30", "d:45", "e:-"}, column(t, db, restoredQuery))
+		assert.Equal(t, []string{"45"}, column(t, db, termSettingQuery))
+		assert.False(t, exists(t, db, paymentTermsQuery))
+		assert.False(t, exists(t, db, defaultRateColumnQuery))
+		_, err = db.ExecContext(t.Context(), "UPDATE customers SET payment_terms_days = 366")
+		require.ErrorContains(t, err, "payment_terms_days_check")
+		require.NoError(t, Migrate(t.Context(), db))
+		assert.Equal(t, terms, column(t, db, termsQuery))
+		assert.Equal(t, linked, column(t, db, linkedQuery))
+	})
+
+	t.Run("a stored setting of 30 days is not written back", func(t *testing.T) {
+		db, provider := beforeTerms(t, "INSERT INTO settings (key, value) VALUES ('payment_terms_days', '30')")
+
+		require.NoError(t, Migrate(t.Context(), db))
+
+		assert.Equal(t, []string{"30 giorni"},
+			column(t, db, "SELECT description FROM payment_terms WHERE is_default"))
+		_, err := provider.DownTo(t.Context(), beforeDefaultRate)
+		require.NoError(t, err)
+		assert.Empty(t, column(t, db, termSettingQuery))
+	})
+
+	t.Run("an invalid stored setting is ignored", func(t *testing.T) {
+		db, _ := beforeTerms(t, "INSERT INTO settings (key, value) VALUES ('payment_terms_days', '999')")
+
+		require.NoError(t, Migrate(t.Context(), db))
+
+		assert.True(t, exists(t, db, "SELECT count(*) = 4 FROM payment_terms"))
+		assert.Equal(t, []string{"30 giorni"},
+			column(t, db, "SELECT description FROM payment_terms WHERE is_default"))
+		assert.Empty(t, column(t, db, termSettingQuery))
+	})
+
+	t.Run("a stored setting that is no number is ignored", func(t *testing.T) {
+		db, _ := beforeTerms(t, `INSERT INTO settings (key, value) VALUES ('payment_terms_days', '"45"')`)
+
+		require.NoError(t, Migrate(t.Context(), db))
+
+		assert.True(t, exists(t, db, "SELECT count(*) = 4 FROM payment_terms"))
+		assert.True(t, exists(t, db, "SELECT days = 30 FROM payment_terms WHERE is_default"))
+	})
+
+	t.Run("without a stored setting the default is 30 days", func(t *testing.T) {
+		db, _ := beforeTerms(t)
+
+		require.NoError(t, Migrate(t.Context(), db))
+
+		assert.True(t, exists(t, db, "SELECT count(*) = 4 FROM payment_terms"))
+		assert.True(t, exists(t, db, "SELECT days = 30 FROM payment_terms WHERE is_default"))
+	})
+
+	t.Run("the statements of the payment terms can run again", func(t *testing.T) {
+		db, _ := beforeTerms(t, seededCustomers)
+		require.NoError(t, Migrate(t.Context(), db))
+		terms := column(t, db, termsQuery)
+
+		for _, statement := range upStatements(t, "00018_create_payment_terms.sql") {
+			_, err := db.ExecContext(t.Context(), statement)
+			require.NoError(t, err)
+		}
+
+		assert.Equal(t, terms, column(t, db, termsQuery))
+	})
+
+	t.Run("the default rate is the highest without one of 22", func(t *testing.T) {
+		db, _ := beforeTerms(t, "UPDATE vat_rates SET archived_at = now() WHERE percentage = 2200")
+
+		require.NoError(t, Migrate(t.Context(), db))
+
+		assert.Equal(t, []string{"1000"}, column(t, db, defaultRateQuery))
+	})
+
+	t.Run("no default rate when every rate is archived, down and up again", func(t *testing.T) {
+		db, provider := beforeTerms(t, "UPDATE vat_rates SET archived_at = now()")
+
+		require.NoError(t, Migrate(t.Context(), db))
+
+		assert.Empty(t, column(t, db, defaultRateQuery))
+		_, err := provider.DownTo(t.Context(), beforeDefaultRate)
+		require.NoError(t, err)
+		require.NoError(t, Migrate(t.Context(), db))
+		assert.Empty(t, column(t, db, defaultRateQuery))
 	})
 
 	t.Run("search wants every word without case, accents or wildcards", func(t *testing.T) {

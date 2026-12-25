@@ -149,7 +149,7 @@ func TestCreate(t *testing.T) {
 
 		assert.Equal(t, int64(1), created.Version)
 		assert.False(t, created.Archived)
-		assert.Nil(t, created.PaymentTermsDays)
+		assert.Nil(t, created.PaymentTermID)
 		assert.Equal(t, created, get(t, service, created.ID))
 	})
 
@@ -158,8 +158,8 @@ func TestCreate(t *testing.T) {
 		details := customer.Details{
 			Kind: customer.KindPerson, Name: "  Example ", VATNumber: " it 123 456 789 03 ",
 			TaxCode: " 12345678903 ", Email: " info@example.com ", Phone: " 000 ",
-			Notes:            "\n first\nsecond \n",
-			PaymentTermsDays: new(0),
+			Notes:         "\n first\nsecond \n",
+			PaymentTermID: new(int64(1)),
 			Address: check.Address{
 				Street: " Street 1 ", PostalCode: " 00100 ", City: " Town ", Country: "IT", Province: "xx",
 			},
@@ -169,7 +169,7 @@ func TestCreate(t *testing.T) {
 
 		assert.Equal(t, customer.Details{
 			Kind: customer.KindPerson, Name: "Example", VATNumber: vatNumber, TaxCode: vatNumber,
-			Email: "info@example.com", Phone: "000", Notes: "first\nsecond", PaymentTermsDays: new(0),
+			Email: "info@example.com", Phone: "000", Notes: "first\nsecond", PaymentTermID: new(int64(1)),
 			Address: check.Address{
 				Street: "Street 1", PostalCode: "00100", City: "Town", Country: "IT", Province: "XX",
 			},
@@ -389,7 +389,7 @@ func TestUpdate(t *testing.T) {
 		service := reset(t, db)
 		created := create(t, service, taxed("Example", vatNumber))
 		details := taxed("Changed", vatNumber)
-		details.PaymentTermsDays = new(60)
+		details.PaymentTermID = new(int64(3))
 
 		updated, err := service.Update(t.Context(), created.ID, details, created.Version)
 		require.NoError(t, err)

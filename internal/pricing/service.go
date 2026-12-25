@@ -29,7 +29,7 @@ func (s *Service) Calculate(ctx context.Context, drafts []LineDraft) (Calculatio
 	}
 	rates := make(map[int64]vatrate.VatRate, len(listed))
 	for _, rate := range listed {
-		rates[rate.ID] = rate
+		rates[rate.ID] = rate.VatRate
 	}
 
 	lines := make([]Line, 0, len(drafts))

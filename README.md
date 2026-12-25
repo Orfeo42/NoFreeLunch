@@ -164,6 +164,10 @@ Settings change how the application behaves without a restart. They are defined 
 
 To add one, add its key and definition there, run `just generate`, then add its texts to `web/src/i18n/it.ts` and `web/src/i18n/en.ts`: `just web-check` fails until they exist. Passwords, keys and connection details are environment variables, not settings.
 
+## VAT rates and payment terms
+
+VAT rates and payment terms are two lists edited on the settings page. Each has one default, which cannot be archived. Archived entries stay on the records that already use them. A customer without a payment term gets the default one when a due date is proposed.
+
 ## Deploy
 
 The chart in `deploy/chart` runs:

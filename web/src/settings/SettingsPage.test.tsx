@@ -1,7 +1,6 @@
 import { focusManager } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { UserEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { components } from "../api/schema";
 import { i18n } from "../i18n/i18n";
@@ -17,7 +16,7 @@ const PAGE_SIZE = 20;
 const CHANGES = 25;
 
 const server = {
-  value: 30,
+  value: true,
   settingsStatus: OK,
   changes: [] as Change[],
   changesStatus: OK,
@@ -26,25 +25,23 @@ const server = {
   changesGate: Promise.resolve(),
 };
 
-const list = (value: number): components["schemas"]["SettingList"] => ({
+const list = (value: boolean): components["schemas"]["SettingList"] => ({
   items: [
     {
-      key: "payment_terms_days",
-      section: "invoices",
-      type: "integer",
+      key: "allow_negative_stock",
+      section: "stock",
+      type: "boolean",
       value,
-      default_value: 30,
-      minimum: 0,
-      maximum: 365,
+      default_value: true,
     },
   ],
 });
 
 const change = (id: number): Change => ({
   id,
-  key: "payment_terms_days",
-  old_value: id,
-  new_value: id + 1,
+  key: "allow_negative_stock",
+  old_value: id % 2 === 0,
+  new_value: id % 2 !== 0,
   changed_at: "2026-03-01T12:30:00Z",
 });
 
@@ -77,7 +74,7 @@ const respond = async (request: Request): Promise<Response> => {
     if (server.patch !== null) {
       return server.patch();
     }
-    server.value = Number(body.values[0]?.value);
+    server.value = body.values[0]?.value === true;
     server.changes = [change(1), ...server.changes];
     return Response.json(list(server.value));
   }
@@ -86,24 +83,18 @@ const respond = async (request: Request): Promise<Response> => {
     : problem(server.settingsStatus, "internal_error");
 };
 
-const field = (): HTMLElement => screen.getByRole("textbox", { name: "Giorni di pagamento" });
+const field = (): HTMLElement =>
+  screen.getByRole("switch", { name: "Consenti giacenza sotto zero" });
 const saveButton = (): HTMLElement => screen.getByRole("button", { name: "Salva" });
 const restoreButton = (): HTMLElement | null =>
-  screen.queryByRole("button", { name: "Ripristina predefinito: Giorni di pagamento" });
+  screen.queryByRole("button", { name: "Ripristina predefinito: Consenti giacenza sotto zero" });
 const rows = (): HTMLElement[] => within(screen.getByRole("table")).getAllByRole("row").slice(1);
 
 const open = async (): Promise<ReturnType<typeof testRoutes>> => {
   const result = testRoutes(routes, "/settings");
-  await screen.findByRole("textbox");
+  await screen.findByRole("switch");
   await screen.findByRole("table");
   return result;
-};
-
-const type = async (user: UserEvent, text: string): Promise<void> => {
-  await user.clear(field());
-  if (text !== "") {
-    await user.type(field(), text);
-  }
 };
 
 const refetch = async (): Promise<void> => {
@@ -128,7 +119,7 @@ const deferred = (): { promise: Promise<Response>; resolve: (response: Response)
 
 describe("SettingsPage", () => {
   beforeEach(() => {
-    server.value = 30;
+    server.value = true;
     server.settingsStatus = OK;
     server.changes = [];
     server.changesStatus = OK;
@@ -151,12 +142,12 @@ describe("SettingsPage", () => {
     await open();
 
     expect(screen.getByRole("heading", { level: 2, name: "Impostazioni" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 3, name: "Fatture" })).toBeInTheDocument();
-    expect(field()).toHaveValue("30");
+    expect(screen.getByRole("heading", { level: 3, name: "Magazzino" })).toBeInTheDocument();
+    expect(field()).toBeChecked();
     expect(field()).toHaveAccessibleDescription(
-      "Giorni dopo la data della fattura entro cui è atteso il pagamento. Si usa quando il cliente non ha termini propri. Valori ammessi: da 0 a 365.",
+      "Se attivo, un movimento può portare la giacenza sotto zero e compare un avviso; se non attivo, il movimento viene rifiutato.",
     );
-    expect(screen.getByText("Predefinito: 30 giorni")).toBeInTheDocument();
+    expect(screen.getByText("Predefinito: Attivo")).toBeInTheDocument();
     expect(restoreButton()).not.toBeInTheDocument();
     expect(saveButton()).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByText("Nessuna modifica")).toBeInTheDocument();
@@ -172,119 +163,47 @@ describe("SettingsPage", () => {
     const user = userEvent.setup();
     await open();
 
-    await type(user, "45");
+    await user.click(field());
     await user.keyboard("{Enter}");
 
     await waitFor(() => {
       expect(screen.getByRole("status")).toHaveTextContent("Salvato");
     });
-    expect(server.patched).toEqual([{ values: [{ key: "payment_terms_days", value: 45 }] }]);
-    expect(field()).toHaveValue("45");
+    expect(server.patched).toEqual([{ values: [{ key: "allow_negative_stock", value: false }] }]);
+    expect(field()).not.toBeChecked();
     expect(field()).toHaveFocus();
     expect(saveButton()).toHaveAttribute("aria-disabled", "true");
-    expect(await screen.findByRole("cell", { name: "2 giorni" })).toBeInTheDocument();
+    expect(await screen.findByRole("cell", { name: "Attivo" })).toBeInTheDocument();
 
-    await type(user, "46");
+    await user.click(field());
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
-    await type(user, "45");
+    await user.click(field());
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
   });
 
-  it("sends once however often it is submitted, keeping what is typed meanwhile", async () => {
+  it("sends once however often it is submitted, keeping what is changed meanwhile", async () => {
     const user = userEvent.setup();
     const pending = deferred();
     server.patch = () => pending.promise;
     await open();
 
-    await type(user, "45");
+    await user.click(field());
     await user.keyboard("{Enter}");
     await user.keyboard("{Enter}");
     await user.click(saveButton());
-    await type(user, "50");
+    await user.click(field());
     expect(saveButton()).toHaveAttribute("aria-disabled", "true");
-    server.value = 45;
-    pending.resolve(Response.json(list(45)));
+    server.value = false;
+    pending.resolve(Response.json(list(false)));
 
     await waitFor(() => {
       expect(saveButton()).toHaveAttribute("aria-disabled", "false");
     });
     expect(server.patched).toHaveLength(1);
-    expect(field()).toHaveValue("50");
+    expect(field()).toBeChecked();
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
     await user.click(screen.getByRole("button", { name: "Annulla modifiche" }));
-    expect(field()).toHaveValue("45");
-  });
-
-  const WRITTEN = [
-    { text: "-5", sent: -5 },
-    { text: "030", sent: 30 },
-    { text: " 30 ", sent: 30 },
-    { text: "30,5", sent: null },
-    { text: "30.5", sent: null },
-    { text: "1e3", sent: null },
-    { text: "1.000", sent: null },
-    { text: "99999999999999999999", sent: null },
-  ];
-
-  it.each(["typed", "pasted"].flatMap((way) => WRITTEN.map((entry) => ({ way, ...entry }))))(
-    "sends $sent or refuses for $text $way",
-    async ({ way, text, sent }) => {
-      const user = userEvent.setup();
-      server.value = 45;
-      server.patch = () => Promise.resolve(problem(SERVER_ERROR, "internal_error"));
-      await open();
-
-      await user.clear(field());
-      if (way === "typed") {
-        await user.type(field(), text);
-      } else {
-        await user.paste(text);
-      }
-      expect(field()).toHaveValue(text);
-      await user.keyboard("{Enter}");
-
-      if (sent === null) {
-        expect(screen.getByText("Valore non valido.")).toBeInTheDocument();
-        expect(field()).toBeInvalid();
-        expect(server.patched).toEqual([]);
-      } else {
-        await screen.findByRole("alert");
-        expect(server.patched).toEqual([{ values: [{ key: "payment_terms_days", value: sent }] }]);
-      }
-      expect(field()).toHaveValue(text);
-    },
-  );
-
-  it("shows the saved number in place of what was written", async () => {
-    const user = userEvent.setup();
-    await open();
-
-    await type(user, " 030 ");
-    expect(saveButton()).toHaveAttribute("aria-disabled", "true");
-    await type(user, "045");
-    await user.keyboard("{Enter}");
-
-    await waitFor(() => {
-      expect(field()).toHaveValue("45");
-    });
-  });
-
-  it("keeps the old value typed back while the new one is being saved", async () => {
-    const user = userEvent.setup();
-    const pending = deferred();
-    server.patch = () => pending.promise;
-    await open();
-
-    await type(user, "45");
-    await user.keyboard("{Enter}");
-    await type(user, "30");
-    server.value = 45;
-    pending.resolve(Response.json(list(45)));
-
-    await waitFor(() => {
-      expect(saveButton()).toHaveAttribute("aria-disabled", "false");
-    });
-    expect(field()).toHaveValue("30");
+    expect(field()).not.toBeChecked();
   });
 
   it("sends nothing while nothing changed", async () => {
@@ -293,7 +212,7 @@ describe("SettingsPage", () => {
 
     await user.click(saveButton());
     await user.keyboard("{Enter}");
-    await user.click(field());
+    field().focus();
     await user.keyboard("{Enter}");
 
     expect(server.patched).toEqual([]);
@@ -302,17 +221,17 @@ describe("SettingsPage", () => {
   it("discards back to the saved value, not the first loaded one", async () => {
     const user = userEvent.setup();
     await open();
-    await type(user, "45");
+    await user.click(field());
     await user.click(saveButton());
     await waitFor(() => {
       expect(screen.getByRole("status")).toHaveTextContent("Salvato");
     });
     expect(saveButton()).toHaveFocus();
 
-    await type(user, "90");
+    await user.click(field());
     await user.click(screen.getByRole("button", { name: "Annulla modifiche" }));
 
-    expect(field()).toHaveValue("45");
+    expect(field()).not.toBeChecked();
   });
 
   it("shows a field error from the server next to the field", async () => {
@@ -325,14 +244,14 @@ describe("SettingsPage", () => {
       );
     await open();
 
-    await type(user, "999");
-    await user.keyboard("{Enter}");
+    await user.click(field());
+    await user.click(saveButton());
 
     expect(await screen.findByText("Valore fuori dai limiti ammessi.")).toBeInTheDocument();
     expect(field()).toBeInvalid();
-    expect(field()).toHaveValue("999");
+    expect(field()).not.toBeChecked();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    await type(user, "99");
+    await user.click(field());
     expect(screen.queryByText("Valore fuori dai limiti ammessi.")).not.toBeInTheDocument();
   });
 
@@ -351,45 +270,21 @@ describe("SettingsPage", () => {
     server.patch = () => Promise.resolve(problem(UNPROCESSABLE, "validation_failed", errors));
     await open();
 
-    await type(user, "45");
-    await user.keyboard("{Enter}");
+    await user.click(field());
+    await user.click(saveButton());
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Alcuni dati non sono validi.");
-    expect(field()).toHaveValue("45");
+    expect(field()).not.toBeChecked();
     expect(saveButton()).toHaveAttribute("aria-disabled", "false");
-  });
-
-  it("asks for a value instead of sending an empty field", async () => {
-    const user = userEvent.setup();
-    await open();
-
-    await type(user, "");
-    expect(field()).toHaveValue("");
-    await user.keyboard("{Enter}");
-
-    expect(screen.getByText("Campo obbligatorio.")).toBeInTheDocument();
-    expect(server.patched).toEqual([]);
-  });
-
-  it("sends a number typed with a leading zero", async () => {
-    const user = userEvent.setup();
-    await open();
-
-    await type(user, "05");
-    await user.keyboard("{Enter}");
-
-    await waitFor(() => {
-      expect(server.patched).toEqual([{ values: [{ key: "payment_terms_days", value: 5 }] }]);
-    });
   });
 
   it("puts the default back into the field, saved with Save", async () => {
     const user = userEvent.setup();
-    server.value = 60;
+    server.value = false;
     await open();
 
     await user.click(restoreButton() ?? document.body);
-    expect(field()).toHaveValue("30");
+    expect(field()).toBeChecked();
     expect(field()).toHaveFocus();
     expect(restoreButton()).not.toBeInTheDocument();
     expect(server.patched).toEqual([]);
@@ -398,20 +293,20 @@ describe("SettingsPage", () => {
     await waitFor(() => {
       expect(screen.getByRole("status")).toHaveTextContent("Salvato");
     });
-    expect(server.patched).toEqual([{ values: [{ key: "payment_terms_days", value: 30 }] }]);
+    expect(server.patched).toEqual([{ values: [{ key: "allow_negative_stock", value: true }] }]);
   });
 
   it("discards back to the loaded value and drops the errors", async () => {
     const user = userEvent.setup();
     server.patch = () => Promise.resolve(problem(SERVER_ERROR, "internal_error"));
     await open();
-    await type(user, "45");
-    await user.keyboard("{Enter}");
+    await user.click(field());
+    await user.click(saveButton());
     await screen.findByRole("alert");
 
     await user.click(screen.getByRole("button", { name: "Annulla modifiche" }));
 
-    expect(field()).toHaveValue("30");
+    expect(field()).toBeChecked();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(saveButton()).toHaveAttribute("aria-disabled", "true");
   });
@@ -420,23 +315,25 @@ describe("SettingsPage", () => {
     const user = userEvent.setup();
     await open();
 
-    server.value = 10;
+    server.value = false;
     await refetch();
-    expect(field()).toHaveValue("10");
+    expect(field()).not.toBeChecked();
     expect(saveButton()).toHaveAttribute("aria-disabled", "true");
 
-    await type(user, "45");
-    server.value = 20;
+    await user.click(field());
+    server.value = true;
     await refetch();
-    expect(field()).toHaveValue("45");
-    await user.click(screen.getByRole("button", { name: "Annulla modifiche" }));
-    expect(field()).toHaveValue("20");
+    expect(field()).toBeChecked();
+    expect(saveButton()).toHaveAttribute("aria-disabled", "true");
+    server.value = false;
+    await refetch();
+    expect(field()).not.toBeChecked();
   });
 
   it("asks before leaving with unsaved changes", async () => {
     const user = userEvent.setup();
     const { router } = await open();
-    await type(user, "45");
+    await user.click(field());
     const home = within(screen.getByRole("navigation", { name: "Sezioni" })).getByRole("link", {
       name: "Home",
     });
@@ -444,7 +341,7 @@ describe("SettingsPage", () => {
     await user.click(home);
     await user.click(await screen.findByRole("button", { name: "Resta" }));
     expect(router.state.location.pathname).toBe("/settings");
-    expect(field()).toHaveValue("45");
+    expect(field()).not.toBeChecked();
     expect(home).toHaveFocus();
 
     await user.click(home);
@@ -455,7 +352,7 @@ describe("SettingsPage", () => {
   it("does not ask after saving", async () => {
     const user = userEvent.setup();
     await open();
-    await type(user, "45");
+    await user.click(field());
     await user.keyboard("{Enter}");
     await waitFor(() => {
       expect(screen.getByRole("status")).toHaveTextContent("Salvato");
@@ -476,7 +373,9 @@ describe("SettingsPage", () => {
     server.changes = Array.from({ length: CHANGES }, (_, index) => change(index + 1));
     await open();
     expect(rows()).toHaveLength(PAGE_SIZE);
-    expect(rows()[0]).toHaveTextContent("01/03/2026, 04:30Giorni di pagamento1 giorno2 giorni");
+    expect(rows()[0]).toHaveTextContent(
+      "01/03/2026, 04:30Consenti giacenza sotto zeroNon attivoAttivo",
+    );
     expect(screen.queryByRole("img", { name: "Non ordinata" })).not.toBeInTheDocument();
     const gate = deferred();
     server.changesGate = gate.promise.then(() => undefined);
@@ -495,7 +394,7 @@ describe("SettingsPage", () => {
     server.changesStatus = SERVER_ERROR;
     testRoutes(routes, "/settings");
 
-    expect(await screen.findByRole("textbox")).toHaveValue("30");
+    expect(await screen.findByRole("switch")).toBeChecked();
     expect(await screen.findByRole("alert")).toHaveTextContent("Errore interno del server.");
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
@@ -507,7 +406,7 @@ describe("SettingsPage", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Errore interno del server.");
     expect(await screen.findByRole("table")).toBeInTheDocument();
-    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
   });
 
   it("is translated in English", async () => {
@@ -515,10 +414,10 @@ describe("SettingsPage", () => {
     server.changes = [{ ...change(1), old_value: true, new_value: false }];
     testRoutes(routes, "/settings");
 
-    expect(await screen.findByRole("textbox", { name: "Payment terms" })).toHaveValue("30");
+    expect(await screen.findByRole("switch", { name: /below zero/i })).toBeChecked();
     expect(screen.getByRole("heading", { level: 2, name: "Settings" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 3, name: "Invoices" })).toBeInTheDocument();
-    expect(screen.getByText("Default: 30 days")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Stock" })).toBeInTheDocument();
+    expect(screen.getByText("Default: On")).toBeInTheDocument();
     expect(await screen.findByRole("cell", { name: "On" })).toBeInTheDocument();
     expect(screen.getByRole("cell", { name: "Off" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Old value" })).toBeInTheDocument();

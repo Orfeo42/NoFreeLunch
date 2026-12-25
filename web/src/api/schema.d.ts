@@ -516,6 +516,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/payment-terms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list-payment-terms"];
+        put?: never;
+        post: operations["create-payment-term"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payment-terms/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get-payment-term"];
+        put: operations["update-payment-term"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payment-terms/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["archive-payment-term"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payment-terms/{id}/default": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["set-default-payment-term"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payment-terms/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["restore-payment-term"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/payments/{id}/reverse": {
         parameters: {
             query?: never;
@@ -740,6 +820,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vat-rates/{id}/default": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["set-default-vat-rate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vat-rates/{id}/restore": {
         parameters: {
             query?: never;
@@ -953,7 +1049,7 @@ export interface components {
             name: string;
             notes: string;
             /** Format: int64 */
-            payment_terms_days: number | null;
+            payment_term_id: number | null;
             phone: string;
             tax_code: string;
             vat_number: string;
@@ -980,7 +1076,7 @@ export interface components {
             name: string;
             notes: string;
             /** Format: int64 */
-            payment_terms_days: number | null;
+            payment_term_id: number | null;
             phone: string;
             tax_code: string;
             vat_number: string;
@@ -1197,6 +1293,17 @@ export interface components {
             /** Format: int64 */
             version: number;
         };
+        ManagedVatRate: {
+            archived: boolean;
+            default: boolean;
+            description: string;
+            exemption_reason: string;
+            /** Format: int64 */
+            id: number;
+            percentage: string;
+            /** Format: int64 */
+            version: number;
+        };
         Numbering: {
             archived: boolean;
             default: boolean;
@@ -1371,9 +1478,30 @@ export interface components {
             method: "bank_transfer" | "bank_receipt" | "card" | "cash" | "check" | "other";
             note: string;
         };
+        PaymentTerm: {
+            archived: boolean;
+            /** Format: int64 */
+            days: number;
+            default: boolean;
+            description: string;
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            version: number;
+        };
+        PaymentTermInput: {
+            /** Format: int64 */
+            days: number;
+            description: string;
+            /** Format: int64 */
+            version: number;
+        };
+        PaymentTermList: {
+            items: components["schemas"]["PaymentTerm"][];
+        };
         Problem: {
             /** @enum {string} */
-            code: "bad_request" | "conflict" | "credit_used" | "forbidden" | "internal_error" | "invoice_credited" | "invoice_has_payments" | "invoice_not_draft" | "invoice_not_issued" | "not_a_credit_note" | "not_acceptable" | "not_an_invoice" | "not_found" | "numbering_archived" | "numbering_required" | "order_invoiced" | "order_not_open" | "outdated" | "payload_too_large" | "receipt_cancelled" | "request_timeout" | "storage_unavailable" | "unauthorized" | "unsupported_media_type" | "validation_failed" | "vat_number_in_use";
+            code: "bad_request" | "conflict" | "credit_used" | "default_archived" | "default_required" | "forbidden" | "internal_error" | "invoice_credited" | "invoice_has_payments" | "invoice_not_draft" | "invoice_not_issued" | "not_a_credit_note" | "not_acceptable" | "not_an_invoice" | "not_found" | "order_invoiced" | "order_not_open" | "outdated" | "payload_too_large" | "receipt_cancelled" | "request_timeout" | "storage_unavailable" | "unauthorized" | "unsupported_media_type" | "validation_failed" | "vat_number_in_use";
             errors?: components["schemas"]["FieldError"][] | null;
             /** Format: int64 */
             status: number;
@@ -1431,14 +1559,10 @@ export interface components {
         Setting: {
             default_value: components["schemas"]["SettingValue"];
             key: components["schemas"]["SettingKey"];
-            /** Format: int64 */
-            maximum?: number;
-            /** Format: int64 */
-            minimum?: number;
             /** @enum {string} */
-            section: "invoices" | "stock";
+            section: "stock";
             /** @enum {string} */
-            type: "boolean" | "integer";
+            type: "boolean";
             value: components["schemas"]["SettingValue"];
         };
         SettingChange: {
@@ -1456,7 +1580,7 @@ export interface components {
             total: number;
         };
         /** @enum {string} */
-        SettingKey: "allow_negative_stock" | "payment_terms_days";
+        SettingKey: "allow_negative_stock";
         SettingList: {
             items: components["schemas"]["Setting"][];
         };
@@ -1464,7 +1588,7 @@ export interface components {
             key: components["schemas"]["SettingKey"];
             value: components["schemas"]["SettingValue"];
         };
-        SettingValue: number | boolean;
+        SettingValue: boolean;
         StockLevel: {
             archived: boolean;
             available: string;
@@ -1558,7 +1682,7 @@ export interface components {
             version: number;
         };
         VatRateList: {
-            items: components["schemas"]["VatRate"][];
+            items: components["schemas"]["ManagedVatRate"][];
         };
         VatSummary: {
             description: string;
@@ -3055,6 +3179,229 @@ export interface operations {
             };
         };
     };
+    "list-payment-terms": {
+        parameters: {
+            query?: {
+                status?: "active" | "all" | "archived";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentTermList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "create-payment-term": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentTermInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentTerm"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-payment-term": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentTerm"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "update-payment-term": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentTermInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentTerm"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "archive-payment-term": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentTerm"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "set-default-payment-term": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentTerm"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "restore-payment-term": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentTerm"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     "reverse-payment": {
         parameters: {
             query?: never;
@@ -3596,7 +3943,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VatRate"];
+                    "application/json": components["schemas"]["ManagedVatRate"];
                 };
             };
             /** @description Error */
@@ -3627,7 +3974,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VatRate"];
+                    "application/json": components["schemas"]["ManagedVatRate"];
                 };
             };
             /** @description Error */
@@ -3662,7 +4009,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VatRate"];
+                    "application/json": components["schemas"]["ManagedVatRate"];
                 };
             };
             /** @description Error */
@@ -3693,7 +4040,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VatRate"];
+                    "application/json": components["schemas"]["ManagedVatRate"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "set-default-vat-rate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedVatRate"];
                 };
             };
             /** @description Error */
@@ -3724,7 +4102,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VatRate"];
+                    "application/json": components["schemas"]["ManagedVatRate"];
                 };
             };
             /** @description Error */

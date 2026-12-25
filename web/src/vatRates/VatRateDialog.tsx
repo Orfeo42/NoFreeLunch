@@ -19,20 +19,21 @@ const DESCRIPTION_LENGTH = 100;
 const REASON_LENGTH = 200;
 const PERCENT = "%";
 
-type VatRate = components["schemas"]["VatRate"];
+type ManagedVatRate = components["schemas"]["ManagedVatRate"];
 
 type VatRateValues = Omit<components["schemas"]["VatRateInput"], "version">;
 
 type Props = {
-  rate: VatRate | null;
+  rate: ManagedVatRate | null;
   onClose: (id: number | null) => void;
 };
 
-const NEW_RATE: VatRate = {
+const NEW_RATE: ManagedVatRate = {
   id: 0,
   percentage: "",
   description: "",
   exemption_reason: "",
+  default: false,
   archived: false,
   version: 0,
 };
@@ -44,7 +45,7 @@ const parsePercentage = (text: string): string | null =>
 
 const isZeroRate = (text: string): boolean => /^0(\.0+)?$/.test(parsePercentage(text) ?? "");
 
-const toValues = (rate: VatRate): VatRateValues => ({
+const toValues = (rate: ManagedVatRate): VatRateValues => ({
   percentage: decimalText(rate.percentage, language()),
   description: rate.description,
   exemption_reason: rate.exemption_reason,
@@ -87,7 +88,11 @@ const toInput = (values: VatRateValues, version: number): components["schemas"][
   };
 };
 
-const rateKey = ({ id, version }: VatRate): QueryKey => [...VAT_RATE_RECORD_KEY, id, version];
+const rateKey = ({ id, version }: ManagedVatRate): QueryKey => [
+  ...VAT_RATE_RECORD_KEY,
+  id,
+  version,
+];
 
 export const VatRateDialog = ({ rate, onClose }: Props): JSX.Element => {
   const { t } = useTranslation();
@@ -111,7 +116,7 @@ export const VatRateDialog = ({ rate, onClose }: Props): JSX.Element => {
     enabled: false,
     gcTime: 0,
   });
-  const state = useRecordForm<VatRateValues, VatRate>({
+  const state = useRecordForm<VatRateValues, ManagedVatRate>({
     record: query.data,
     query,
     queryKey: rateKey,

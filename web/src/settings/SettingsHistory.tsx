@@ -10,7 +10,7 @@ import { DataTable } from "../ui/DataTable";
 import { DateText } from "../ui/DateText";
 import { QueryState } from "../ui/QueryState";
 import { SETTING_CHANGES_KEY } from "./queryKeys";
-import { settingUnit, settingValueText } from "./settingValue";
+import { settingValueText } from "./settingValue";
 
 const PAGE_SIZE = 20;
 
@@ -48,12 +48,12 @@ export const SettingsHistory = (): JSX.Element => {
     {
       accessor: "old_value",
       title: t("settingsPage.oldValue"),
-      render: (change) => settingValueText(change.old_value, settingUnit(change.key)),
+      render: (change) => settingValueText(change.old_value),
     },
     {
       accessor: "new_value",
       title: t("settingsPage.newValue"),
-      render: (change) => settingValueText(change.new_value, settingUnit(change.key)),
+      render: (change) => settingValueText(change.new_value),
     },
   ];
 

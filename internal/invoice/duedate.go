@@ -36,15 +36,13 @@ func (s *Service) ProposedDueDate(ctx context.Context, customerID int64, date st
 	if err != nil {
 		return ProposedDueDate{}, err
 	}
-	proposed := ProposedDueDate{Source: DueDateFromCustomer}
-	if buyer.PaymentTermsDays != nil {
-		proposed.Days = *buyer.PaymentTermsDays
-	} else {
+	term, err := s.terms.Applied(ctx, buyer.PaymentTermID)
+	if err != nil {
+		return ProposedDueDate{}, err
+	}
+	proposed := ProposedDueDate{Days: term.Days, Source: DueDateFromCustomer}
+	if buyer.PaymentTermID == nil {
 		proposed.Source = DueDateFromDefault
-		proposed.Days, err = s.settings.PaymentTermsDays(ctx)
-		if err != nil {
-			return ProposedDueDate{}, err
-		}
 	}
 	proposed.DueDate = min(from.AddDate(0, 0, proposed.Days).Format(time.DateOnly), documentline.LastDate)
 	return proposed, nil

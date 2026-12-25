@@ -1,9 +1,10 @@
-import { Alert, Button, Group, SegmentedControl, Stack, Text, VisuallyHidden } from "@mantine/core";
+import { Alert, Button, Group, Stack, Text, VisuallyHidden } from "@mantine/core";
 import { useDocumentTitle } from "@mantine/hooks";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { IconAlertCircle, IconPlus } from "@tabler/icons-react";
+import { clsx } from "clsx";
 import type { DataTableColumn } from "mantine-datatable";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
 import { api, ApiError } from "../api/client";
@@ -13,33 +14,25 @@ import type { components } from "../api/schema";
 import { APP_NAME } from "../appName";
 import { invoiceNumber } from "../invoices/invoice";
 import classes from "../ui/cells.module.css";
-import { ConfirmButton } from "../ui/ConfirmButton";
+import type { DefaultableAction, StateFilterValue } from "../ui/defaultable";
+import { DefaultableRowActions } from "../ui/DefaultableRowActions";
 import { DataTable } from "../ui/DataTable";
 import { QueryState } from "../ui/QueryState";
+import { StateFilter } from "../ui/StateFilter";
 import { StatusBadge } from "../ui/StatusBadge";
+import { useRowFocus } from "../ui/useRowFocus";
 import { wideScreen } from "../ui/wideScreen";
 import { NumberingDialog } from "./NumberingDialog";
-import layout from "./NumberingsPage.module.css";
+import layout from "../ui/DefaultableList.module.css";
 import { NUMBERING_LIST_KEY } from "./queryKeys";
 import { useNumberings } from "./useNumberings";
 
 const ICON_SIZE = 18;
-const FILTERS = [
-  { value: "active", key: "filterActive" },
-  { value: "archived", key: "filterArchived" },
-  { value: "all", key: "filterAll" },
-] as const;
-
 type Numbering = components["schemas"]["Numbering"];
-
-type Filter = (typeof FILTERS)[number]["value"];
 
 type Action = {
   numbering: Numbering;
-  path:
-    | "/api/v1/numberings/{id}/archive"
-    | "/api/v1/numberings/{id}/restore"
-    | "/api/v1/numberings/{id}/default";
+  kind: DefaultableAction;
 };
 
 export const NumberingsPage = (): JSX.Element => {
@@ -48,10 +41,9 @@ export const NumberingsPage = (): JSX.Element => {
     `${t("settingsPage.tabs.numberings")} · ${t("settingsPage.title")} · ${APP_NAME}`,
   );
   const queryClient = useQueryClient();
-  const [filter, setFilter] = useState<Filter>("active");
+  const [filter, setFilter] = useState<StateFilterValue>("active");
   const [editing, setEditing] = useState<{ numbering: Numbering | null } | null>(null);
-  const [focused, setFocused] = useState<{ id: number | null } | null>(null);
-  const add = useRef<HTMLButtonElement>(null);
+  const { fallback, focusRow } = useRowFocus();
 
   const numberings = useNumberings(filter, undefined, 0);
   const nameOf = (numbering: Numbering): string =>
@@ -59,12 +51,14 @@ export const NumberingsPage = (): JSX.Element => {
 
   const refresh = async (id: number | null): Promise<void> => {
     await queryClient.invalidateQueries({ queryKey: NUMBERING_LIST_KEY });
-    setFocused({ id });
+    focusRow(id);
   };
 
   const action = useMutation({
-    mutationFn: async ({ numbering, path }: Action) => {
-      const { data, response } = await api.POST(path, { params: { path: { id: numbering.id } } });
+    mutationFn: async ({ numbering, kind }: Action) => {
+      const { data, response } = await api.POST(`/api/v1/numberings/{id}/${kind}`, {
+        params: { path: { id: numbering.id } },
+      });
       if (data === undefined) {
         throw new ApiError(response.status, null);
       }
@@ -72,19 +66,6 @@ export const NumberingsPage = (): JSX.Element => {
     },
     onSettled: (_data, _error, { numbering }) => refresh(numbering.id),
   });
-
-  useEffect(() => {
-    if (focused === null || document.activeElement?.closest('[role="dialog"]')) {
-      return;
-    }
-    const inRow =
-      focused.id === null
-        ? null
-        : document.querySelector<HTMLButtonElement>(
-            `[data-numbering="${String(focused.id)}"] button`,
-          );
-    (inRow ?? add.current)?.focus();
-  }, [focused]);
 
   const badge = (numbering: Numbering): JSX.Element => (
     <StatusBadge
@@ -141,62 +122,29 @@ export const NumberingsPage = (): JSX.Element => {
     },
     {
       accessor: "actions",
-      cellsClassName: layout.actions,
+      cellsClassName: clsx(layout.actions, layout.oneLine),
       title: <VisuallyHidden>{t("table.actions")}</VisuallyHidden>,
       textAlign: "right",
-      render: (numbering) => {
-        const pending = action.isPending && action.variables.numbering.id === numbering.id;
-        const name = nameOf(numbering);
-        return (
-          <Group gap="xs" justify="flex-end" data-numbering={numbering.id}>
-            <Button
-              variant="default"
-              aria-label={t("numberingsPage.editOf", { name })}
-              onClick={() => {
-                setEditing({ numbering });
-              }}
-            >
-              {t("numberingsPage.edit")}
-            </Button>
-            {numbering.archived ? (
-              <Button
-                variant="default"
-                loading={pending}
-                aria-label={t("numberingsPage.restoreOf", { name })}
-                onClick={() => {
-                  action.mutate({ numbering, path: "/api/v1/numberings/{id}/restore" });
-                }}
-              >
-                {t("numberingsPage.restore")}
-              </Button>
-            ) : null}
-            {numbering.archived || numbering.default ? null : (
-              <Button
-                variant="default"
-                loading={pending && action.variables.path === "/api/v1/numberings/{id}/default"}
-                aria-label={t("numberingsPage.makeDefaultOf", { name })}
-                onClick={() => {
-                  action.mutate({ numbering, path: "/api/v1/numberings/{id}/default" });
-                }}
-              >
-                {t("numberingsPage.makeDefault")}
-              </Button>
-            )}
-            {numbering.archived || numbering.default ? null : (
-              <ConfirmButton
-                label={t("numberingsPage.archive")}
-                aria-label={t("numberingsPage.archiveOf", { name })}
-                title={t("numberingsPage.archiveTitle")}
-                message={t("numberingsPage.archiveMessage", { name })}
-                loading={pending && action.variables.path === "/api/v1/numberings/{id}/archive"}
-                onConfirm={() => {
-                  action.mutate({ numbering, path: "/api/v1/numberings/{id}/archive" });
-                }}
-              />
-            )}
-          </Group>
-        );
-      },
+      render: (numbering) => (
+        <DefaultableRowActions
+          namespace="numberingsPage"
+          id={numbering.id}
+          name={nameOf(numbering)}
+          archived={numbering.archived}
+          isDefault={numbering.default}
+          pending={
+            action.isPending && action.variables.numbering.id === numbering.id
+              ? action.variables.kind
+              : null
+          }
+          onEdit={() => {
+            setEditing({ numbering });
+          }}
+          onAction={(kind) => {
+            action.mutate({ numbering, kind });
+          }}
+        />
+      ),
     },
   ];
 
@@ -205,17 +153,16 @@ export const NumberingsPage = (): JSX.Element => {
   return (
     <Stack gap="md" maw="60rem">
       <Group justify="space-between" gap="sm">
-        <SegmentedControl
-          aria-label={t("numberingsPage.filterLabel")}
-          data={FILTERS.map(({ value, key }) => ({ value, label: t(`numberingsPage.${key}`) }))}
+        <StateFilter
+          namespace="numberingsPage"
           value={filter}
           onChange={(value) => {
             action.reset();
-            setFilter(FILTERS.find((item) => item.value === value)?.value ?? filter);
+            setFilter(value);
           }}
         />
         <Button
-          ref={add}
+          ref={fallback}
           leftSection={<IconPlus size={ICON_SIZE} aria-hidden />}
           onClick={() => {
             setEditing({ numbering: null });
