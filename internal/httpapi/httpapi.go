@@ -74,7 +74,18 @@ func New(version string, registrars ...Registrar) (http.Handler, *huma.OpenAPI) 
 		writeProblem(r.Context(), w, http.StatusNotFound)
 	})
 
-	return Recover(mux), api.OpenAPI()
+	return Recover(refuseCrossSiteWrites(mux)), api.OpenAPI()
+}
+
+func refuseCrossSiteWrites(next http.Handler) http.Handler {
+	protection := http.NewCrossOriginProtection()
+	protection.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		slog.LogAttrs(r.Context(), slog.LevelWarn, "cross-site write refused",
+			slog.String("method", r.Method),
+			slog.Int("status", http.StatusForbidden))
+		writeProblem(r.Context(), w, http.StatusForbidden)
+	}))
+	return protection.Handler(next)
 }
 
 func Recover(next http.Handler) http.Handler {
