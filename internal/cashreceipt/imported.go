@@ -22,6 +22,7 @@ const (
 		WHERE id = ANY(:ids)
 		GROUP BY 1
 		ORDER BY 1`
+	analyzeReceipts = `ANALYZE cash_receipts`
 )
 
 type Imported struct {
@@ -63,6 +64,9 @@ func InsertImported(ctx context.Context, tx *sqlx.Tx, receipts []Imported) ([]in
 	var ids []int64
 	if err := tx.SelectContext(ctx, &ids, query, args...); err != nil {
 		return nil, apperr.Wrap(err, "store imported cash receipts")
+	}
+	if _, err := tx.ExecContext(ctx, analyzeReceipts); err != nil {
+		return nil, apperr.Wrap(err, "collect cash receipt statistics")
 	}
 	return ids, nil
 }

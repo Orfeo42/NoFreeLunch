@@ -50,6 +50,7 @@ const (
 			AS w(year, number, number_mark)
 			ON i.year = w.year AND i.number = w.number AND i.number_mark = w.number_mark
 		ORDER BY i.year, i.number, i.number_mark`
+	analyzeImported = `ANALYZE invoices, payments, credit_uses`
 )
 
 type Number struct {
@@ -156,6 +157,9 @@ func InsertImported(ctx context.Context, tx *sqlx.Tx, documents []Imported) ([]i
 			return nil, err
 		}
 		ids = append(ids, inserted...)
+	}
+	if _, err := tx.ExecContext(ctx, analyzeImported); err != nil {
+		return nil, apperr.Wrap(err, "collect invoice statistics")
 	}
 	return ids, nil
 }
