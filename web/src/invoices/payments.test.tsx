@@ -28,11 +28,20 @@ const payment = (id: number, change: Partial<Payment> = {}): Payment => ({
   ...change,
 });
 
+const offered = ({ status, owed_cents, cancel_block }: Invoice): Invoice["actions"] =>
+  status === "issued"
+    ? [
+        ...(cancel_block === null ? (["cancel"] as const) : []),
+        "create_credit_note",
+        ...(owed_cents > 0 ? (["record_payment"] as const) : []),
+      ]
+    : [];
+
 const invoice = (payments: Payment[] = [], change: Partial<Invoice> = {}): Invoice => {
   const paid = payments
     .filter((item) => item.reversed_at === null)
     .reduce((sum, item) => sum + item.amount_cents, 0);
-  return {
+  const record: Invoice = {
     ...NEW_INVOICE,
     id: 7,
     customer_id: 1,
@@ -53,6 +62,7 @@ const invoice = (payments: Payment[] = [], change: Partial<Invoice> = {}): Invoi
     payment_status: paid === 122000 ? "paid" : paid === 0 ? "unpaid" : "partly_paid",
     ...change,
   };
+  return { ...record, actions: change.actions ?? offered(record) };
 };
 
 const summary = (id: number, change: Partial<InvoiceSummary> = {}): InvoiceSummary => ({

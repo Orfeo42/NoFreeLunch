@@ -48,6 +48,7 @@ const (
 			i.cancel_reason, i.document, coalesce(b.paid_cents, 0) AS paid_cents,
 			coalesce(b.credited_cents, 0) AS credited_cents, i.credited_invoice_id, cr.number AS credited_number,
 			cr.year AS credited_year, cr.number_mark AS credited_number_mark,
+			cr.cancelled_at IS NOT NULL AS credited_cancelled,
 			to_char(cr.invoice_date, 'YYYY-MM-DD') AS credited_date` + invoiceTables + `
 		LEFT JOIN invoices AS cr ON cr.id = i.credited_invoice_id
 		WHERE i.id = :id`
@@ -178,7 +179,7 @@ type Invoice struct {
 	CreditUses      []CreditUse         `json:"credit_uses" db:"-" nullable:"false"`
 
 	CancelBlock *CancelBlock `json:"cancel_block" db:"-"`
-	CanCredit   bool         `json:"can_credit" db:"-"`
+	Actions     []Action     `json:"actions" db:"-" nullable:"false" enum:"cancel,create_credit_note,delete,edit,issue,record_payment,use_credit"`
 
 	NumberMark string `json:"number_mark" db:"number_mark"`
 	Imported   bool   `json:"imported" db:"imported"`
@@ -223,6 +224,7 @@ type record struct {
 	CreditedDate      *string `db:"credited_date"`
 
 	CreditedNumberMark *string `db:"credited_number_mark"`
+	CreditedCancelled  bool    `db:"credited_cancelled"`
 }
 
 type InvoiceLine struct {
@@ -373,10 +375,11 @@ func (s *Service) Get(ctx context.Context, id int64) (Invoice, error) {
 		return Invoice{}, err
 	}
 	shown.CancelBlock = cancelBlock(shown)
-	shown.CanCredit, err = s.canCredit(ctx, shown)
+	creditable, err := s.canCredit(ctx, shown)
 	if err != nil {
 		return Invoice{}, err
 	}
+	shown.Actions = actions(shown, creditable, found.CreditedCancelled)
 	return shown, nil
 }
 

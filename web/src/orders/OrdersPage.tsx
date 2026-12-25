@@ -10,6 +10,7 @@ import { APP_NAME } from "../appName";
 import { DOCUMENT_FILTERS } from "../documents/filterRules";
 import { Amount } from "../ui/Amount";
 import classes from "../ui/cells.module.css";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { DateText } from "../ui/DateText";
 import { ListPage } from "../ui/ListPage";
 import { NEW_ID } from "../ui/recordState";
@@ -17,8 +18,12 @@ import { LIST_PAGE_SIZE, useListParams } from "../ui/useListParams";
 import { wideScreen } from "../ui/wideScreen";
 import { ORDER_LIST_KEY, ORDER_STATUSES, orderNumber } from "./order";
 import type { OrderSummary } from "./order";
+import { ORDER_STATE_ACTIONS } from "./orderActions";
+import { OrderActionsMenu } from "./OrderActionsMenu";
 import { OrderFilters } from "./OrderFilters";
+import phone from "./OrdersPage.module.css";
 import { OrderStatusBadge } from "./OrderStatusBadge";
+import { useOrderRowActions } from "./useOrderRowActions";
 
 const ICON_SIZE = 28;
 
@@ -58,6 +63,10 @@ export const OrdersPage = (): JSX.Element => {
     placeholderData: keepPreviousData,
   });
 
+  const rowActions = useOrderRowActions();
+  const opened = rowActions.opened;
+  const dialog = opened === null ? null : ORDER_STATE_ACTIONS[opened.action];
+
   const columns: DataTableColumn<OrderSummary>[] = [
     {
       accessor: "number",
@@ -88,7 +97,7 @@ export const OrdersPage = (): JSX.Element => {
       render: (order) => (
         <Stack gap={4} align="flex-start">
           <Text inherit>{order.customer_name}</Text>
-          <Text component="div" hiddenFrom="md">
+          <Text component="div" className={phone.badge} hiddenFrom="md">
             <OrderStatusBadge status={order.status} />
           </Text>
         </Stack>
@@ -120,19 +129,34 @@ export const OrdersPage = (): JSX.Element => {
   ];
 
   return (
-    <ListPage
-      title={t("ordersPage.title")}
-      newLabel={t("ordersPage.newOrder")}
-      newPath={`/orders/${NEW_ID}`}
-      searchLabel={t("ordersPage.search")}
-      emptyIcon={<IconClipboardList size={ICON_SIZE} />}
-      emptyTitle={t("ordersPage.emptyTitle")}
-      emptyText={t("ordersPage.emptyText")}
-      filters={<OrderFilters list={list} />}
-      list={list}
-      query={orders}
-      columns={columns}
-      rowHref={(order) => `/orders/${String(order.id)}`}
-    />
+    <>
+      <ListPage
+        title={t("ordersPage.title")}
+        newLabel={t("ordersPage.newOrder")}
+        newPath={`/orders/${NEW_ID}`}
+        searchLabel={t("ordersPage.search")}
+        emptyIcon={<IconClipboardList size={ICON_SIZE} />}
+        emptyTitle={t("ordersPage.emptyTitle")}
+        emptyText={t("ordersPage.emptyText")}
+        filters={<OrderFilters list={list} />}
+        list={list}
+        query={orders}
+        columns={columns}
+        rowHref={(order) => `/orders/${String(order.id)}`}
+        rowActions={(order) => <OrderActionsMenu order={order} onAction={rowActions.choose} />}
+      />
+      {dialog === null ? null : (
+        <ConfirmDialog
+          title={t(dialog.confirm === null ? dialog.labelKey : dialog.confirm.titleKey)}
+          message={dialog.confirm === null ? undefined : t(dialog.confirm.messageKey)}
+          confirmLabel={t(dialog.labelKey)}
+          danger={dialog.confirm?.danger}
+          busy={rowActions.busy}
+          failure={rowActions.failure}
+          onClose={rowActions.close}
+          onConfirm={rowActions.confirm}
+        />
+      )}
+    </>
   );
 };

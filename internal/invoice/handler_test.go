@@ -34,7 +34,7 @@ const (
 		"vat_summary":[{"vat_rate_id":1,"percentage":"22","description":"Aliquota ordinaria",
 		"taxable_cents":300,"vat_cents":66}]},"gross_cents":366,"number":null,"year":null,"issued_at":null,"cancelled_at":null,
 		"cancel_reason":"","company":null,"customer":null,"paid_cents":0,"owed_cents":0,"payment_status":null,
-		"payments":[],"kind":"invoice","credited_invoice":null,"credit_notes":[],"cancel_block":null,"can_credit":false,"credited_cents":0,
+		"payments":[],"kind":"invoice","credited_invoice":null,"credit_notes":[],"cancel_block":null,"actions":["delete","edit","issue"],"credited_cents":0,
 		"credit_uses":[],"number_mark":"","imported":false}`
 	listedInvoices = `{"total":1,"gross_cents":0,"owed_cents":0,"items":[{"id":1,"order_id":null,"order_number":null,"order_year":null,
 		"customer_id":1,"customer_name":"Acme Example","date":"2026-03-10","due_date":"2026-04-09",
@@ -83,6 +83,13 @@ func TestRegister(t *testing.T) {
 		block := spec.Components.Schemas.Map()["Invoice"].Properties["cancel_block"]
 		assert.Equal(t, []any{"credit_notes", "credit_used", "credits", "payments", nil}, block.Enum)
 		assert.True(t, block.Nullable)
+		allowed := spec.Components.Schemas.Map()["Invoice"].Properties["actions"]
+		assert.False(t, allowed.Nullable)
+		assert.Equal(t, []any{
+			"cancel", "create_credit_note", "delete", "edit", "issue", "record_payment", "use_credit",
+		}, allowed.Items.Enum)
+		assert.Contains(t, spec.Components.Schemas.Map()["Invoice"].Required, "actions")
+		assert.NotContains(t, spec.Components.Schemas.Map()["Invoice"].Properties, "can_credit")
 		proposal := spec.Components.Schemas.Map()["CreditableLine"].Properties["proposal"]
 		assert.Equal(t, "#/components/schemas/Proposal", proposal.AnyOf[0].Ref)
 		assert.Equal(t, "get-creditable", spec.Paths["/api/v1/invoices/{id}/creditable"].Get.OperationID)
@@ -117,6 +124,19 @@ func TestRegister(t *testing.T) {
 		assert.Equal(t, http.StatusNoContent, deleted.Code)
 		assert.Empty(t, deleted.Body.String())
 		assert.Equal(t, http.StatusNotFound, again.Code)
+	})
+
+	t.Run("answers an empty list of actions", func(t *testing.T) {
+		reset(t, db)
+		testutil.CaptureLogs(t)
+		service := ready(t, db)
+		made := issued(t, service, 1)
+		cancel(t, service, made.ID)
+
+		read := send(t, handler, http.MethodGet, invoicePath, "")
+
+		assert.Equal(t, http.StatusOK, read.Code)
+		assert.Contains(t, read.Body.String(), `"actions":[]`)
 	})
 
 	t.Run("fills in a due date left empty", func(t *testing.T) {

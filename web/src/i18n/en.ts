@@ -7,6 +7,8 @@ export const english: typeof italian = {
     reload: "Reload",
     cancel: "Cancel",
     close: "Close",
+    open: "Open",
+    edit: "Edit",
   },
   shell: {
     navigation: "Sections",
@@ -321,6 +323,11 @@ export const english: typeof italian = {
     noneForCustomer: "No orders for this customer.",
     allOfCustomer_one: "See all orders ({{count}})",
     allOfCustomer_other: "See all orders ({{count}})",
+    rowActions: "Actions for order {{number}}",
+    gone: "The order no longer exists.",
+    cancelledDone: "Order {{number}} cancelled.",
+    closedDone: "Order {{number}} closed.",
+    reopenedDone: "Order {{number}} reopened.",
   },
   invoicesPage: {
     billed: "Total issued: {{amount}}",
@@ -376,6 +383,10 @@ export const english: typeof italian = {
     noneForOrder: "No invoices for this order.",
     allOfCustomer_one: "See all invoices ({{count}})",
     allOfCustomer_other: "See all invoices ({{count}})",
+    editDraft: "Edit draft",
+    rowActions: "Actions for invoice {{number}}",
+    rowActionsDraft: "Actions for the draft invoice of {{name}}",
+    gone: "The invoice no longer exists.",
   },
   documents: {
     filters: "Filters",
@@ -462,7 +473,7 @@ export const english: typeof italian = {
     invoiceFilter: "Invoices",
     credit_noteFilter: "Credit notes",
     mark: "Credit note",
-    create: "Credit note",
+    create: "Create credit note",
     newTitle: "New credit note",
     draftName: "Draft credit note",
     name: "Credit note {{number}}",
@@ -539,6 +550,9 @@ export const english: typeof italian = {
     reverseMessage:
       "{{amount}} becomes available as credit again and the use stays in the list as reversed.",
     reversedDone: "Use of the credit reversed.",
+    rowActions: "Actions for credit note {{number}}",
+    rowActionsDraft: "Actions for the draft credit note of {{name}}",
+    gone: "The credit note no longer exists.",
   },
   payments: {
     title: "Payments",

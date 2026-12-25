@@ -67,6 +67,18 @@ const (
 			:quantity, :unit, :net_unit_price, :vat_rate_id, :credited_line_id, :returned)`
 )
 
+type Action string
+
+const (
+	ActionCancel           Action = "cancel"
+	ActionCreateCreditNote Action = "create_credit_note"
+	ActionDelete           Action = "delete"
+	ActionEdit             Action = "edit"
+	ActionIssue            Action = "issue"
+	ActionRecordPayment    Action = "record_payment"
+	ActionUseCredit        Action = "use_credit"
+)
+
 type Draft struct {
 	Kind              Kind
 	CreditedInvoiceID *int64
@@ -310,6 +322,32 @@ func remove(ctx context.Context, tx *sqlx.Tx, id int64) error {
 		return apperr.Wrap(err, "delete invoice")
 	}
 	return nil
+}
+
+func actions(shown Invoice, creditable, creditedCancelled bool) []Action {
+	if shown.Status == StatusCancelled {
+		return []Action{}
+	}
+	if shown.Status == StatusDraft {
+		if creditedCancelled {
+			return []Action{ActionDelete}
+		}
+		return []Action{ActionDelete, ActionEdit, ActionIssue}
+	}
+	allowed := []Action{}
+	if shown.CancelBlock == nil {
+		allowed = append(allowed, ActionCancel)
+	}
+	if creditable {
+		allowed = append(allowed, ActionCreateCreditNote)
+	}
+	switch {
+	case shown.OwedCents > 0:
+		allowed = append(allowed, ActionRecordPayment)
+	case shown.OwedCents < 0:
+		allowed = append(allowed, ActionUseCredit)
+	}
+	return allowed
 }
 
 func lockSourcesOf(ctx context.Context, tx *sqlx.Tx, id int64) (sources, error) {

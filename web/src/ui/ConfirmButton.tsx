@@ -1,8 +1,8 @@
-import { Button, Group, Modal, Stack, Text } from "@mantine/core";
+import { Button } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { useRef } from "react";
 import type { JSX } from "react";
-import { useTranslation } from "react-i18next";
+import { ConfirmDialog } from "./ConfirmDialog";
 
 type Props = {
   label: string;
@@ -27,9 +27,7 @@ export const ConfirmButton = ({
   loading = false,
   onConfirm,
 }: Props): JSX.Element => {
-  const { t } = useTranslation();
   const [opened, { open, close }] = useDisclosure(false);
-  const color = danger ? "red.9" : "indigo";
 
   const trigger = useRef<HTMLButtonElement>(null);
 
@@ -56,24 +54,14 @@ export const ConfirmButton = ({
         {label}
       </Button>
       {opened ? (
-        <Modal
-          opened
-          onClose={dismiss}
+        <ConfirmDialog
           title={title}
-          closeButtonProps={{ "aria-label": t("common.close") }}
-        >
-          <Stack>
-            <Text>{message}</Text>
-            <Group justify="flex-end">
-              <Button variant="default" onClick={dismiss}>
-                {t("common.cancel")}
-              </Button>
-              <Button color={color} onClick={confirm}>
-                {confirmLabel}
-              </Button>
-            </Group>
-          </Stack>
-        </Modal>
+          message={message}
+          confirmLabel={confirmLabel}
+          danger={danger}
+          onClose={dismiss}
+          onConfirm={confirm}
+        />
       ) : null}
     </>
   );

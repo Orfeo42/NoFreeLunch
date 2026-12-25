@@ -22,6 +22,7 @@ import { INVOICES_KEY, invoiceNumber, NEW_INVOICE } from "./invoice";
 import type { Invoice } from "./invoice";
 import { InvoiceForm } from "./InvoiceForm";
 import { loadCreditable } from "./loadCreditable";
+import { loadInvoice } from "./loadInvoice";
 import { IssuedInvoice } from "./IssuedInvoice";
 import { OrphanCreditDraft } from "./OrphanCreditDraft";
 
@@ -33,17 +34,6 @@ type Props = {
   query: UseQueryResult<Invoice>;
   rates: VatRate[];
   onUnsavedChange: (unsaved: boolean) => void;
-};
-
-const loadInvoice = async (id: number, signal: AbortSignal): Promise<Invoice> => {
-  const { data, response } = await api.GET("/api/v1/invoices/{id}", {
-    params: { path: { id } },
-    signal,
-  });
-  if (data === undefined) {
-    throw new ApiError(response.status, null);
-  }
-  return data;
 };
 
 const blockedBy = (order: Order): "orderNotOpen" | "nothingLeft" | null => {

@@ -27,6 +27,7 @@ import { DocumentTotals } from "../documents/DocumentTotals";
 import { useDocumentForm } from "../documents/useDocumentForm";
 import { useDocumentTotals } from "../documents/useDocumentTotals";
 import { useRefreshDocuments } from "../documents/useRefreshDocuments";
+import { useStoreDocument } from "../documents/useStoreDocument";
 import { i18n } from "../i18n/i18n";
 import { orderNumber } from "../orders/order";
 import type { Order } from "../orders/order";
@@ -137,6 +138,7 @@ export const InvoiceForm = ({
     return customer > 0 ? String(customer) : "";
   });
   const refresh = useRefreshDocuments();
+  const store = useStoreDocument(INVOICES_KEY);
 
   const returnable = useMemo(
     () =>
@@ -396,26 +398,34 @@ export const InvoiceForm = ({
           <RecordActions
             state={invoice.status}
             badge={<InvoiceStatusBadge status={invoice.status} />}
-            open={{
-              label: t(creditNote ? "creditNotes.issueAction" : "issueInvoice.action"),
-              onOpen: () => {
-                issueTrigger.current = document.activeElement;
-                setIssuing(true);
-              },
-            }}
-            actions={[
-              {
-                name: "delete" as const,
-                label: t("invoicesPage.delete"),
-                confirm: {
-                  title: t("invoicesPage.deleteTitle"),
-                  message: t(
-                    order === null ? "invoicesPage.deleteFree" : "invoicesPage.deleteMessage",
-                  ),
-                  danger: true,
-                },
-              },
-            ]}
+            open={
+              invoice.actions.includes("issue")
+                ? {
+                    label: t(creditNote ? "creditNotes.issueAction" : "issueInvoice.action"),
+                    onOpen: () => {
+                      issueTrigger.current = document.activeElement;
+                      setIssuing(true);
+                    },
+                  }
+                : undefined
+            }
+            actions={
+              invoice.actions.includes("delete")
+                ? [
+                    {
+                      name: "delete" as const,
+                      label: t("invoicesPage.delete"),
+                      confirm: {
+                        title: t("invoicesPage.deleteTitle"),
+                        message: t(
+                          order === null ? "invoicesPage.deleteFree" : "invoicesPage.deleteMessage",
+                        ),
+                        danger: true,
+                      },
+                    },
+                  ]
+                : []
+            }
             unsaved={state.changed || state.saving}
             blockedText={t("archive.blocked")}
             send={remove}
@@ -570,7 +580,7 @@ export const InvoiceForm = ({
             }}
             onIssued={async (issued) => {
               await state.adopt(issued);
-              refresh();
+              await store(issued);
               announce(
                 t(creditNote ? "creditNotes.issueDone" : "issueInvoice.done", {
                   number: invoiceNumber(issued),

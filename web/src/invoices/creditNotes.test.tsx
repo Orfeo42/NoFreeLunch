@@ -60,7 +60,7 @@ const issuedInvoice = (change: Partial<Invoice> = {}): Invoice => ({
   owed_cents: 1952,
   payment_status: "unpaid",
   version: 2,
-  can_credit: true,
+  actions: ["cancel", "create_credit_note", "record_payment"],
   ...change,
 });
 
@@ -87,7 +87,7 @@ const creditNote = (change: Partial<Invoice> = {}): Invoice => ({
   ...issuedInvoice(),
   id: 9,
   kind: "credit_note",
-  can_credit: false,
+  actions: ["cancel", "use_credit"],
   number: 13,
   credited_invoice: { id: 7, number: 12, number_mark: "", year: 2026, date: "2026-03-10" },
   lines: [line(11, { credited_line_id: 1, returned: true })],
@@ -162,6 +162,7 @@ const respond = async (request: Request): Promise<Response> => {
       server.records[20] = creditNote({
         id: 20,
         status: "draft",
+        actions: ["delete", "edit", "issue"],
         number: null,
         year: null,
         owed_cents: 0,
@@ -428,6 +429,7 @@ describe("issuing and cancelling", () => {
     server.records[20] = creditNote({
       id: 20,
       status: "draft",
+      actions: ["delete", "edit", "issue"],
       number: null,
       year: null,
       owed_cents: 0,
@@ -479,7 +481,7 @@ describe("issuing and cancelling", () => {
   });
 
   it("hides cancelling once the credit was used elsewhere", async () => {
-    server.records[9] = creditNote({ cancel_block: "credit_used" });
+    server.records[9] = creditNote({ cancel_block: "credit_used", actions: ["use_credit"] });
     await openPage("/invoices/9", "Nota di credito 13/2026");
 
     expect(
@@ -491,6 +493,7 @@ describe("issuing and cancelling", () => {
   it("cannot cancel an invoice with an issued credit note", async () => {
     server.records[7] = issuedInvoice({
       cancel_block: "credit_notes",
+      actions: ["create_credit_note", "record_payment"],
       credit_notes: [
         {
           id: 9,
@@ -512,7 +515,7 @@ describe("issuing and cancelling", () => {
     expect(
       within(region("Note di credito")).getByRole("link", { name: "13/2026" }),
     ).toHaveAttribute("href", "/invoices/9");
-    expect(screen.getByRole("link", { name: "Nota di credito" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Crea nota di credito" })).toHaveAttribute(
       "href",
       "/invoices/new?credit=7",
     );
@@ -639,6 +642,7 @@ describe("invoice with credits", () => {
     const user = userEvent.setup();
     server.records[7] = issuedInvoice({
       cancel_block: "credits",
+      actions: ["create_credit_note", "record_payment"],
       credited_cents: 500,
       credit_uses: [creditUse()],
     });
@@ -666,6 +670,7 @@ describe("what is left of the invoice", () => {
     creditNote({
       id: 20,
       status: "draft",
+      actions: ["delete", "edit", "issue"],
       number: null,
       year: null,
       owed_cents: 0,
@@ -794,7 +799,7 @@ describe("what is left of the invoice", () => {
 
   it("only deletes a draft whose invoice was cancelled", async () => {
     const user = userEvent.setup();
-    server.records[7] = issuedInvoice({ status: "cancelled", can_credit: false });
+    server.records[7] = issuedInvoice({ status: "cancelled", actions: [] });
     server.records[20] = draft();
     server.creditable = {
       remaining_cents: 0,
@@ -840,10 +845,10 @@ describe("what is left of the invoice", () => {
   });
 
   it("offers no credit note when nothing can be credited", async () => {
-    server.records[7] = issuedInvoice({ can_credit: false });
+    server.records[7] = issuedInvoice({ actions: ["cancel", "record_payment"] });
     await openPage("/invoices/7", "Fattura 12/2026");
 
-    expect(screen.queryByRole("link", { name: "Nota di credito" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Crea nota di credito" })).not.toBeInTheDocument();
   });
 
   it("says that a credit cannot be used before the date of its note", async () => {
@@ -1005,7 +1010,13 @@ describe("imported documents and marked numbers", () => {
 describe("numbering of a credit note", () => {
   it("issues with the chosen numbering", async () => {
     const user = userEvent.setup();
-    server.records[20] = creditNote({ id: 20, status: "draft", number: null, year: null });
+    server.records[20] = creditNote({
+      id: 20,
+      status: "draft",
+      actions: ["delete", "edit", "issue"],
+      number: null,
+      year: null,
+    });
     testRoutes(routes, "/invoices/20");
     await screen.findByRole("form", { name: "Scheda fattura" });
     await user.click(button("Emetti nota di credito"));
@@ -1032,7 +1043,13 @@ describe("default numbering of a credit note", () => {
   it("preselects a default that is not the normal one", async () => {
     const user = userEvent.setup();
     server.defaultNumbering = 2;
-    server.records[20] = creditNote({ id: 20, status: "draft", number: null, year: null });
+    server.records[20] = creditNote({
+      id: 20,
+      status: "draft",
+      actions: ["delete", "edit", "issue"],
+      number: null,
+      year: null,
+    });
     testRoutes(routes, "/invoices/20");
     await screen.findByRole("form", { name: "Scheda fattura" });
 

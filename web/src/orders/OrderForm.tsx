@@ -34,11 +34,13 @@ import { parseWholeNumber } from "../ui/wholeNumber";
 import { VAT_RATE_LIST_KEY } from "../vatRates/queryKeys";
 import { ORDERS_KEY, orderNumber } from "./order";
 import type { Order, OrderInput } from "./order";
+import { changeOrderState, ORDER_STATE_ACTIONS } from "./orderActions";
 import { OrderStatusBadge } from "./OrderStatusBadge";
 
 const NOTES_LENGTH = 2000;
 const NOTES_ROWS = 3;
 const FIRST_LINE_KEY = "first";
+const PAGE_ORDER = ["cancel", "close", "reopen"] as const;
 
 type OrderValues = {
   customer_id: string;
@@ -153,16 +155,6 @@ export const OrderForm = ({ order, query, rates }: Props): JSX.Element => {
     wasReadOnly.current = readOnly;
   }, [readOnly]);
 
-  const changeState = async (action: "cancel" | "close" | "reopen"): Promise<Order> => {
-    const { data, response } = await api.POST(`/api/v1/orders/{id}/${action}`, {
-      params: { path: { id: order.id } },
-    });
-    if (data === undefined) {
-      throw new ApiError(response.status, null);
-    }
-    return data;
-  };
-
   const invoiced = order.lines.some((line) => Number(line.invoiced_quantity) > 0);
   const progress = new Map(
     invoiced
@@ -183,36 +175,17 @@ export const OrderForm = ({ order, query, rates }: Props): JSX.Element => {
     }),
   );
 
-  const actions = [
-    ...(order.actions.includes("cancel")
-      ? [
-          {
-            name: "cancel" as const,
-            label: t("ordersPage.cancel"),
-            confirm: {
-              title: t("ordersPage.cancelTitle"),
-              message: t("ordersPage.cancelMessage"),
-              danger: true,
-            },
-          },
-        ]
-      : []),
-    ...(order.actions.includes("close")
-      ? [
-          {
-            name: "close" as const,
-            label: t("ordersPage.close"),
-            confirm: {
-              title: t("ordersPage.closeTitle"),
-              message: t("ordersPage.closeMessage"),
-            },
-          },
-        ]
-      : []),
-    ...(order.actions.includes("reopen")
-      ? [{ name: "reopen" as const, label: t("ordersPage.reopen") }]
-      : []),
-  ];
+  const actions = PAGE_ORDER.filter((name) => order.actions.includes(name)).map((name) => {
+    const { labelKey, confirm } = ORDER_STATE_ACTIONS[name];
+    return {
+      name,
+      label: t(labelKey),
+      confirm:
+        confirm === null
+          ? undefined
+          : { title: t(confirm.titleKey), message: t(confirm.messageKey), danger: confirm.danger },
+    };
+  });
 
   return (
     <>
@@ -238,7 +211,7 @@ export const OrderForm = ({ order, query, rates }: Props): JSX.Element => {
             actions={actions}
             unsaved={state.changed || state.saving}
             blockedText={t("archive.blocked")}
-            send={changeState}
+            send={(action) => changeOrderState(order.id, action)}
             onDone={async (answer) => {
               await state.adopt(answer);
               refresh();

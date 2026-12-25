@@ -35,6 +35,7 @@ type Props<T> = {
   query: UseQueryResult<{ items: T[]; total: number }>;
   columns: DataTableColumn<T>[];
   rowHref?: (record: T) => string;
+  rowActions?: (record: T) => ReactNode;
   onRowClick?: (record: T) => void;
 };
 
@@ -56,6 +57,7 @@ export const ListPage = <T extends { id: string | number }>({
   query,
   columns,
   rowHref,
+  rowActions,
   onRowClick,
 }: Props<T>): JSX.Element => {
   const { t } = useTranslation();
@@ -139,6 +141,7 @@ export const ListPage = <T extends { id: string | number }>({
                     loading={query.isFetching}
                     emptyText={t("list.noMatchTitle")}
                     rowHref={rowHref}
+                    rowActions={rowActions}
                     onRowClick={onRowClick}
                   />
                 </>

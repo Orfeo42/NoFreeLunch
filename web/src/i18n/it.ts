@@ -30,6 +30,8 @@ export const italian = {
     reload: "Ricarica",
     cancel: "Annulla",
     close: "Chiudi",
+    open: "Apri",
+    edit: "Modifica",
   },
   shell: {
     navigation: "Sezioni",
@@ -346,6 +348,11 @@ export const italian = {
     noneForCustomer: "Nessun ordine per questo cliente.",
     allOfCustomer_one: "Vedi tutti gli ordini ({{count}})",
     allOfCustomer_other: "Vedi tutti gli ordini ({{count}})",
+    rowActions: "Azioni per l'ordine {{number}}",
+    gone: "L'ordine non esiste più.",
+    cancelledDone: "Ordine {{number}} annullato.",
+    closedDone: "Ordine {{number}} chiuso.",
+    reopenedDone: "Ordine {{number}} riaperto.",
   },
   invoicesPage: {
     billed: "Totale emesso: {{amount}}",
@@ -400,6 +407,10 @@ export const italian = {
     noneForOrder: "Nessuna fattura per questo ordine.",
     allOfCustomer_one: "Vedi tutte le fatture ({{count}})",
     allOfCustomer_other: "Vedi tutte le fatture ({{count}})",
+    editDraft: "Modifica bozza",
+    rowActions: "Azioni per la fattura {{number}}",
+    rowActionsDraft: "Azioni per la bozza di fattura di {{name}}",
+    gone: "La fattura non esiste più.",
   },
   documents: {
     filters: "Filtri",
@@ -487,7 +498,7 @@ export const italian = {
     invoiceFilter: "Fatture",
     credit_noteFilter: "Note di credito",
     mark: "Nota di credito",
-    create: "Nota di credito",
+    create: "Crea nota di credito",
     newTitle: "Nuova nota di credito",
     draftName: "Bozza nota di credito",
     name: "Nota di credito {{number}}",
@@ -564,6 +575,9 @@ export const italian = {
     reverseMessage:
       "L'importo di {{amount}} torna disponibile come credito e l'uso resta nell'elenco come stornato.",
     reversedDone: "Uso del credito stornato.",
+    rowActions: "Azioni per la nota di credito {{number}}",
+    rowActionsDraft: "Azioni per la bozza di nota di credito di {{name}}",
+    gone: "La nota di credito non esiste più.",
   },
   payments: {
     title: "Pagamenti",

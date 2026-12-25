@@ -1007,7 +1007,7 @@ export interface components {
             location: string;
         };
         Invoice: {
-            can_credit: boolean;
+            actions: ("cancel" | "create_credit_note" | "delete" | "edit" | "issue" | "record_payment" | "use_credit")[];
             /** @enum {string|null} */
             cancel_block: "credit_notes" | "credit_used" | "credits" | "payments" | null;
             cancel_reason: string;

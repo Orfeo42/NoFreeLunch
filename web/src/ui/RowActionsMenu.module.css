@@ -1,0 +1,8 @@
+.blocked[data-disabled] {
+  opacity: 1;
+  color: var(--mantine-color-dimmed);
+}
+
+.reason {
+  color: var(--mantine-color-text);
+}
