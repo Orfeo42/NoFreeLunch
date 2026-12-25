@@ -9,7 +9,10 @@ export default defineConfig({
   server: {
     port: DEV_PORT,
     proxy: {
-      "/api": process.env.API_URL ?? "http://localhost:8100",
+      "/api": {
+        target: process.env.API_URL ?? "http://localhost:8100",
+        changeOrigin: false,
+      },
     },
   },
   build: {
