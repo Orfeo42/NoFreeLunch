@@ -11,7 +11,7 @@
   .actions button {
     height: auto;
     min-height: var(--button-height);
-    padding-block: calc(var(--mantine-spacing-xs) / 2);
+    padding: calc(var(--mantine-spacing-xs) / 2) var(--mantine-spacing-xs);
   }
 
   .actions button :global(.mantine-Button-label) {

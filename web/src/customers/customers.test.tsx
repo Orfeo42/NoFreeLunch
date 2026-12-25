@@ -494,7 +494,7 @@ describe("new customer", () => {
     expect(server.sent).toEqual([]);
 
     await user.type(field("Ragione sociale"), "Ditta");
-    await chooseTerm(user, "Termine 60");
+    await chooseTerm(user, "Termine 60 (60 giorni)");
     await user.click(saveButton());
     await saved();
     expect(server.sent[0]?.body).toMatchObject({ payment_term_id: long.id });
@@ -756,12 +756,12 @@ describe("customer record", () => {
     expect(heading("Alfa")).toBeInTheDocument();
     expect(document.title).toBe("Alfa · Clienti · NoFreeLunch");
     await waitFor(() => {
-      expect(terms()).toHaveValue("Termine 60");
+      expect(terms()).toHaveValue("Termine 60 (60 giorni)");
     });
     expect(await offeredTerms(user)).toEqual([
       "Predefinito (30 giorni)",
-      "Termine 30",
-      "Termine 60",
+      "Termine 30 (30 giorni)",
+      "Termine 60 (60 giorni)",
     ]);
     expect(server.termQueries).toEqual(["?status=all"]);
 
@@ -778,13 +778,13 @@ describe("customer record", () => {
     server.customers = [customer(1, { name: "Alfa", payment_term_id: retired.id })];
     await openRecord("/customers/1");
     await waitFor(() => {
-      expect(terms()).toHaveValue("Termine 90 (archiviato)");
+      expect(terms()).toHaveValue("Termine 90 (90 giorni), archiviato");
     });
     expect(await offeredTerms(user)).toEqual([
       "Predefinito (30 giorni)",
-      "Termine 30",
-      "Termine 60",
-      "Termine 90 (archiviato)",
+      "Termine 30 (30 giorni)",
+      "Termine 60 (60 giorni)",
+      "Termine 90 (90 giorni), archiviato",
     ]);
     await user.keyboard("{Escape}");
 
@@ -792,17 +792,17 @@ describe("customer record", () => {
     await saved();
     expect(server.sent[0]?.body).toMatchObject({ payment_term_id: retired.id });
 
-    await chooseTerm(user, "Termine 60");
+    await chooseTerm(user, "Termine 60 (60 giorni)");
     await user.click(saveButton());
     await saved();
     expect(server.sent[1]?.body).toMatchObject({ payment_term_id: long.id });
-    expect(await offeredTerms(user)).not.toContain("Termine 90 (archiviato)");
+    expect(await offeredTerms(user)).not.toContain("Termine 90 (90 giorni), archiviato");
   });
 
   it("shows a refused term at the field and loads the terms again", async () => {
     const user = userEvent.setup();
     await openRecord("/customers/1");
-    await chooseTerm(user, "Termine 60");
+    await chooseTerm(user, "Termine 60 (60 giorni)");
     server.write = () => {
       server.terms = [standard, { ...long, archived: true }];
       return Promise.resolve(
@@ -824,7 +824,7 @@ describe("customer record", () => {
     expect(server.sent).toHaveLength(1);
 
     server.write = null;
-    await chooseTerm(user, "Termine 30");
+    await chooseTerm(user, "Termine 30 (30 giorni)");
     await user.click(saveButton());
     await saved();
     expect(server.sent[1]?.body).toMatchObject({ payment_term_id: standard.id });
@@ -847,7 +847,7 @@ describe("customer record", () => {
     server.termsFailing = false;
     await user.click(retry);
     await waitFor(() => {
-      expect(terms()).toHaveValue("Termine 60");
+      expect(terms()).toHaveValue("Termine 60 (60 giorni)");
     });
   });
 
@@ -994,6 +994,26 @@ describe("default term to the end of the month", () => {
     await waitFor(() => {
       expect(terms()).toHaveValue("Predefinito (30 giorni fine mese)");
     });
+  });
+
+  it("says it for every other term, whatever its description", async () => {
+    const user = userEvent.setup();
+    server.terms = [
+      standard,
+      term(4, 60, { description: "Accordo speciale", end_of_month: true }),
+      term(5, 30, { description: "30 giorni fine mese" }),
+      term(6, 90, { description: "90 Giorni fine mese", end_of_month: true }),
+    ];
+    await openRecord("/customers/new");
+    await screen.findByDisplayValue("Predefinito (30 giorni)");
+
+    expect(await offeredTerms(user)).toEqual([
+      "Predefinito (30 giorni)",
+      "Termine 30 (30 giorni)",
+      "Accordo speciale (60 giorni fine mese)",
+      "30 giorni fine mese (30 giorni)",
+      "90 Giorni fine mese",
+    ]);
   });
 
   it("says it in English", async () => {

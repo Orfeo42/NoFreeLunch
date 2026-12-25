@@ -21,7 +21,7 @@ import { CustomerBalance } from "../invoices/CustomerBalance";
 import { CustomerInvoices } from "../invoices/CustomerInvoices";
 import { CustomerOrders } from "../orders/CustomerOrders";
 import { PAYMENT_TERM_LIST_KEY } from "../paymentTerms/queryKeys";
-import { termLength } from "../paymentTerms/termLength";
+import { termLength, termName } from "../paymentTerms/termLength";
 import { usePaymentTerms } from "../paymentTerms/usePaymentTerms";
 import { AddressFields } from "../ui/AddressFields";
 import { addressRules, needsItalianData } from "../ui/addressRules";
@@ -122,8 +122,8 @@ export const CustomerForm = ({ customer, query }: Props): JSX.Element => {
     ...(selectable ?? []).map((term) => ({
       value: String(term.id),
       label: term.archived
-        ? t("customersPage.archivedTermOption", { description: term.description })
-        : term.description,
+        ? t("customersPage.archivedTermOption", { name: termName(term) })
+        : termName(term),
     })),
   ];
   const state = useRecordForm<CustomerValues, Customer>({

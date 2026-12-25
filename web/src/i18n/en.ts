@@ -187,7 +187,7 @@ export const english: typeof italian = {
     terms: "Payment terms",
     termsDefault: "Default ({{length}})",
     termsDefaultUnnamed: "Default",
-    archivedTermOption: "{{description}} (archived)",
+    archivedTermOption: "{{name}}, archived",
     notes: "Notes",
     notFoundTitle: "Customer not found",
     notFoundText: "No customer matches this address.",
@@ -697,6 +697,7 @@ export const english: typeof italian = {
     days_other: "{{count}} days",
     endOfMonth: "end of month",
     withEndOfMonth: "{{length}} end of month",
+    named: "{{description}} ({{length}})",
   },
   paymentTermsPage: {
     add: "New term",

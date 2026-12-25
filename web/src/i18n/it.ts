@@ -194,7 +194,7 @@ export const italian = {
     terms: "Termini di pagamento",
     termsDefault: "Predefinito ({{length}})",
     termsDefaultUnnamed: "Predefinito",
-    archivedTermOption: "{{description}} (archiviato)",
+    archivedTermOption: "{{name}}, archiviato",
     notes: "Note",
     notFoundTitle: "Cliente non trovato",
     notFoundText: "Nessun cliente corrisponde a questo indirizzo.",
@@ -707,6 +707,7 @@ export const italian = {
     days_other: "{{count}} giorni",
     endOfMonth: "fine mese",
     withEndOfMonth: "{{length}} fine mese",
+    named: "{{description}} ({{length}})",
   },
   paymentTermsPage: {
     add: "Nuovo termine",
