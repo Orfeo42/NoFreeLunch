@@ -4,6 +4,8 @@ import type { components, paths } from "./schema";
 
 export type Problem = components["schemas"]["Problem"];
 
+export const NOT_FOUND = 404;
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,

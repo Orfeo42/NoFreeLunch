@@ -37,17 +37,21 @@ export const OrphanCreditDraft = ({ invoice, credited }: Props): JSX.Element => 
         <RecordActions
           state={invoice.status}
           badge={<InvoiceStatusBadge status={invoice.status} />}
-          actions={[
-            {
-              name: "delete" as const,
-              label: t("invoicesPage.delete"),
-              confirm: {
-                title: t("invoicesPage.deleteTitle"),
-                message: t("invoicesPage.deleteFree"),
-                danger: true,
-              },
-            },
-          ]}
+          actions={
+            invoice.actions.includes("delete")
+              ? [
+                  {
+                    name: "delete" as const,
+                    label: t("invoicesPage.delete"),
+                    confirm: {
+                      title: t("invoicesPage.deleteTitle"),
+                      message: t("invoicesPage.deleteFree"),
+                      danger: true,
+                    },
+                  },
+                ]
+              : []
+          }
           unsaved={false}
           blockedText={t("archive.blocked")}
           send={async () => {

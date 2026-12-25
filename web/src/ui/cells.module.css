@@ -1,3 +1,15 @@
 .wrap {
   overflow-wrap: anywhere;
 }
+
+@media (max-width: $mantine-breakpoint-sm) {
+  .phoneBadge > div {
+    min-width: 0;
+    height: auto;
+  }
+
+  .phoneBadge span {
+    text-align: left;
+    white-space: normal;
+  }
+}

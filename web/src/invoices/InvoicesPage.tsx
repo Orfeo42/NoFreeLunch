@@ -2,6 +2,7 @@ import { Anchor, Button, Group, Stack, Text } from "@mantine/core";
 import { useDocumentTitle } from "@mantine/hooks";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { IconFileInvoice, IconPlus } from "@tabler/icons-react";
+import clsx from "clsx";
 import type { DataTableColumn } from "mantine-datatable";
 import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
@@ -17,6 +18,7 @@ import { formatAmount } from "../ui/format";
 import { ListPage } from "../ui/ListPage";
 import { NEW_ID } from "../ui/recordState";
 import { LIST_PAGE_SIZE, useListParams } from "../ui/useListParams";
+import { useRowDialog } from "../ui/useRowDialog";
 import { wideScreen } from "../ui/wideScreen";
 import {
   INVOICE_KINDS,
@@ -26,7 +28,10 @@ import {
   PAYMENT_STATUSES,
 } from "./invoice";
 import type { InvoiceSummary } from "./invoice";
+import { InvoiceActionsMenu } from "./InvoiceActionsMenu";
 import { InvoiceFilters } from "./InvoiceFilters";
+import { InvoiceRowDialog } from "./InvoiceRowDialog";
+import type { InvoiceRowAction } from "./InvoiceRowDialog";
 import phone from "./InvoicesPage.module.css";
 import { InvoiceStatusBadge } from "./InvoiceStatusBadge";
 import { PaymentStatusBadge } from "./PaymentStatusBadge";
@@ -77,6 +82,8 @@ export const InvoicesPage = (): JSX.Element => {
     },
     placeholderData: keepPreviousData,
   });
+
+  const dialog = useRowDialog<InvoiceRowAction>();
 
   const orderLink = (
     invoice: InvoiceSummary,
@@ -130,7 +137,7 @@ export const InvoicesPage = (): JSX.Element => {
             {orderLink(invoice, (number) => t("ordersPage.name", { number }))}
           </Text>
           {invoice.status === "draft" ? null : (
-            <Text component="div" className={phone.badge} hiddenFrom="md">
+            <Text component="div" className={clsx(phone.badge, classes.phoneBadge)} hiddenFrom="md">
               {invoice.payment_status === null ? (
                 <InvoiceStatusBadge status={invoice.status} />
               ) : (
@@ -200,44 +207,54 @@ export const InvoicesPage = (): JSX.Element => {
   ];
 
   return (
-    <ListPage
-      title={t("invoicesPage.title")}
-      tabs={<RevenueTabs />}
-      newLabel={t("invoicesPage.newInvoice")}
-      newPath={`/invoices/${NEW_ID}`}
-      secondaryAction={
-        <Button
-          component={Link}
-          to={`/invoices/${NEW_ID}?kind=credit_note`}
-          variant="default"
-          leftSection={<IconPlus size={BUTTON_ICON_SIZE} aria-hidden />}
-        >
-          {t("creditNotes.newTitle")}
-        </Button>
-      }
-      searchLabel={t("invoicesPage.search")}
-      emptyIcon={<IconFileInvoice size={ICON_SIZE} />}
-      emptyTitle={t("invoicesPage.emptyTitle")}
-      emptyText={t("invoicesPage.emptyText")}
-      filters={<InvoiceFilters list={list} />}
-      summary={
-        invoices.data === undefined ? null : (
-          <Group gap="lg">
-            <Text fw={600}>
-              {t("invoicesPage.billed", { amount: formatAmount(invoices.data.gross_cents) })}
-            </Text>
-            {invoices.data.owed_cents > 0 ? (
+    <>
+      <ListPage
+        title={t("invoicesPage.title")}
+        tabs={<RevenueTabs />}
+        newLabel={t("invoicesPage.newInvoice")}
+        newPath={`/invoices/${NEW_ID}`}
+        secondaryAction={
+          <Button
+            component={Link}
+            to={`/invoices/${NEW_ID}?kind=credit_note`}
+            variant="default"
+            leftSection={<IconPlus size={BUTTON_ICON_SIZE} aria-hidden />}
+          >
+            {t("creditNotes.newTitle")}
+          </Button>
+        }
+        searchLabel={t("invoicesPage.search")}
+        emptyIcon={<IconFileInvoice size={ICON_SIZE} />}
+        emptyTitle={t("invoicesPage.emptyTitle")}
+        emptyText={t("invoicesPage.emptyText")}
+        filters={<InvoiceFilters list={list} />}
+        summary={
+          invoices.data === undefined ? null : (
+            <Group gap="lg">
               <Text fw={600}>
-                {t("invoicesPage.toCollect", { amount: formatAmount(invoices.data.owed_cents) })}
+                {t("invoicesPage.billed", { amount: formatAmount(invoices.data.gross_cents) })}
               </Text>
-            ) : null}
-          </Group>
-        )
-      }
-      list={list}
-      query={invoices}
-      columns={columns}
-      rowHref={(invoice) => `/invoices/${String(invoice.id)}`}
-    />
+              {invoices.data.owed_cents > 0 ? (
+                <Text fw={600}>
+                  {t("invoicesPage.toCollect", { amount: formatAmount(invoices.data.owed_cents) })}
+                </Text>
+              ) : null}
+            </Group>
+          )
+        }
+        list={list}
+        query={invoices}
+        columns={columns}
+        rowHref={(invoice) => `/invoices/${String(invoice.id)}`}
+        rowActions={(invoice) => <InvoiceActionsMenu invoice={invoice} onAction={dialog.open} />}
+      />
+      {dialog.opened === null ? null : (
+        <InvoiceRowDialog
+          id={dialog.opened.id}
+          action={dialog.opened.action}
+          onClose={dialog.close}
+        />
+      )}
+    </>
   );
 };

@@ -22,6 +22,7 @@ import { INVOICES_KEY, invoiceNumber, NEW_INVOICE } from "./invoice";
 import type { Invoice } from "./invoice";
 import { InvoiceForm } from "./InvoiceForm";
 import { loadCreditable } from "./loadCreditable";
+import { loadInvoice } from "./loadInvoice";
 import { IssuedInvoice } from "./IssuedInvoice";
 import { OrphanCreditDraft } from "./OrphanCreditDraft";
 
@@ -33,17 +34,6 @@ type Props = {
   query: UseQueryResult<Invoice>;
   rates: VatRate[];
   onUnsavedChange: (unsaved: boolean) => void;
-};
-
-const loadInvoice = async (id: number, signal: AbortSignal): Promise<Invoice> => {
-  const { data, response } = await api.GET("/api/v1/invoices/{id}", {
-    params: { path: { id } },
-    signal,
-  });
-  if (data === undefined) {
-    throw new ApiError(response.status, null);
-  }
-  return data;
 };
 
 const blockedBy = (order: Order): "orderNotOpen" | "nothingLeft" | null => {
@@ -166,7 +156,7 @@ const CreditDraft = ({ creditedId, ...props }: Props & { creditedId: number }): 
             </>
           );
         }
-        if (props.invoice.id !== 0 && invoice.status === "cancelled") {
+        if (props.invoice.actions.includes("delete") && !props.invoice.actions.includes("edit")) {
           return <OrphanCreditDraft invoice={props.invoice} credited={invoice} />;
         }
         return (
@@ -225,10 +215,12 @@ const InvoiceRecord = ({
   query: UseQueryResult<Invoice>;
   rates: UseQueryResult<{ items: VatRate[] }>;
 }): JSX.Element => {
-  const [drafted] = useState(invoice.status === "draft");
+  const draft =
+    invoice.id === 0 || invoice.actions.includes("edit") || invoice.actions.includes("delete");
+  const [drafted] = useState(draft);
   const [unsaved, setUnsaved] = useState(false);
 
-  return invoice.status === "draft" || unsaved ? (
+  return draft || unsaved ? (
     <QueryState query={rates}>
       {(list) => (
         <Draft invoice={invoice} query={query} rates={list.items} onUnsavedChange={setUnsaved} />

@@ -1,5 +1,5 @@
 import { Alert, Button, Group, Text } from "@mantine/core";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { IconAlertCircle, IconPlus } from "@tabler/icons-react";
 import clsx from "clsx";
@@ -11,12 +11,12 @@ import { errorMessage } from "../api/errorMessage";
 import cardClasses from "../documents/DocumentCard.module.css";
 import viewClasses from "../documents/DocumentView.module.css";
 import { useRefreshDocuments } from "../documents/useRefreshDocuments";
+import { useStoreDocument } from "../documents/useStoreDocument";
 import { Amount } from "../ui/Amount";
 import { AnnounceContext } from "../ui/announce";
 import { ConfirmButton } from "../ui/ConfirmButton";
 import { DateText } from "../ui/DateText";
 import { formatAmount, formatDate } from "../ui/format";
-import { recordKey } from "../ui/recordState";
 import { StatusBadge } from "../ui/StatusBadge";
 import { TitledCard } from "../ui/TitledCard";
 import { businessDay } from "../ui/today";
@@ -37,8 +37,8 @@ type Props = {
 
 export const Payments = ({ invoice, query }: Props): JSX.Element => {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
   const refresh = useRefreshDocuments();
+  const storeInvoice = useStoreDocument(INVOICES_KEY);
   const announce = use(AnnounceContext);
   const [recording, setRecording] = useState(false);
   const [using, setUsing] = useState(false);
@@ -61,10 +61,7 @@ export const Payments = ({ invoice, query }: Props): JSX.Element => {
 
   const store = async (changed: Invoice): Promise<void> => {
     acted.current = true;
-    const queryKey = recordKey(INVOICES_KEY, String(changed.id));
-    await queryClient.cancelQueries({ queryKey });
-    queryClient.setQueryData(queryKey, changed);
-    refresh();
+    await storeInvoice(changed);
   };
 
   const reverse = useMutation({
@@ -231,7 +228,7 @@ export const Payments = ({ invoice, query }: Props): JSX.Element => {
             {errorMessage(failure)}
           </Alert>
         )}
-        {creditNote && issued && invoice.owed_cents < 0 ? (
+        {invoice.actions.includes("use_credit") ? (
           <Group>
             <Button
               ref={trigger}
@@ -243,7 +240,7 @@ export const Payments = ({ invoice, query }: Props): JSX.Element => {
             </Button>
           </Group>
         ) : null}
-        {!creditNote && issued && invoice.owed_cents > 0 ? (
+        {invoice.actions.includes("record_payment") ? (
           <Group>
             <Button
               ref={trigger}

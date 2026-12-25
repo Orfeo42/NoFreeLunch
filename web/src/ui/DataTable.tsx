@@ -6,7 +6,7 @@ import type {
   DataTablePaginationProps,
   DataTableSortProps,
 } from "mantine-datatable";
-import type { JSX, KeyboardEvent } from "react";
+import type { JSX, KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import classes from "./DataTable.module.css";
@@ -32,6 +32,7 @@ type Props<T> = Paging & {
   emptyText: string;
   onRowClick?: (record: T) => void;
   rowHref?: (record: T) => string;
+  rowActions?: (record: T) => ReactNode;
 };
 
 export const DataTable = <T extends { id: string | number }>({
@@ -43,6 +44,7 @@ export const DataTable = <T extends { id: string | number }>({
   emptyText,
   onRowClick,
   rowHref,
+  rowActions,
   ...paging
 }: Props<T>): JSX.Element => {
   const { t } = useTranslation();
@@ -64,19 +66,31 @@ export const DataTable = <T extends { id: string | number }>({
             accessor: "rowLink",
             title: <VisuallyHidden>{t("table.actions")}</VisuallyHidden>,
             textAlign: "right",
-            render: (record, index) => (
-              <ActionIcon
-                component={Link}
-                to={rowHref(record)}
-                variant="subtle"
-                aria-label={t("table.openRow", { row: index + 1 })}
-                onClick={(event) => {
-                  event.stopPropagation();
-                }}
-              >
-                <IconChevronRight size={ICON_SIZE} aria-hidden />
-              </ActionIcon>
-            ),
+            cellsClassName: rowActions === undefined ? undefined : classes.actions,
+            customCellAttributes:
+              rowActions === undefined
+                ? undefined
+                : () => ({
+                    onClick: (event: MouseEvent) => {
+                      event.stopPropagation();
+                    },
+                  }),
+            render: (record, index) =>
+              rowActions === undefined ? (
+                <ActionIcon
+                  component={Link}
+                  to={rowHref(record)}
+                  variant="subtle"
+                  aria-label={t("table.openRow", { row: index + 1 })}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                  }}
+                >
+                  <IconChevronRight size={ICON_SIZE} aria-hidden />
+                </ActionIcon>
+              ) : (
+                rowActions(record)
+              ),
           },
         ];
 

@@ -396,26 +396,34 @@ export const InvoiceForm = ({
           <RecordActions
             state={invoice.status}
             badge={<InvoiceStatusBadge status={invoice.status} />}
-            open={{
-              label: t(creditNote ? "creditNotes.issueAction" : "issueInvoice.action"),
-              onOpen: () => {
-                issueTrigger.current = document.activeElement;
-                setIssuing(true);
-              },
-            }}
-            actions={[
-              {
-                name: "delete" as const,
-                label: t("invoicesPage.delete"),
-                confirm: {
-                  title: t("invoicesPage.deleteTitle"),
-                  message: t(
-                    order === null ? "invoicesPage.deleteFree" : "invoicesPage.deleteMessage",
-                  ),
-                  danger: true,
-                },
-              },
-            ]}
+            open={
+              invoice.actions.includes("issue")
+                ? {
+                    label: t(creditNote ? "creditNotes.issueAction" : "issueInvoice.action"),
+                    onOpen: () => {
+                      issueTrigger.current = document.activeElement;
+                      setIssuing(true);
+                    },
+                  }
+                : undefined
+            }
+            actions={
+              invoice.actions.includes("delete")
+                ? [
+                    {
+                      name: "delete" as const,
+                      label: t("invoicesPage.delete"),
+                      confirm: {
+                        title: t("invoicesPage.deleteTitle"),
+                        message: t(
+                          order === null ? "invoicesPage.deleteFree" : "invoicesPage.deleteMessage",
+                        ),
+                        danger: true,
+                      },
+                    },
+                  ]
+                : []
+            }
             unsaved={state.changed || state.saving}
             blockedText={t("archive.blocked")}
             send={remove}

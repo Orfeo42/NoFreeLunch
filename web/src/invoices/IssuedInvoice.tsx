@@ -1,5 +1,4 @@
 import { Alert, Anchor, Button, Group, Stack, Text } from "@mantine/core";
-import { useQueryClient } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { IconBan } from "@tabler/icons-react";
 import { use, useEffect, useRef, useState } from "react";
@@ -9,7 +8,7 @@ import { Link } from "react-router";
 import { DocumentRows } from "../documents/DocumentCard";
 import { DocumentView } from "../documents/DocumentView";
 import classes from "../documents/DocumentView.module.css";
-import { useRefreshDocuments } from "../documents/useRefreshDocuments";
+import { useStoreDocument } from "../documents/useStoreDocument";
 import { i18n } from "../i18n/i18n";
 import { orderNumber } from "../orders/order";
 import { AnnounceContext } from "../ui/announce";
@@ -17,21 +16,14 @@ import { countries } from "../ui/countries";
 import { DateText } from "../ui/DateText";
 import { formatDate } from "../ui/format";
 import { PageHeader } from "../ui/PageHeader";
-import { NEW_ID, recordKey } from "../ui/recordState";
+import { NEW_ID } from "../ui/recordState";
 import { TitledCard } from "../ui/TitledCard";
 import { businessDay } from "../ui/today";
 import { CancelDialog } from "./CancelDialog";
-import { INVOICES_KEY, invoiceNumber } from "./invoice";
+import { CANCEL_BLOCKED_TEXTS, INVOICES_KEY, invoiceNumber } from "./invoice";
 import type { Invoice } from "./invoice";
 import { InvoiceStatusBadge } from "./InvoiceStatusBadge";
 import { Payments } from "./Payments";
-
-const BLOCKED_TEXTS = {
-  payments: "payments.reverseFirst",
-  credits: "creditNotes.reverseFirst",
-  credit_notes: "creditNotes.blocksCancel",
-  credit_used: "creditNotes.usedFirst",
-} as const satisfies Record<NonNullable<Invoice["cancel_block"]>, string>;
 
 type Props = {
   invoice: Invoice;
@@ -41,8 +33,7 @@ type Props = {
 
 export const IssuedInvoice = ({ invoice, query, focusActions }: Props): JSX.Element => {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
-  const refresh = useRefreshDocuments();
+  const store = useStoreDocument(INVOICES_KEY);
   const announce = use(AnnounceContext);
   const [cancelling, setCancelling] = useState(false);
   const actions = useRef<HTMLDivElement>(null);
@@ -50,8 +41,9 @@ export const IssuedInvoice = ({ invoice, query, focusActions }: Props): JSX.Elem
   const creditNote = invoice.kind === "credit_note";
   const origin = invoice.credited_invoice;
   const issued = invoice.status === "issued";
-  const cancellable = issued && invoice.cancel_block === null;
-  const blocked = invoice.cancel_block === null ? null : t(BLOCKED_TEXTS[invoice.cancel_block]);
+  const cancellable = invoice.actions.includes("cancel");
+  const blocked =
+    invoice.cancel_block === null ? null : t(CANCEL_BLOCKED_TEXTS[invoice.cancel_block]);
   const state = `${invoice.status} ${String(cancellable)}`;
   const shownState = useRef(focusActions ? null : state);
 
@@ -124,7 +116,7 @@ export const IssuedInvoice = ({ invoice, query, focusActions }: Props): JSX.Elem
               {t(creditNote ? "creditNotes.cancelAction" : "cancelInvoice.action")}
             </Button>
           ) : null}
-          {invoice.can_credit ? (
+          {invoice.actions.includes("create_credit_note") ? (
             <Button
               component={Link}
               to={`/invoices/${NEW_ID}?credit=${String(invoice.id)}`}
@@ -245,11 +237,7 @@ export const IssuedInvoice = ({ invoice, query, focusActions }: Props): JSX.Elem
           }}
           onCancelled={async (cancelled) => {
             setCancelling(false);
-            await queryClient.cancelQueries({
-              queryKey: recordKey(INVOICES_KEY, String(cancelled.id)),
-            });
-            queryClient.setQueryData(recordKey(INVOICES_KEY, String(cancelled.id)), cancelled);
-            refresh();
+            await store(cancelled);
             announce(t(creditNote ? "creditNotes.cancelDone" : "cancelInvoice.done", { number }));
           }}
         />

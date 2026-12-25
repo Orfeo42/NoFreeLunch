@@ -25,6 +25,13 @@ export const PAYMENT_STATUSES = [
   "credit_left",
 ] as const;
 
+export const CANCEL_BLOCKED_TEXTS = {
+  payments: "payments.reverseFirst",
+  credits: "creditNotes.reverseFirst",
+  credit_notes: "creditNotes.blocksCancel",
+  credit_used: "creditNotes.usedFirst",
+} as const satisfies Record<NonNullable<Invoice["cancel_block"]>, string>;
+
 export const NEW_INVOICE: Invoice = {
   id: 0,
   order_id: null,
@@ -59,7 +66,7 @@ export const NEW_INVOICE: Invoice = {
   credited_cents: 0,
   credit_uses: [],
   cancel_block: null,
-  can_credit: false,
+  actions: [],
 };
 
 export const invoiceNumber = ({

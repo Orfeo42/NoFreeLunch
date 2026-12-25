@@ -1,0 +1,15 @@
+@media (max-width: $mantine-breakpoint-sm) {
+  .trigger {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+}
+
+.blocked[data-disabled] {
+  opacity: 1;
+  color: var(--mantine-color-dimmed);
+}
+
+.reason {
+  color: var(--mantine-color-text);
+}

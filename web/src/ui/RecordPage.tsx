@@ -5,14 +5,12 @@ import type { QueryKey, UseQueryResult } from "@tanstack/react-query";
 import { useState } from "react";
 import type { JSX, ReactNode } from "react";
 import { Link, NavigationType, useLocation, useNavigationType, useParams } from "react-router";
-import { ApiError } from "../api/client";
+import { ApiError, NOT_FOUND } from "../api/client";
 import { APP_NAME } from "../appName";
 import { EmptyState } from "./EmptyState";
 import { QueryState } from "./QueryState";
 import { CREATED_STATE, NEW_ID, recordKey } from "./recordState";
 import { parseWholeNumber } from "./wholeNumber";
-
-const NOT_FOUND = 404;
 
 type Props<T> = {
   listKey: QueryKey;

@@ -96,6 +96,7 @@ const invoice = (change: Partial<Invoice> = {}): Invoice => ({
   due_date: "2026-04-09",
   lines: [invoiceLine(1)],
   version: 1,
+  actions: ["delete", "edit", "issue"],
   ...change,
 });
 
@@ -172,6 +173,7 @@ const issued = (change: Partial<Invoice> = {}): Invoice =>
     totals: { net_cents: 800, vat_cents: 176, gross_cents: 976, vat_summary: [] },
     gross_cents: 976,
     version: 2,
+    actions: ["cancel", "create_credit_note"],
     ...change,
   });
 
@@ -275,6 +277,7 @@ const respond = async (request: Request): Promise<Response> => {
             status: "cancelled",
             cancelled_at: "2026-03-12T23:30:00Z",
             cancel_reason: body.reason ?? "",
+            actions: [],
             version: server.invoice.version + 1,
           }
         : issued({
@@ -1485,6 +1488,7 @@ describe("issued invoice", () => {
       status: "cancelled",
       cancelled_at: "2026-03-11T08:00:00Z",
       cancel_reason: "Altro",
+      actions: [],
     });
     await user.click(within(dialog).getByRole("button", { name: "Ricarica" }));
 
@@ -1679,6 +1683,7 @@ const imported = (change: Partial<Invoice> = {}): Invoice =>
     gross_cents: 976,
     owed_cents: 976,
     payment_status: "unpaid",
+    actions: ["cancel", "record_payment"],
     ...change,
   });
 
@@ -1742,7 +1747,7 @@ describe("imported invoice", () => {
 
     expect(await screen.findByRole("button", { name: "Registra pagamento" })).toBeInTheDocument();
     expect(button("Annulla fattura")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Nota di credito" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Crea nota di credito" })).not.toBeInTheDocument();
   });
 
   it("shows the mark in its number", async () => {

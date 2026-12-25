@@ -768,7 +768,7 @@ func TestCreditRounding(t *testing.T) {
 		assertGross(t, second, 220, 1223)
 		assert.Equal(t, amount.Money(-1223), get(t, service, source.ID).CreditNotes[1].GrossCents)
 		assert.Zero(t, get(t, service, source.ID).OwedCents)
-		assert.False(t, get(t, service, source.ID).CanCredit)
+		assert.NotContains(t, get(t, service, source.ID).Actions, invoice.ActionCreateCreditNote)
 	})
 
 	t.Run("VAT rounded down once per note", func(t *testing.T) {
@@ -836,7 +836,7 @@ func TestCreditRounding(t *testing.T) {
 		found := get(t, service, source.ID)
 		assert.Equal(t, amount.Money(37), found.Totals.GrossCents)
 		assert.Zero(t, found.OwedCents)
-		assert.False(t, found.CanCredit)
+		assert.NotContains(t, found.Actions, invoice.ActionCreateCreditNote)
 	})
 
 	t.Run("each rate on its own", func(t *testing.T) {
@@ -956,6 +956,10 @@ func TestWhatCanBeDone(t *testing.T) {
 		t.Helper()
 		assert.Equal(t, &want, get(t, service, id).CancelBlock)
 	}
+	draftActions := []invoice.Action{invoice.ActionDelete, invoice.ActionEdit, invoice.ActionIssue}
+	unpaid := []invoice.Action{invoice.ActionCancel, invoice.ActionCreateCreditNote, invoice.ActionRecordPayment}
+	partlyPaid := []invoice.Action{invoice.ActionCreateCreditNote, invoice.ActionRecordPayment}
+	unused := []invoice.Action{invoice.ActionCancel, invoice.ActionUseCredit}
 
 	t.Run("a draft", func(t *testing.T) {
 		service := ready(t, db)
@@ -963,61 +967,182 @@ func TestWhatCanBeDone(t *testing.T) {
 		created := create(t, service, draft(free("1")))
 
 		assert.Nil(t, created.CancelBlock)
-		assert.False(t, created.CanCredit)
+		assert.Equal(t, draftActions, created.Actions)
+		assert.Equal(t, draftActions, get(t, service, created.ID).Actions)
+		saved, err := service.Update(t.Context(), created.ID, draft(free("2")), created.Version)
+		require.NoError(t, err)
+		assert.Equal(t, draftActions, saved.Actions)
 	})
 
-	t.Run("a new invoice", func(t *testing.T) {
+	t.Run("a draft free credit note", func(t *testing.T) {
+		service := ready(t, db)
+
+		created := create(t, service, freeNote(free("1")))
+
+		assert.Equal(t, draftActions, created.Actions)
+	})
+
+	t.Run("a draft credit note of an issued invoice", func(t *testing.T) {
+		service := ready(t, db)
+		source := billedInvoice(t, service, 1, free("1"))
+
+		created := create(t, service, noteOf(source, noteLine(source.Lines[0], "1")))
+
+		assert.Equal(t, draftActions, created.Actions)
+	})
+
+	t.Run("a draft credit note of a cancelled invoice", func(t *testing.T) {
+		service := ready(t, db)
+		source := billedInvoice(t, service, 1, free("1"))
+		made := noteOf(source, noteLine(source.Lines[0], "1"))
+		created := create(t, service, made)
+
+		cancel(t, service, source.ID)
+
+		assert.Equal(t, []invoice.Action{invoice.ActionDelete}, get(t, service, created.ID).Actions)
+		_, err := service.Update(t.Context(), created.ID, made, created.Version)
+		require.ErrorIs(t, err, apperr.ErrValidation)
+		_, err = service.Issue(t.Context(), created.ID, normal(2), created.Version)
+		require.ErrorIs(t, err, apperr.ErrValidation)
+		require.NoError(t, service.Delete(t.Context(), created.ID))
+	})
+
+	t.Run("an issued invoice unpaid", func(t *testing.T) {
 		service := ready(t, db)
 
 		source := billedInvoice(t, service, 1, free("1"))
 
 		assert.Nil(t, source.CancelBlock)
-		assert.True(t, source.CanCredit)
-		cancelled := cancel(t, service, source.ID)
-		assert.False(t, cancelled.CanCredit)
-		assert.Nil(t, cancelled.CancelBlock)
+		assert.Equal(t, unpaid, source.Actions)
 	})
 
-	t.Run("payments", func(t *testing.T) {
+	t.Run("partly paid, then reversed", func(t *testing.T) {
 		service := ready(t, db)
 		source := billedInvoice(t, service, 1, free("1"))
-		pay(t, service, source.ID, part)
 
-		blocked(t, service, source.ID, invoice.CancelBlockPayments)
+		paid := pay(t, service, source.ID, part)
+		reversed, err := service.ReversePayment(t.Context(), paid.Payments[0].ID)
+
+		require.NoError(t, err)
+		blockedPayment := invoice.CancelBlockPayments
+		assert.Equal(t, &blockedPayment, paid.CancelBlock)
+		assert.Equal(t, partlyPaid, paid.Actions)
+		assert.Equal(t, unpaid, reversed.Actions)
 	})
 
-	t.Run("credit used on it, then a credit note", func(t *testing.T) {
+	t.Run("fully paid", func(t *testing.T) {
+		service := ready(t, db)
+		source := billedInvoice(t, service, 1, free("1"))
+
+		paid := pay(t, service, source.ID, gross)
+
+		assert.Equal(t, []invoice.Action{invoice.ActionCreateCreditNote}, paid.Actions)
+	})
+
+	t.Run("with a credit note", func(t *testing.T) {
 		service := ready(t, db)
 		source := billedInvoice(t, service, 1, free("2"))
-		pay(t, service, source.ID, part)
-		free := issuedNote(t, service, freeNote(free("1")), 2)
-		_, err := service.RecordCreditUse(t.Context(), free.ID, using(source.ID, part))
-		require.NoError(t, err)
 
-		blocked(t, service, source.ID, invoice.CancelBlockCredits)
-		issuedNote(t, service, noteOf(source, noteLine(source.Lines[0], "1")), 3)
+		issuedNote(t, service, noteOf(source, noteLine(source.Lines[0], "1")), 2)
+
 		blocked(t, service, source.ID, invoice.CancelBlockCreditNotes)
-		blocked(t, service, free.ID, invoice.CancelBlockCreditUsed)
-		assert.True(t, get(t, service, source.ID).CanCredit)
-		assert.False(t, get(t, service, free.ID).CanCredit)
+		assert.Equal(t, partlyPaid, get(t, service, source.ID).Actions)
 	})
 
-	t.Run("a credit note used on its own invoice", func(t *testing.T) {
+	t.Run("fully credited", func(t *testing.T) {
 		service := ready(t, db)
 		source := billedInvoice(t, service, 1, free("1"))
 
 		note := issuedNote(t, service, noteOf(source, noteLine(source.Lines[0], "1")), 2)
 
+		assert.Equal(t, []invoice.Action{}, get(t, service, source.ID).Actions)
 		assert.Nil(t, note.CancelBlock)
+		assert.Equal(t, []invoice.Action{invoice.ActionCancel}, note.Actions)
 	})
 
-	t.Run("a credit paid back", func(t *testing.T) {
+	t.Run("an imported invoice", func(t *testing.T) {
+		service := ready(t, db)
+		owed, settled := imported(1, ""), imported(2, "")
+		owed.Settlement = nil
+		tx := begin(t, db)
+		ids, err := invoice.InsertImported(t.Context(), tx, []invoice.Imported{owed, settled})
+		require.NoError(t, err)
+		require.NoError(t, tx.Commit())
+
+		assert.Equal(t, []invoice.Action{invoice.ActionCancel, invoice.ActionRecordPayment},
+			get(t, service, ids[0]).Actions)
+		assert.Equal(t, []invoice.Action{invoice.ActionRecordPayment}, get(t, service, ids[1]).Actions)
+		cancelled, err := service.Cancel(t.Context(), ids[0], "wrong amounts", 1)
+		require.NoError(t, err)
+		assert.Equal(t, []invoice.Action{}, cancelled.Actions)
+	})
+
+	t.Run("an issued credit note unused", func(t *testing.T) {
+		service := ready(t, db)
+
+		note := issuedNote(t, service, freeNote(free("1")), 1)
+
+		assert.Equal(t, unused, note.Actions)
+	})
+
+	t.Run("a credit note partly used by paying back", func(t *testing.T) {
 		service := ready(t, db)
 		note := issuedNote(t, service, freeNote(free("1")), 1)
-		_, err := service.RecordCreditUse(t.Context(), note.ID, payingBack(part))
+
+		used, err := service.RecordCreditUse(t.Context(), note.ID, payingBack(part))
+
+		require.NoError(t, err)
+		blocked(t, service, note.ID, invoice.CancelBlockCreditUsed)
+		assert.Equal(t, []invoice.Action{invoice.ActionUseCredit}, used.Actions)
+		reversed, err := service.ReverseCreditUse(t.Context(), used.CreditUses[0].ID)
+		require.NoError(t, err)
+		assert.Equal(t, unused, reversed.Actions)
+	})
+
+	t.Run("a credit note used up", func(t *testing.T) {
+		service := ready(t, db)
+		note := issuedNote(t, service, freeNote(free("1")), 1)
+
+		used, err := service.RecordCreditUse(t.Context(), note.ID, payingBack(gross))
+
+		require.NoError(t, err)
+		assert.Equal(t, []invoice.Action{}, used.Actions)
+	})
+
+	t.Run("credit used elsewhere, then a credit note", func(t *testing.T) {
+		service := ready(t, db)
+		source := billedInvoice(t, service, 1, free("2"))
+		pay(t, service, source.ID, part)
+		free := issuedNote(t, service, freeNote(free("1")), 2)
+		used, err := service.RecordCreditUse(t.Context(), free.ID, using(source.ID, part))
 		require.NoError(t, err)
 
-		blocked(t, service, note.ID, invoice.CancelBlockCreditUsed)
+		blocked(t, service, source.ID, invoice.CancelBlockCredits)
+		assert.Equal(t, []invoice.Action{invoice.ActionUseCredit}, used.Actions)
+		issuedNote(t, service, noteOf(source, noteLine(source.Lines[0], "1")), 3)
+		blocked(t, service, source.ID, invoice.CancelBlockCreditNotes)
+		blocked(t, service, free.ID, invoice.CancelBlockCreditUsed)
+		assert.Contains(t, get(t, service, source.ID).Actions, invoice.ActionCreateCreditNote)
+		assert.NotContains(t, get(t, service, free.ID).Actions, invoice.ActionCreateCreditNote)
+	})
+
+	t.Run("a cancelled invoice", func(t *testing.T) {
+		service := ready(t, db)
+		source := billedInvoice(t, service, 1, free("1"))
+
+		cancelled := cancel(t, service, source.ID)
+
+		assert.Nil(t, cancelled.CancelBlock)
+		assert.Equal(t, []invoice.Action{}, cancelled.Actions)
+	})
+
+	t.Run("a cancelled credit note", func(t *testing.T) {
+		service := ready(t, db)
+		note := issuedNote(t, service, freeNote(free("1")), 1)
+
+		cancelled := cancel(t, service, note.ID)
+
+		assert.Equal(t, []invoice.Action{}, cancelled.Actions)
 	})
 }
 
@@ -1037,7 +1162,7 @@ func assertProposed(t *testing.T, service *invoice.Service, source invoice.Invoi
 	proposal := *found.Lines[0].Proposal
 	assert.Equal(t, quantity, proposal.Quantity.String())
 	assert.Equal(t, price, proposal.NetUnitPrice.String())
-	assert.True(t, get(t, service, source.ID).CanCredit)
+	assert.Contains(t, get(t, service, source.ID).Actions, invoice.ActionCreateCreditNote)
 	number := nextNormal(t, service)
 
 	kept := create(t, service, noteOf(source, proposed(source.Lines[0], proposal, false)))
@@ -1060,7 +1185,7 @@ func assertNothingProposed(t *testing.T, service *invoice.Service, source invoic
 	found, err := service.Creditable(t.Context(), source.ID)
 	require.NoError(t, err)
 	assert.Nil(t, found.Lines[0].Proposal)
-	assert.False(t, get(t, service, source.ID).CanCredit)
+	assert.NotContains(t, get(t, service, source.ID).Actions, invoice.ActionCreateCreditNote)
 }
 
 func TestCreditProposal(t *testing.T) {

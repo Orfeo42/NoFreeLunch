@@ -672,8 +672,18 @@ components:
     Invoice:
       additionalProperties: false
       properties:
-        can_credit:
-          type: boolean
+        actions:
+          items:
+            enum:
+              - cancel
+              - create_credit_note
+              - delete
+              - edit
+              - issue
+              - record_payment
+              - use_credit
+            type: string
+          type: array
         cancel_block:
           enum:
             - credit_notes
@@ -845,7 +855,7 @@ components:
         - credited_cents
         - credit_uses
         - cancel_block
-        - can_credit
+        - actions
         - number_mark
         - imported
       type: object
