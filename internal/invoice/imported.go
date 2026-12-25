@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
-	"strconv"
 
 	"github.com/jmoiron/sqlx"
 
@@ -44,28 +43,22 @@ const (
 		WHERE i.id = ANY(:ids)
 		GROUP BY i.year
 		ORDER BY i.year`
+	insertImportedNumberings = `INSERT INTO numberings (mark, archived_at)
+		SELECT DISTINCT ON (lower(w.mark)) w.mark, now()
+		FROM unnest(CAST(:number_marks AS text[])) AS w(mark)
+		WHERE NOT EXISTS (SELECT 1 FROM numberings AS n WHERE lower(n.mark) = lower(w.mark))
+		ON CONFLICT DO NOTHING`
+	selectImportedMarks = `SELECT DISTINCT w.mark AS asked, n.mark AS stored
+		FROM unnest(CAST(:number_marks AS text[])) AS w(mark)
+		JOIN numberings AS n ON lower(n.mark) = lower(w.mark)`
 	selectTakenNumbers = `SELECT i.year, i.number, i.number_mark
 		FROM invoices AS i
 		JOIN unnest(CAST(:years AS integer[]), CAST(:numbers AS bigint[]), CAST(:number_marks AS text[]))
 			AS w(year, number, number_mark)
-			ON i.year = w.year AND i.number = w.number AND i.number_mark = w.number_mark
+			ON i.year = w.year AND i.number = w.number AND lower(i.number_mark) = lower(w.number_mark)
 		ORDER BY i.year, i.number, i.number_mark`
 	analyzeImported = `ANALYZE invoices, payments, credit_uses`
 )
-
-type Number struct {
-	Year   int    `db:"year"`
-	Number int64  `db:"number"`
-	Mark   string `db:"number_mark"`
-}
-
-func (n Number) String() string {
-	shown := strconv.FormatInt(n.Number, 10)
-	if n.Mark != "" {
-		shown += "/" + n.Mark
-	}
-	return shown + "/" + strconv.Itoa(n.Year)
-}
 
 type Imported struct {
 	Number
@@ -127,6 +120,11 @@ type insertedDocument struct {
 	ID int64 `db:"id"`
 }
 
+type importedMark struct {
+	Asked  string `db:"asked"`
+	Stored string `db:"stored"`
+}
+
 type idList struct {
 	IDs []int64 `db:"ids"`
 }
@@ -150,6 +148,10 @@ func TakenNumbers(ctx context.Context, tx *sqlx.Tx, wanted []Number) ([]Number, 
 }
 
 func InsertImported(ctx context.Context, tx *sqlx.Tx, documents []Imported) ([]int64, error) {
+	documents, err := linkNumberings(ctx, tx, documents)
+	if err != nil {
+		return nil, err
+	}
 	ids := make([]int64, 0, len(documents))
 	for batch := range slices.Chunk(documents, importBatch) {
 		inserted, err := insertImportedBatch(ctx, tx, batch)
@@ -174,6 +176,33 @@ func ImportedSums(ctx context.Context, tx *sqlx.Tx, ids []int64) ([]ImportedSum,
 		return nil, apperr.Wrap(err, "read imported invoice sums")
 	}
 	return sums, nil
+}
+
+func linkNumberings(ctx context.Context, tx *sqlx.Tx, documents []Imported) ([]Imported, error) {
+	var columns numberColumns
+	for _, document := range documents {
+		columns.NumberMarks = append(columns.NumberMarks, document.Mark)
+	}
+	if _, err := tx.NamedExecContext(ctx, insertImportedNumberings, columns); err != nil {
+		return nil, apperr.Wrap(err, "store imported numberings")
+	}
+	query, args, err := tx.BindNamed(selectImportedMarks, columns)
+	if err != nil {
+		return nil, apperr.Wrap(err, "bind imported numberings")
+	}
+	var found []importedMark
+	if err := tx.SelectContext(ctx, &found, query, args...); err != nil {
+		return nil, apperr.Wrap(err, "read imported numberings")
+	}
+	stored := make(map[string]string, len(found))
+	for _, mark := range found {
+		stored[mark.Asked] = mark.Stored
+	}
+	linked := slices.Clone(documents)
+	for index := range linked {
+		linked[index].Mark = stored[linked[index].Mark]
+	}
+	return linked, nil
 }
 
 func insertImportedBatch(ctx context.Context, tx *sqlx.Tx, documents []Imported) ([]int64, error) {

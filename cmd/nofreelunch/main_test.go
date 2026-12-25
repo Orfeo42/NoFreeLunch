@@ -100,6 +100,7 @@ func TestRun(t *testing.T) {
 		assert.Contains(t, stdout.String(), "operationId: archive-customer")
 		assert.Contains(t, stdout.String(), "operationId: restore-customer")
 		assert.Contains(t, stdout.String(), "operationId: list-vat-rates")
+		assert.Contains(t, stdout.String(), "operationId: list-numberings")
 		assert.Contains(t, stdout.String(), "operationId: list-products")
 	})
 

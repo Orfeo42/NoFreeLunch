@@ -324,16 +324,80 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/next-invoice-number": {
+    "/api/v1/numberings": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["get-next-invoice-number"];
+        get: operations["list-numberings"];
         put?: never;
+        post: operations["create-numbering"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/numberings/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get-numbering"];
+        put: operations["update-numbering"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/numberings/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["archive-numbering"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/numberings/{id}/default": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["set-default-numbering"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/numberings/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["restore-numbering"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1129,11 +1193,31 @@ export interface components {
             /** Format: int64 */
             number: number;
             /** Format: int64 */
+            numbering_id: number;
+            /** Format: int64 */
             version: number;
         };
-        NextInvoiceNumber: {
+        Numbering: {
+            archived: boolean;
+            default: boolean;
+            description: string;
             /** Format: int64 */
-            number: number;
+            id: number;
+            mark: string;
+            /** Format: int64 */
+            next_number: number;
+            used: boolean;
+            /** Format: int64 */
+            version: number;
+        };
+        NumberingInput: {
+            description: string;
+            mark: string;
+            /** Format: int64 */
+            version: number;
+        };
+        NumberingList: {
+            items: components["schemas"]["Numbering"][];
             /** Format: int64 */
             year: number;
         };
@@ -1289,7 +1373,7 @@ export interface components {
         };
         Problem: {
             /** @enum {string} */
-            code: "bad_request" | "conflict" | "credit_used" | "forbidden" | "internal_error" | "invoice_credited" | "invoice_has_payments" | "invoice_not_draft" | "invoice_not_issued" | "not_a_credit_note" | "not_acceptable" | "not_an_invoice" | "not_found" | "order_invoiced" | "order_not_open" | "outdated" | "payload_too_large" | "receipt_cancelled" | "request_timeout" | "storage_unavailable" | "unauthorized" | "unsupported_media_type" | "validation_failed" | "vat_number_in_use";
+            code: "bad_request" | "conflict" | "credit_used" | "forbidden" | "internal_error" | "invoice_credited" | "invoice_has_payments" | "invoice_not_draft" | "invoice_not_issued" | "not_a_credit_note" | "not_acceptable" | "not_an_invoice" | "not_found" | "numbering_archived" | "numbering_required" | "order_invoiced" | "order_not_open" | "outdated" | "payload_too_large" | "receipt_cancelled" | "request_timeout" | "storage_unavailable" | "unauthorized" | "unsupported_media_type" | "validation_failed" | "vat_number_in_use";
             errors?: components["schemas"]["FieldError"][] | null;
             /** Format: int64 */
             status: number;
@@ -1409,6 +1493,7 @@ export interface components {
             invoice_id: number | null;
             /** Format: int64 */
             invoice_number: number | null;
+            invoice_number_mark: string;
             /** Format: int64 */
             invoice_year: number | null;
             /** @enum {string} */
@@ -2453,10 +2538,11 @@ export interface operations {
             };
         };
     };
-    "get-next-invoice-number": {
+    "list-numberings": {
         parameters: {
-            query: {
-                year: number;
+            query?: {
+                status?: "active" | "all" | "archived";
+                year?: number;
             };
             header?: never;
             path?: never;
@@ -2470,7 +2556,199 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NextInvoiceNumber"];
+                    "application/json": components["schemas"]["NumberingList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "create-numbering": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NumberingInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Numbering"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-numbering": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Numbering"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "update-numbering": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NumberingInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Numbering"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "archive-numbering": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Numbering"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "set-default-numbering": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Numbering"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "restore-numbering": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Numbering"];
                 };
             };
             /** @description Error */

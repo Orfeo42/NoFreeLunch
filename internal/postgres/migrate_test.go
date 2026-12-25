@@ -23,6 +23,7 @@ const (
 	paymentsVersion      = 12
 	beforeCreditNotes    = 13
 	beforeImports        = 14
+	beforeNumberings     = 15
 )
 
 func emptyDatabase(t *testing.T) *sqlx.DB {
@@ -206,6 +207,66 @@ func TestMigrate(t *testing.T) {
 		require.ErrorContains(t, err, "can only be cancelled")
 		require.NoError(t, Migrate(t.Context(), db))
 		assert.True(t, exists(t, db, "SELECT to_regclass('imports_once') IS NOT NULL"))
+	})
+
+	t.Run("down is refused with a mark issued here and changes nothing", func(t *testing.T) {
+		db := emptyDatabase(t)
+		require.NoError(t, Migrate(t.Context(), db))
+		_, err := db.ExecContext(t.Context(), `
+			INSERT INTO customers (kind, name) VALUES ('business', 'Acme Example');
+			INSERT INTO invoices (customer_id, invoice_date, gross_cents, number, year, number_mark, issued_at,
+					imported_at, document)
+				VALUES (1, DATE '2024-03-10', 10, 1, 2024, 'bis', now(), transaction_timestamp(), '{}');
+			INSERT INTO invoices (customer_id, invoice_date, due_date, gross_cents, number, year, number_mark,
+					issued_at, document)
+				VALUES (1, DATE '2026-03-10', DATE '2026-03-10', 10, 1, 2026, 'E', now(), '{}');
+			INSERT INTO imports (file_sha256, customers, invoices, credit_notes, cash_receipts)
+				VALUES ('sum', 1, 1, 0, 1);
+			INSERT INTO cash_receipts (receipt_date, gross_cents, method, imported_at)
+				VALUES (DATE '2024-03-10', 1, 'cash', transaction_timestamp());`)
+		require.NoError(t, err)
+		provider, err := newProvider(db)
+		require.NoError(t, err)
+
+		_, err = provider.DownTo(t.Context(), beforeImports)
+
+		require.ErrorContains(t, err, "documents issued with a number mark would lose it")
+		assert.True(t, exists(t, db, "SELECT count(*) = 2 FROM invoices WHERE number_mark <> ''"))
+		assert.True(t, exists(t, db, "SELECT count(*) = 1 FROM cash_receipts"))
+		assert.True(t, exists(t, db, "SELECT count(*) = 1 FROM imports"))
+	})
+
+	t.Run("links the numbers that exist to numberings, down and up again", func(t *testing.T) {
+		db := emptyDatabase(t)
+		provider, err := newProvider(db)
+		require.NoError(t, err)
+		_, err = provider.UpTo(t.Context(), beforeNumberings)
+		require.NoError(t, err)
+		_, err = db.ExecContext(t.Context(), `
+			INSERT INTO customers (kind, name) VALUES ('business', 'Acme Example');
+			INSERT INTO invoices (customer_id, invoice_date, gross_cents, number, year, number_mark, issued_at,
+					imported_at, document)
+				SELECT 1, DATE '2024-03-10', 10, 1, 2024, mark, now(), transaction_timestamp(), '{}'
+				FROM (VALUES (''), ('E'), ('bis'), ('ter')) AS t(mark);`)
+		require.NoError(t, err)
+		const linked = "SELECT string_agg(mark || ':' || (archived_at IS NOT NULL), ',' ORDER BY id) " +
+			"= ':false,E:false,bis:false,ter:true' FROM numberings"
+
+		require.NoError(t, Migrate(t.Context(), db))
+
+		assert.True(t, exists(t, db, linked))
+		assert.True(t, exists(t, db, "SELECT count(*) = 1 AND bool_and(mark = '') FROM numberings WHERE is_default"))
+		_, err = db.ExecContext(t.Context(), `INSERT INTO invoices (customer_id, invoice_date, due_date, gross_cents,
+				number_mark) VALUES (1, DATE '2026-03-10', DATE '2026-03-10', 1, 'unknown')`)
+		require.ErrorContains(t, err, "invoices_numbering")
+
+		_, err = provider.DownTo(t.Context(), beforeNumberings)
+		require.NoError(t, err)
+
+		assert.True(t, exists(t, db, "SELECT to_regclass('numberings') IS NULL"))
+		require.NoError(t, Migrate(t.Context(), db))
+		assert.True(t, exists(t, db, linked))
+		assert.True(t, exists(t, db, "SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'invoices_numbering')"))
 	})
 
 	t.Run("down and up again with an issued invoice", func(t *testing.T) {

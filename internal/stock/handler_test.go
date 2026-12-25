@@ -65,7 +65,7 @@ func TestRegister(t *testing.T) {
 		assertAnswer(t, listed, http.StatusOK, `{"items":[`+loadedLevel+`],"total":1}`)
 		assert.Contains(t, movements.Body.String(),
 			`{"id":1,"kind":"load","date":"2026-03-10","quantity":"2.5","reason":"","recorded_at":"`)
-		assert.Contains(t, movements.Body.String(), `"invoice_id":null,"invoice_number":null,"invoice_year":null}`)
+		assert.Contains(t, movements.Body.String(), `"invoice_id":null,"invoice_number":null,"invoice_year":null,"invoice_number_mark":""}`)
 		assert.Contains(t, movements.Body.String(), `"total":1`)
 	})
 

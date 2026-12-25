@@ -98,6 +98,8 @@ func statuses() map[apperr.CodeError]int {
 		apperr.ErrNotACreditNote:       http.StatusConflict,
 		apperr.ErrInvoiceCredited:      http.StatusConflict,
 		apperr.ErrCreditUsed:           http.StatusConflict,
+		apperr.ErrNumberingRequired:    http.StatusConflict,
+		apperr.ErrNumberingArchived:    http.StatusConflict,
 		apperr.ErrPayloadTooLarge:      http.StatusRequestEntityTooLarge,
 		apperr.ErrUnsupportedMediaType: http.StatusUnsupportedMediaType,
 		apperr.ErrValidation:           http.StatusUnprocessableEntity,

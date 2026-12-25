@@ -30,6 +30,17 @@ ALTER TABLE invoices ADD COLUMN IF NOT EXISTS number_mark text NOT NULL DEFAULT 
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS imported_at timestamptz;
 ALTER TABLE cash_receipts ADD COLUMN IF NOT EXISTS imported_at timestamptz;
 
+-- +goose StatementBegin
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM invoices WHERE imported_at IS NULL AND number_mark <> '') THEN
+        RAISE EXCEPTION 'cannot downgrade: documents issued with a number mark would lose it'
+            USING ERRCODE = 'restrict_violation';
+    END IF;
+END
+$$;
+-- +goose StatementEnd
+
 DROP TABLE IF EXISTS imports;
 
 ALTER TABLE credit_uses DISABLE TRIGGER credit_uses_are_final;

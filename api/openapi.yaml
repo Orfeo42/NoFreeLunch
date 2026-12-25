@@ -1223,26 +1223,81 @@ components:
           maximum: 999999999
           minimum: 1
           type: integer
+        numbering_id:
+          format: int64
+          type: integer
         version:
           format: int64
           minimum: 1
           type: integer
       required:
         - number
+        - numbering_id
         - version
       type: object
-    NextInvoiceNumber:
+    Numbering:
       additionalProperties: false
       properties:
-        number:
+        archived:
+          type: boolean
+        default:
+          type: boolean
+        description:
+          type: string
+        id:
           format: int64
           type: integer
+        mark:
+          type: string
+        next_number:
+          format: int64
+          type: integer
+        used:
+          type: boolean
+        version:
+          format: int64
+          type: integer
+      required:
+        - id
+        - mark
+        - description
+        - default
+        - archived
+        - used
+        - next_number
+        - version
+      type: object
+    NumberingInput:
+      additionalProperties: false
+      properties:
+        description:
+          maxLength: 100
+          type: string
+        mark:
+          maxLength: 20
+          type: string
+        version:
+          format: int64
+          minimum: 0
+          type: integer
+      required:
+        - mark
+        - description
+        - version
+      type: object
+    NumberingList:
+      additionalProperties: false
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/Numbering"
+          type: array
         year:
           format: int64
           type: integer
       required:
         - year
-        - number
+        - items
       type: object
     Order:
       additionalProperties: false
@@ -1678,6 +1733,8 @@ components:
             - not_acceptable
             - not_an_invoice
             - not_found
+            - numbering_archived
+            - numbering_required
             - order_invoiced
             - order_not_open
             - outdated
@@ -2023,6 +2080,8 @@ components:
           type:
             - integer
             - "null"
+        invoice_number_mark:
+          type: string
         invoice_year:
           format: int64
           type:
@@ -2055,6 +2114,7 @@ components:
         - invoice_id
         - invoice_number
         - invoice_year
+        - invoice_number_mark
       type: object
     StockMovementInput:
       additionalProperties: false
@@ -3164,14 +3224,23 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
           description: Error
-  /api/v1/next-invoice-number:
+  /api/v1/numberings:
     get:
-      operationId: get-next-invoice-number
+      operationId: list-numberings
       parameters:
         - explode: false
           in: query
+          name: status
+          schema:
+            default: active
+            enum:
+              - active
+              - all
+              - archived
+            type: string
+        - explode: false
+          in: query
           name: year
-          required: true
           schema:
             format: int64
             maximum: 2100
@@ -3182,7 +3251,153 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/NextInvoiceNumber"
+                $ref: "#/components/schemas/NumberingList"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+    post:
+      operationId: create-numbering
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NumberingInput"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Numbering"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+  /api/v1/numberings/{id}:
+    get:
+      operationId: get-numbering
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Numbering"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+    put:
+      operationId: update-numbering
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NumberingInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Numbering"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+  /api/v1/numberings/{id}/archive:
+    post:
+      operationId: archive-numbering
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Numbering"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+  /api/v1/numberings/{id}/default:
+    post:
+      operationId: set-default-numbering
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Numbering"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+  /api/v1/numberings/{id}/restore:
+    post:
+      operationId: restore-numbering
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Numbering"
           description: OK
         default:
           content:

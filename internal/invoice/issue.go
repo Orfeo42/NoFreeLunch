@@ -24,27 +24,27 @@ const (
 )
 
 const (
-	issueInvoice = `UPDATE invoices SET number = :number, year = :year, issued_at = now(), document = :document,
-			gross_cents = :gross_cents,
+	issueInvoice = `UPDATE invoices SET number = :number, year = :year, number_mark = :number_mark,
+			issued_at = now(), document = :document, gross_cents = :gross_cents,
 			version = version + 1, updated_at = now()
 		WHERE id = :id`
 	cancelInvoice = `UPDATE invoices SET cancelled_at = now(), cancel_reason = :cancel_reason,
 			version = version + 1, updated_at = now()
 		WHERE id = :id`
-	selectNextNumber = `SELECT coalesce(max(number), 0) + 1 FROM invoices WHERE year = :year AND number_mark = ''`
 )
 
-type NextNumber struct {
-	Year   int64 `json:"year" db:"year"`
-	Number int64 `json:"number" db:"-"`
+type IssueNumber struct {
+	Number      int64
+	NumberingID int64
 }
 
 type issuance struct {
-	ID         int64        `db:"id"`
-	Number     int64        `db:"number"`
-	Year       int          `db:"year"`
-	Document   []byte       `db:"document"`
-	GrossCents amount.Money `db:"gross_cents"`
+	Number
+
+	ID          int64        `db:"id"`
+	NumberingID int64        `db:"numbering_id"`
+	Document    []byte       `db:"document"`
+	GrossCents  amount.Money `db:"gross_cents"`
 }
 
 type cancellation struct {
@@ -57,12 +57,12 @@ type requiredValue struct {
 	value    string
 }
 
-func (s *Service) Issue(ctx context.Context, id, number, version int64) (Invoice, error) {
+func (s *Service) Issue(ctx context.Context, id int64, asked IssueNumber, version int64) (Invoice, error) {
 	tx, err := s.db.BeginTxx(ctx, nil)
 	if err != nil {
 		return Invoice{}, apperr.Wrap(err, "begin invoice transaction")
 	}
-	if err := s.issue(ctx, tx, id, number, version); err != nil {
+	if err := s.issue(ctx, tx, id, asked, version); err != nil {
 		return Invoice{}, errors.Join(err, apperr.Wrap(tx.Rollback(), "roll back invoice transaction"))
 	}
 	if err := tx.Commit(); err != nil {
@@ -85,19 +85,7 @@ func (s *Service) Cancel(ctx context.Context, id int64, reason string, version i
 	return s.Get(ctx, id)
 }
 
-func (s *Service) NextNumber(ctx context.Context, year int64) (NextNumber, error) {
-	next := NextNumber{Year: year}
-	query, args, err := s.db.BindNamed(selectNextNumber, next)
-	if err != nil {
-		return NextNumber{}, apperr.Wrap(err, "bind next invoice number")
-	}
-	if err := s.db.GetContext(ctx, &next.Number, query, args...); err != nil {
-		return NextNumber{}, apperr.Wrap(err, "read next invoice number")
-	}
-	return next, nil
-}
-
-func (s *Service) issue(ctx context.Context, tx *sqlx.Tx, id, number, version int64) error {
+func (s *Service) issue(ctx context.Context, tx *sqlx.Tx, id int64, asked IssueNumber, version int64) error {
 	from, err := lockSourcesOf(ctx, tx, id)
 	if err != nil {
 		return err
@@ -129,7 +117,9 @@ func (s *Service) issue(ctx context.Context, tx *sqlx.Tx, id, number, version in
 	if err != nil {
 		return err
 	}
-	issued := issuance{ID: id, Number: number, Year: date.Year()}
+	issued := issuance{
+		ID: id, NumberingID: asked.NumberingID, Number: Number{Year: date.Year(), Number: asked.Number},
+	}
 	if err := storeIssued(ctx, tx, recordKey{ID: id, Today: today}, issued, shown); err != nil {
 		return err
 	}
@@ -239,6 +229,10 @@ func storeIssued(ctx context.Context, tx *sqlx.Tx, key recordKey, issued issuanc
 	issued.GrossCents = shown.Totals.GrossCents
 	if found.Kind == KindCreditNote {
 		issued.GrossCents = -shown.Totals.GrossCents
+	}
+	issued.Mark, err = lockMark(ctx, tx, issued.NumberingID)
+	if err != nil {
+		return err
 	}
 	_, err = tx.NamedExecContext(ctx, issueInvoice, issued)
 	if postgres.IsUniqueViolation(err, numberConstraint) {

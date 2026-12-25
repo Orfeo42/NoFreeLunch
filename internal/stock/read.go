@@ -48,7 +48,8 @@ const (
 	selectProductExists = "SELECT EXISTS (SELECT 1 FROM products WHERE id = :product_id)"
 	countMovements      = "SELECT count(*) FROM stock_movements WHERE product_id = :product_id"
 	selectMovements     = `SELECT m.id, m.kind, to_char(m.movement_date, 'YYYY-MM-DD') AS movement_date, m.quantity,
-			m.reason, m.recorded_at, m.invoice_id, i.number AS invoice_number, i.year AS invoice_year
+			m.reason, m.recorded_at, m.invoice_id, i.number AS invoice_number, i.year AS invoice_year,
+			coalesce(i.number_mark, '') AS invoice_number_mark
 		FROM stock_movements AS m
 		LEFT JOIN invoices AS i ON i.id = m.invoice_id
 		WHERE m.product_id = :product_id
@@ -88,6 +89,8 @@ type Movement struct {
 	InvoiceID     *int64          `json:"invoice_id" db:"invoice_id"`
 	InvoiceNumber *int64          `json:"invoice_number" db:"invoice_number"`
 	InvoiceYear   *int64          `json:"invoice_year" db:"invoice_year"`
+
+	InvoiceNumberMark string `json:"invoice_number_mark" db:"invoice_number_mark"`
 }
 
 type Filter struct {

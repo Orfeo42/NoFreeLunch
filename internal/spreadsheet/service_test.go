@@ -357,16 +357,25 @@ func TestImportedDocuments(t *testing.T) {
 		assert.Contains(t, response.Body.String(), `"imported":true`)
 	})
 
+	t.Run("links them to the numberings it found", func(t *testing.T) {
+		list, err := made.invoices.ListNumberings(t.Context(), httpapi.StatusAll, 2024)
+
+		require.NoError(t, err)
+		require.Len(t, list.Items, 3)
+		assert.True(t, list.Items[1].Used)
+		assert.True(t, list.Items[2].Used)
+	})
+
 	t.Run("does not count marked numbers for the next number", func(t *testing.T) {
 		_, err := made.db.ExecContext(t.Context(), `INSERT INTO invoices (customer_id, invoice_date, due_date,
 				gross_cents, number, year, number_mark, issued_at, document)
 			VALUES (1, DATE '2024-05-01', DATE '2024-05-01', 0, 90, 2024, 'E', now(), '{}')`)
 		require.NoError(t, err)
 
-		next, err := made.invoices.NextNumber(t.Context(), 2024)
+		list, err := made.invoices.ListNumberings(t.Context(), httpapi.StatusAll, 2024)
 
 		require.NoError(t, err)
-		assert.EqualValues(t, 6, next.Number)
+		assert.EqualValues(t, 6, list.Items[0].NextNumber)
 	})
 
 	t.Run("refuses a credit note on an imported invoice", func(t *testing.T) {

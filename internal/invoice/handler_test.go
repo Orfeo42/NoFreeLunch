@@ -17,6 +17,8 @@ const (
 	invoicesPath = "/api/v1/invoices"
 	invoicePath  = "/api/v1/invoices/1"
 
+	descriptionTooLong = 101
+
 	newInvoice = `{"order_id":null,"customer_id":1,"date":"2026-03-10","due_date":"2026-04-09","notes":"",
 		"version":0,"kind":"invoice","credited_invoice_id":null,
 		"lines":[{"id":null,"order_line_id":null,"product_id":null,"description":"Widget",
@@ -64,7 +66,13 @@ func TestRegister(t *testing.T) {
 		assert.Equal(t, "get-proposed-due-date", spec.Paths["/api/v1/proposed-due-date"].Get.OperationID)
 		assert.Equal(t, "issue-invoice", spec.Paths["/api/v1/invoices/{id}/issue"].Post.OperationID)
 		assert.Equal(t, "cancel-invoice", spec.Paths["/api/v1/invoices/{id}/cancel"].Post.OperationID)
-		assert.Equal(t, "get-next-invoice-number", spec.Paths["/api/v1/next-invoice-number"].Get.OperationID)
+		assert.Equal(t, "list-numberings", spec.Paths["/api/v1/numberings"].Get.OperationID)
+		assert.Equal(t, "create-numbering", spec.Paths["/api/v1/numberings"].Post.OperationID)
+		assert.Equal(t, "get-numbering", spec.Paths["/api/v1/numberings/{id}"].Get.OperationID)
+		assert.Equal(t, "update-numbering", spec.Paths["/api/v1/numberings/{id}"].Put.OperationID)
+		assert.Equal(t, "archive-numbering", spec.Paths["/api/v1/numberings/{id}/archive"].Post.OperationID)
+		assert.Equal(t, "restore-numbering", spec.Paths["/api/v1/numberings/{id}/restore"].Post.OperationID)
+		assert.Equal(t, "set-default-numbering", spec.Paths["/api/v1/numberings/{id}/default"].Post.OperationID)
 		assert.Contains(t, spec.Components.Schemas.Map(), "StockShortages")
 		company := spec.Components.Schemas.Map()["Invoice"].Properties["company"]
 		assert.Equal(t, "#/components/schemas/InvoiceCompany", company.AnyOf[0].Ref)
@@ -156,15 +164,13 @@ func TestRegister(t *testing.T) {
 		testutil.CaptureLogs(t)
 		send(t, handler, http.MethodPost, invoicesPath, newInvoice)
 
-		proposed := send(t, handler, http.MethodGet, "/api/v1/next-invoice-number?year=2026", "")
 		short := send(t, handler, http.MethodGet, invoicePath+"/stock-shortages", "")
 		early := send(t, handler, http.MethodPost, invoicePath+"/cancel", `{"reason":"no","version":1}`)
-		issued := send(t, handler, http.MethodPost, invoicePath+"/issue", `{"number":1,"version":1}`)
-		again := send(t, handler, http.MethodPost, invoicePath+"/issue", `{"number":2,"version":2}`)
+		issued := send(t, handler, http.MethodPost, invoicePath+"/issue", `{"number":1,"numbering_id":1,"version":1}`)
+		again := send(t, handler, http.MethodPost, invoicePath+"/issue", `{"number":2,"numbering_id":1,"version":2}`)
 		deleted := send(t, handler, http.MethodDelete, invoicePath, "")
 		cancelled := send(t, handler, http.MethodPost, invoicePath+"/cancel", `{"reason":"no","version":2}`)
 
-		assert.JSONEq(t, `{"year":2026,"number":1}`, proposed.Body.String())
 		assert.JSONEq(t, `{"items":[]}`, short.Body.String())
 		assert.Equal(t, http.StatusConflict, early.Code)
 		assert.Contains(t, early.Body.String(), `"code":"invoice_not_issued"`)
@@ -180,16 +186,95 @@ func TestRegister(t *testing.T) {
 		assert.Contains(t, cancelled.Body.String(), `"cancel_reason":"no"`)
 	})
 
+	t.Run("manages numberings", func(t *testing.T) {
+		seeded(t, db)
+		testutil.CaptureLogs(t)
+		body := `{"mark":"PA","description":"Public","version":0}`
+		added := `{"id":4,"mark":"PA","description":"Public","default":false,"archived":false,"used":false,"next_number":1,"version":1}`
+		path := "/api/v1/numberings/4"
+
+		created := send(t, handler, http.MethodPost, "/api/v1/numberings", body)
+		got := send(t, handler, http.MethodGet, path, "")
+		saved := send(t, handler, http.MethodPut, path, strings.Replace(body, `"version":0`, `"version":1`, 1))
+		archived := send(t, handler, http.MethodPost, path+"/archive", "")
+		active := send(t, handler, http.MethodGet, "/api/v1/numberings?year=2025", "")
+		restored := send(t, handler, http.MethodPost, path+"/restore", "")
+		required := send(t, handler, http.MethodPost, "/api/v1/numberings/1/archive", "")
+		taken := send(t, handler, http.MethodPost, "/api/v1/numberings", body)
+		unknown := send(t, handler, http.MethodGet, "/api/v1/numberings/999", "")
+
+		assert.Equal(t, http.StatusCreated, created.Code)
+		assert.JSONEq(t, added, created.Body.String())
+		assert.JSONEq(t, added, got.Body.String())
+		assert.Contains(t, saved.Body.String(), `"version":2`)
+		assert.Contains(t, archived.Body.String(), `"archived":true`)
+		assert.Contains(t, active.Body.String(), `"year":2025,"items":[{"id":1,"mark":""`)
+		assert.NotContains(t, active.Body.String(), `"mark":"PA"`)
+		assert.Contains(t, restored.Body.String(), `"version":4`)
+		assert.Equal(t, http.StatusConflict, required.Code)
+		assert.Contains(t, required.Body.String(), `"code":"numbering_required"`)
+		assert.Contains(t, taken.Body.String(), `{"location":"body.mark","code":"already_used"}`)
+		assert.Equal(t, http.StatusNotFound, unknown.Code)
+	})
+
+	t.Run("sets the default numbering", func(t *testing.T) {
+		seeded(t, db)
+		testutil.CaptureLogs(t)
+
+		chosen := send(t, handler, http.MethodPost, "/api/v1/numberings/2/default", "")
+		archived := send(t, handler, http.MethodPost, "/api/v1/numberings/1/archive", "")
+		refused := send(t, handler, http.MethodPost, "/api/v1/numberings/1/default", "")
+		unknown := send(t, handler, http.MethodPost, "/api/v1/numberings/999/default", "")
+
+		assert.Equal(t, http.StatusOK, chosen.Code)
+		assert.Contains(t, chosen.Body.String(), `"default":true`)
+		assert.Contains(t, archived.Body.String(), `"archived":true`)
+		assert.Equal(t, http.StatusConflict, refused.Code)
+		assert.Contains(t, refused.Body.String(), `"code":"numbering_archived"`)
+		assert.Equal(t, http.StatusNotFound, unknown.Code)
+	})
+
+	t.Run("refused numbering inputs", func(t *testing.T) {
+		testutil.CaptureLogs(t)
+
+		long := send(t, handler, http.MethodPost, "/api/v1/numberings",
+			`{"mark":"aaaaaaaaaaaaaaaaaaaaa","description":"`+strings.Repeat("a", descriptionTooLong)+`","version":0}`)
+		missing := send(t, handler, http.MethodPut, "/api/v1/numberings/1", `{}`)
+		year := send(t, handler, http.MethodGet, "/api/v1/numberings?year=1999", "")
+
+		assert.Contains(t, long.Body.String(), `{"location":"body.mark","code":"too_long"}`)
+		assert.Contains(t, long.Body.String(), `{"location":"body.description","code":"too_long"}`)
+		assert.Contains(t, missing.Body.String(), `{"location":"body.mark","code":"required"}`)
+		assert.Contains(t, year.Body.String(), `{"location":"query.year","code":"out_of_range"}`)
+	})
+
+	t.Run("issues in a numbering", func(t *testing.T) {
+		seeded(t, db)
+		testutil.CaptureLogs(t)
+		send(t, handler, http.MethodPost, invoicesPath, newInvoice)
+
+		refused := send(t, handler, http.MethodPost, invoicePath+"/issue",
+			`{"number":12,"numbering_id":999,"version":1}`)
+		issued := send(t, handler, http.MethodPost, invoicePath+"/issue",
+			`{"number":12,"numbering_id":2,"version":1}`)
+
+		assert.Contains(t, refused.Body.String(), `{"location":"body.numbering_id","code":"invalid"}`)
+		assert.Equal(t, http.StatusOK, issued.Code)
+		assert.Contains(t, issued.Body.String(), `"number_mark":"E"`)
+	})
+
 	t.Run("refused inputs", func(t *testing.T) {
 		testutil.CaptureLogs(t)
 
-		number := send(t, handler, http.MethodPost, invoicePath+"/issue", `{"number":1000000000,"version":1}`)
+		number := send(t, handler, http.MethodPost, invoicePath+"/issue", `{"number":1000000000,"numbering_id":1,"version":1}`)
 		reason := send(t, handler, http.MethodPost, invoicePath+"/cancel", `{"reason":"","version":1}`)
-		year := send(t, handler, http.MethodGet, "/api/v1/next-invoice-number", "")
+		unnumbered := send(t, handler, http.MethodPost, invoicePath+"/issue", `{"number":1,"version":1}`)
+		gone := send(t, handler, http.MethodGet, "/api/v1/next-invoice-number?year=2026", "")
 
 		assert.Contains(t, number.Body.String(), `{"location":"body.number","code":"out_of_range"}`)
 		assert.Contains(t, reason.Body.String(), `{"location":"body.reason","code":"required"}`)
-		assert.Equal(t, http.StatusUnprocessableEntity, year.Code)
+		assert.Contains(t, unnumbered.Body.String(), `{"location":"body.numbering_id","code":"required"}`)
+		assert.Equal(t, http.StatusNotFound, gone.Code)
 	})
 
 	t.Run("field problems", func(t *testing.T) {
@@ -205,7 +290,7 @@ func TestRegister(t *testing.T) {
 		ready(t, db)
 		testutil.CaptureLogs(t)
 		send(t, handler, http.MethodPost, invoicesPath, newInvoice)
-		send(t, handler, http.MethodPost, invoicePath+"/issue", `{"number":1,"version":1}`)
+		send(t, handler, http.MethodPost, invoicePath+"/issue", `{"number":1,"numbering_id":1,"version":1}`)
 		payment := `{"date":"2026-03-10","amount_cents":100,"method":"cash","note":""}`
 
 		paid := send(t, handler, http.MethodPost, invoicePath+"/payments", payment)
@@ -242,7 +327,7 @@ func TestRegister(t *testing.T) {
 			`"quantity":"2"`, `"quantity":"1000000"`,
 			`"net_unit_price":"1.5"`, `"net_unit_price":"1000"`,
 		).Replace(newInvoice))
-		send(t, handler, http.MethodPost, invoicePath+"/issue", `{"number":1,"version":1}`)
+		send(t, handler, http.MethodPost, invoicePath+"/issue", `{"number":1,"numbering_id":1,"version":1}`)
 
 		paid := send(t, handler, http.MethodPost, invoicePath+"/payments",
 			`{"date":"2026-03-10","amount_cents":122000000000,"method":"bank_receipt","note":""}`)
@@ -256,7 +341,7 @@ func TestRegister(t *testing.T) {
 		ready(t, db)
 		testutil.CaptureLogs(t)
 		send(t, handler, http.MethodPost, invoicesPath, newInvoice)
-		send(t, handler, http.MethodPost, invoicePath+"/issue", `{"number":1,"version":1}`)
+		send(t, handler, http.MethodPost, invoicePath+"/issue", `{"number":1,"numbering_id":1,"version":1}`)
 		use := `{"invoice_id":null,"date":"2026-03-10","amount_cents":100,"method":"cash","note":""}`
 		note := strings.NewReplacer(
 			`"kind":"invoice","credited_invoice_id":null`, `"kind":"credit_note","credited_invoice_id":1`,
@@ -266,7 +351,7 @@ func TestRegister(t *testing.T) {
 
 		creditable := send(t, handler, http.MethodGet, invoicePath+"/creditable", "")
 		created := send(t, handler, http.MethodPost, invoicesPath, note)
-		send(t, handler, http.MethodPost, "/api/v1/invoices/2/issue", `{"number":2,"version":1}`)
+		send(t, handler, http.MethodPost, "/api/v1/invoices/2/issue", `{"number":2,"numbering_id":1,"version":1}`)
 		refusedCancel := send(t, handler, http.MethodPost, invoicePath+"/cancel", `{"reason":"no","version":2}`)
 		payment := send(t, handler, http.MethodPost, "/api/v1/invoices/2/payments",
 			`{"date":"2026-03-10","amount_cents":1,"method":"cash","note":""}`)

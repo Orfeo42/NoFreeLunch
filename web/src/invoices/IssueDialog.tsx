@@ -1,4 +1,4 @@
-import { Alert, Anchor, Button, Group, List, Stack, Text } from "@mantine/core";
+import { Alert, Anchor, Button, Group, List, NativeSelect, Stack, Text } from "@mantine/core";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { IconAlertCircle, IconAlertTriangle } from "@tabler/icons-react";
@@ -13,6 +13,7 @@ import { Amount } from "../ui/Amount";
 import { DateText } from "../ui/DateText";
 import { formatAmount, formatStockQuantity } from "../ui/format";
 import { GuardedDialog } from "../ui/GuardedDialog";
+import { useNumberings } from "../numberings/useNumberings";
 import { parseWholeNumber } from "../ui/wholeNumber";
 import { WholeNumberInput } from "../ui/WholeNumberInput";
 import { INVOICES_KEY, invoiceNumber } from "./invoice";
@@ -22,6 +23,8 @@ import { loadCreditable } from "./loadCreditable";
 const MAX_NUMBER = 999999999;
 const YEAR_LENGTH = 4;
 const NUMBER_LOCATION = "body.number";
+const NUMBERING_LOCATION = "body.numbering_id";
+const MUST_CHOOSE = "";
 const RELOADING_CODES = ["outdated", "invoice_not_draft"] as const;
 
 const COMPANY_TEXTS = {
@@ -57,25 +60,17 @@ export const IssueDialog = ({ invoice, query, onClose, onIssued }: Props): JSX.E
   const { t } = useTranslation();
   const creditNote = invoice.kind === "credit_note";
   const year = Number(invoice.date.slice(0, YEAR_LENGTH));
+  const [choice, setChoice] = useState<string | null>(null);
   const [typed, setTyped] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [numberingProblem, setNumberingProblem] = useState<string | null>(null);
   const sending = useRef(false);
   const numberInput = useRef<HTMLInputElement>(null);
-  const proposal = useQuery({
-    queryKey: [...INVOICES_KEY, "next-number", year],
-    queryFn: async ({ signal }) => {
-      const { data, response } = await api.GET("/api/v1/next-invoice-number", {
-        params: { query: { year } },
-        signal,
-      });
-      if (data === undefined) {
-        throw new ApiError(response.status, null);
-      }
-      return data;
-    },
-    staleTime: Infinity,
-    gcTime: 0,
-  });
+  const numberings = useNumberings("active", year, Infinity);
+  const items = numberings.data?.items ?? [];
+  const preselected = items.find((item) => item.default);
+  const chosen = choice === null ? preselected : items.find((item) => String(item.id) === choice);
+  const mark = chosen?.mark ?? "";
   const shortages = useQuery({
     queryKey: [...INVOICES_KEY, "shortages", invoice.id],
     queryFn: async ({ signal }) => {
@@ -91,18 +86,16 @@ export const IssueDialog = ({ invoice, query, onClose, onIssued }: Props): JSX.E
     enabled: !creditNote,
     gcTime: 0,
   });
-  const text = typed ?? (proposal.data === undefined ? "" : String(proposal.data.number));
+  const text = typed ?? (chosen === undefined ? "" : String(chosen.next_number));
 
   const ahead =
-    typed !== null &&
-    proposal.data !== undefined &&
-    (parseWholeNumber(typed) ?? 0) > proposal.data.number;
+    typed !== null && chosen !== undefined && (parseWholeNumber(typed) ?? 0) > chosen.next_number;
 
   const issue = useMutation({
-    mutationFn: async (number: number) => {
+    mutationFn: async ({ number, numberingId }: { number: number; numberingId: number }) => {
       const { data, response } = await api.POST("/api/v1/invoices/{id}/issue", {
         params: { path: { id: invoice.id } },
-        body: { number, version: invoice.version },
+        body: { number, numbering_id: numberingId, version: invoice.version },
       });
       if (data === undefined) {
         throw new ApiError(response.status, null);
@@ -118,8 +111,13 @@ export const IssueDialog = ({ invoice, query, onClose, onIssued }: Props): JSX.E
           setTyped(text);
           setProblem(t(`fieldErrors.${refused.code}`));
           if (refused.code === "already_used") {
-            void proposal.refetch();
+            void numberings.refetch();
           }
+        }
+        if (error.problem?.errors?.some((item) => item.location === NUMBERING_LOCATION)) {
+          setChoice(MUST_CHOOSE);
+          setNumberingProblem(t("issueInvoice.numberingGone"));
+          void numberings.refetch();
         }
       }
     },
@@ -132,10 +130,12 @@ export const IssueDialog = ({ invoice, query, onClose, onIssued }: Props): JSX.E
     (item) => item.location === NUMBER_LOCATION && item.code === "already_used",
   );
   const suggested =
-    taken && !proposal.isFetching && !proposal.isError && String(proposal.data?.number) !== text
-      ? proposal.data?.number
+    taken && !numberings.isFetching && !numberings.isError && String(chosen?.next_number) !== text
+      ? chosen?.next_number
       : undefined;
-  const missing = refusals.filter((item) => item.location !== NUMBER_LOCATION);
+  const missing = refusals.filter(
+    (item) => item.location !== NUMBER_LOCATION && item.location !== NUMBERING_LOCATION,
+  );
   const company = Object.entries(COMPANY_TEXTS).filter(([location]) =>
     missing.some((item) => item.location === location),
   );
@@ -195,13 +195,18 @@ export const IssueDialog = ({ invoice, query, onClose, onIssued }: Props): JSX.E
   }
 
   return (
-    <GuardedDialog title={title} changed={typed !== null} busy={issue.isPending} onClose={onClose}>
+    <GuardedDialog
+      title={title}
+      changed={typed !== null || choice !== null}
+      busy={issue.isPending}
+      onClose={onClose}
+    >
       <form
         noValidate
         aria-label={title}
         onSubmit={(event) => {
           event.preventDefault();
-          if (sending.current || shortages.isLoading) {
+          if (sending.current || shortages.isLoading || !numberings.isFetched) {
             return;
           }
           issue.reset();
@@ -212,15 +217,45 @@ export const IssueDialog = ({ invoice, query, onClose, onIssued }: Props): JSX.E
             setProblem(t("fieldErrors.invalid"));
           } else if (number < 1 || number > MAX_NUMBER) {
             setProblem(t("fieldErrors.out_of_range"));
-          } else {
+          } else if (chosen !== undefined) {
             setProblem(null);
             sending.current = true;
-            issue.mutate(number);
+            issue.mutate({ number, numberingId: chosen.id });
+          } else if (numberings.data === undefined) {
+            void numberings.refetch();
+          } else {
+            setNumberingProblem(t("fieldErrors.required"));
           }
         }}
       >
         <Stack>
           <Text size="sm">{warning}</Text>
+          <NativeSelect
+            label={t("issueInvoice.numbering")}
+            data={[
+              ...(chosen === undefined && items.length > 0
+                ? [{ value: MUST_CHOOSE, label: t("issueInvoice.chooseNumbering"), disabled: true }]
+                : []),
+              ...items.map((item) => {
+                const name = item.mark === "" ? t("numberingsPage.standard") : item.mark;
+                return {
+                  value: String(item.id),
+                  label: item.description === "" ? name : `${name} · ${item.description}`,
+                };
+              }),
+            ]}
+            value={chosen === undefined ? MUST_CHOOSE : String(chosen.id)}
+            disabled={issue.isPending || numberings.data === undefined}
+            error={numberings.isLoadingError ? errorMessage(numberings.error) : numberingProblem}
+            onChange={(event) => {
+              const { value } = event.currentTarget;
+              setChoice(value === String(preselected?.id) ? null : value);
+              setTyped(null);
+              setProblem(null);
+              setNumberingProblem(null);
+              issue.reset();
+            }}
+          />
           <div>
             <WholeNumberInput
               ref={numberInput}
@@ -230,7 +265,7 @@ export const IssueDialog = ({ invoice, query, onClose, onIssued }: Props): JSX.E
                 setTyped(value);
                 setProblem(null);
               }}
-              unit={`/ ${String(year)}`}
+              unit={mark === "" ? `/ ${String(year)}` : `/ ${mark} / ${String(year)}`}
               error={problem}
               data-autofocus
               required
@@ -416,7 +451,11 @@ export const IssueDialog = ({ invoice, query, onClose, onIssued }: Props): JSX.E
             <Button variant="default" disabled={issue.isPending} onClick={onClose}>
               {t("common.cancel")}
             </Button>
-            <Button type="submit" loading={issue.isPending} disabled={shortages.isLoading}>
+            <Button
+              type="submit"
+              loading={issue.isPending}
+              disabled={shortages.isLoading || !numberings.isFetched}
+            >
               {action}
             </Button>
           </Group>
