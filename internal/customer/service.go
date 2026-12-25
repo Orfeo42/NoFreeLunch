@@ -16,7 +16,6 @@ import (
 )
 
 const (
-	italy             = "IT"
 	vatNumberIndex    = "customers_active_vat_number"
 	vatNumberLocation = "body.vat_number"
 )
@@ -100,28 +99,22 @@ type Customer struct {
 }
 
 func (d Details) MissingForInvoice(prefix string) []apperr.FieldError {
-	required := []struct{ location, value string }{
-		{location: ".name", value: d.Name},
-		{location: ".address.street", value: d.Address.Street},
-		{location: ".address.city", value: d.Address.City},
-		{location: ".address.country", value: d.Address.Country},
+	required := []check.Value{
+		{Location: ".name", Text: d.Name},
+		{Location: ".address.street", Text: d.Address.Street},
+		{Location: ".address.city", Text: d.Address.City},
+		{Location: ".address.country", Text: d.Address.Country},
 	}
-	if d.Address.Country == italy || d.Address.Country == "" {
+	if d.Address.Country == check.Italy || d.Address.Country == "" {
 		location := ".vat_number"
 		if d.Kind == KindPerson {
 			location = ".tax_code"
 		}
 		required = append(required,
-			struct{ location, value string }{location: ".address.postal_code", value: d.Address.PostalCode},
-			struct{ location, value string }{location: location, value: d.VATNumber + d.TaxCode})
+			check.Value{Location: ".address.postal_code", Text: d.Address.PostalCode},
+			check.Value{Location: location, Text: d.VATNumber + d.TaxCode})
 	}
-	var fields []apperr.FieldError
-	for _, needed := range required {
-		if needed.value == "" {
-			fields = append(fields, apperr.FieldError{Location: prefix + needed.location, Code: apperr.FieldRequired})
-		}
-	}
-	return fields
+	return check.Missing(prefix, required)
 }
 
 type Filter struct {
@@ -322,13 +315,7 @@ func normalize(details Details) (Details, []apperr.FieldError) {
 		apperr.FieldError{Location: "body.tax_code", Code: taxCode},
 		apperr.FieldError{Location: "body.email", Code: email},
 	)
-	fields = slices.DeleteFunc(fields, func(field apperr.FieldError) bool { return field.Code == "" })
-	for _, missing := range normalized.MissingForInvoice("body") {
-		if !slices.ContainsFunc(fields, func(field apperr.FieldError) bool { return field.Location == missing.Location }) {
-			fields = append(fields, missing)
-		}
-	}
-	return normalized, fields
+	return normalized, check.AddMissing(fields, normalized.MissingForInvoice("body"))
 }
 
 func LockUsable(ctx context.Context, tx *sqlx.Tx, id, keptID int64) (bool, error) {

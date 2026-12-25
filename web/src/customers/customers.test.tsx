@@ -488,6 +488,7 @@ describe("new customer", () => {
       );
     await openRecord("/customers/new");
     await fillRequired(user);
+    await user.type(field("Partita IVA"), "00000000000");
 
     await user.type(field("Ragione sociale"), "Ditta{Enter}");
 
@@ -495,6 +496,9 @@ describe("new customer", () => {
       expect(field("Partita IVA")).toHaveAccessibleDescription("Valore già usato.");
     });
     expect(field("Partita IVA")).toHaveFocus();
+
+    await user.click(screen.getByRole("radio", { name: "Persona" }));
+    expect(field("Partita IVA")).toHaveAccessibleDescription("Valore già usato.");
   });
 });
 
@@ -585,6 +589,17 @@ describe("what an invoice needs", () => {
 
     expect(screen.getAllByText("Campo obbligatorio.")).toHaveLength(5);
     expect(field("Ragione sociale")).toHaveFocus();
+    expect(server.sent).toEqual([]);
+  });
+
+  it("asks for a name made only of spaces", async () => {
+    const user = userEvent.setup();
+    await openRecord("/customers/new");
+
+    await user.type(field("Ragione sociale"), "  {Enter}");
+
+    expect(field("Ragione sociale")).toHaveFocus();
+    expect(field("Ragione sociale")).toHaveAccessibleDescription(/Campo obbligatorio/);
     expect(server.sent).toEqual([]);
   });
 

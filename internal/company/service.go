@@ -10,7 +10,6 @@ import (
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
-	"slices"
 	"strings"
 
 	"github.com/jmoiron/sqlx"
@@ -103,21 +102,15 @@ func (c Company) MissingForInvoice() []apperr.FieldError {
 }
 
 func (p Profile) missingFields(prefix string) []apperr.FieldError {
-	required := []struct{ location, value string }{
-		{location: ".name", value: p.Name},
-		{location: ".vat_number", value: p.VATNumber},
-		{location: ".address.street", value: p.Address.Street},
-		{location: ".address.postal_code", value: p.Address.PostalCode},
-		{location: ".address.city", value: p.Address.City},
-		{location: ".address.country", value: p.Address.Country},
+	required := []check.Value{
+		{Location: ".name", Text: p.Name},
+		{Location: ".vat_number", Text: p.VATNumber},
+		{Location: ".address.street", Text: p.Address.Street},
+		{Location: ".address.postal_code", Text: p.Address.PostalCode},
+		{Location: ".address.city", Text: p.Address.City},
+		{Location: ".address.country", Text: p.Address.Country},
 	}
-	var fields []apperr.FieldError
-	for _, needed := range required {
-		if needed.value == "" {
-			fields = append(fields, apperr.FieldError{Location: prefix + needed.location, Code: apperr.FieldRequired})
-		}
-	}
-	return fields
+	return check.Missing(prefix, required)
 }
 
 func (e logoEntity) etag() string {
@@ -261,11 +254,5 @@ func normalize(profile Profile) (Profile, []apperr.FieldError) {
 		apperr.FieldError{Location: "body.website", Code: website},
 		apperr.FieldError{Location: "body.iban", Code: iban},
 	)
-	fields = slices.DeleteFunc(fields, func(field apperr.FieldError) bool { return field.Code == "" })
-	for _, missing := range normalized.missingFields("body") {
-		if !slices.ContainsFunc(fields, func(field apperr.FieldError) bool { return field.Location == missing.Location }) {
-			fields = append(fields, missing)
-		}
-	}
-	return normalized, fields
+	return normalized, check.AddMissing(fields, normalized.missingFields("body"))
 }

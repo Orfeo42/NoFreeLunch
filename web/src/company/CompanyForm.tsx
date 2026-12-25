@@ -39,7 +39,7 @@ const rules = (): FormValidateInput<CompanyValues> => {
   const name = hasLength({ max: NAME_LENGTH }, tooLong);
   const vatNumber = hasLength({ max: VAT_NUMBER_LENGTH }, tooLong);
   return {
-    name: (value) => (value === "" ? i18n.t("fieldErrors.required") : name(value)),
+    name: (value) => (value.trim() === "" ? i18n.t("fieldErrors.required") : name(value)),
     vat_number: (value) =>
       value.trim() === "" ? i18n.t("fieldErrors.required") : vatNumber(value),
     tax_code: hasLength({ max: TAX_CODE_LENGTH }, tooLong),

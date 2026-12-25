@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	italy = "IT"
+	Italy = "IT"
 
 	decimalBase = 10
 	alphabet    = 26
@@ -44,13 +44,13 @@ func VATNumber(country, text string) (string, apperr.FieldCode) {
 	if value == "" {
 		return "", ""
 	}
-	if country != italy {
+	if country != Italy {
 		if !foreignVATPattern.MatchString(value) {
 			return value, apperr.FieldInvalid
 		}
 		return value, ""
 	}
-	value = strings.TrimPrefix(value, italy)
+	value = strings.TrimPrefix(value, Italy)
 	return value, italianNumber(value)
 }
 
@@ -59,7 +59,7 @@ func TaxCode(country, text string) (string, apperr.FieldCode) {
 	switch {
 	case value == "":
 		return "", ""
-	case country != italy:
+	case country != Italy:
 		if !foreignTaxCodePattern.MatchString(value) {
 			return value, apperr.FieldInvalid
 		}

@@ -80,7 +80,7 @@ const rules = (): FormValidateInput<CustomerValues> => {
   const vatNumber = hasLength({ max: VAT_NUMBER_LENGTH }, tooLong);
   const taxCode = hasLength({ max: TAX_CODE_LENGTH }, tooLong);
   return {
-    name: (value) => (value === "" ? i18n.t("fieldErrors.required") : name(value)),
+    name: (value) => (value.trim() === "" ? i18n.t("fieldErrors.required") : name(value)),
     vat_number: (value, values) =>
       value.trim() === "" && needsVatNumber(values)
         ? i18n.t("fieldErrors.required")
@@ -147,8 +147,11 @@ export const CustomerForm = ({ customer, query }: Props): JSX.Element => {
   const taxCodeMarked = needsTaxCode(form.values);
 
   form.watch("kind", () => {
-    form.clearFieldError("vat_number");
-    form.clearFieldError("tax_code");
+    for (const code of ["vat_number", "tax_code"] as const) {
+      if (form.getValues()[code].trim() === "") {
+        form.clearFieldError(code);
+      }
+    }
   });
   form.watch("address.country", () => {
     form.clearFieldError("vat_number");
