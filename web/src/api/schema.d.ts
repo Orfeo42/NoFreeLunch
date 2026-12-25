@@ -1484,6 +1484,7 @@ export interface components {
             days: number;
             default: boolean;
             description: string;
+            end_of_month: boolean;
             /** Format: int64 */
             id: number;
             /** Format: int64 */
@@ -1493,6 +1494,7 @@ export interface components {
             /** Format: int64 */
             days: number;
             description: string;
+            end_of_month: boolean;
             /** Format: int64 */
             version: number;
         };
@@ -1553,6 +1555,7 @@ export interface components {
             days: number;
             /** Format: date */
             due_date: string;
+            end_of_month: boolean;
             /** @enum {string} */
             source: "customer" | "default";
         };

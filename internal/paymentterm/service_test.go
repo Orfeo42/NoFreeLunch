@@ -3,6 +3,7 @@ package paymentterm_test
 import (
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
@@ -34,6 +35,17 @@ func thirty() paymentterm.Draft {
 
 func sixty() paymentterm.Draft {
 	return paymentterm.Draft{Description: "60 days", Days: 60}
+}
+
+func monthEnd(days int) paymentterm.Draft {
+	return paymentterm.Draft{Description: "month end", Days: days, EndOfMonth: true}
+}
+
+func dueDate(t *testing.T, days int, endOfMonth bool, from string) string {
+	t.Helper()
+	date, err := time.Parse(time.DateOnly, from)
+	require.NoError(t, err)
+	return paymentterm.PaymentTerm{Days: days, EndOfMonth: endOfMonth}.DueDate(date).Format(time.DateOnly)
 }
 
 func create(t *testing.T, service *paymentterm.Service, draft paymentterm.Draft) paymentterm.PaymentTerm {
@@ -86,8 +98,11 @@ func TestList(t *testing.T) {
 		assert.Equal(t, []paymentterm.PaymentTerm{
 			{ID: 1, Description: "Pagamento immediato", Days: 0, Version: 1},
 			{ID: 2, Description: "30 giorni", Days: 30, Default: true, Version: 1},
+			{ID: 5, Description: "30 giorni fine mese", Days: 30, EndOfMonth: true, Version: 1},
 			{ID: 3, Description: "60 giorni", Days: 60, Version: 1},
+			{ID: 6, Description: "60 giorni fine mese", Days: 60, EndOfMonth: true, Version: 1},
 			{ID: 4, Description: "90 giorni", Days: 90, Version: 1},
+			{ID: 7, Description: "90 giorni fine mese", Days: 90, EndOfMonth: true, Version: 1},
 		}, terms)
 	})
 
@@ -109,6 +124,19 @@ func TestList(t *testing.T) {
 		assert.Equal(t, []paymentterm.PaymentTerm{first, second}, active)
 		assert.Equal(t, []paymentterm.PaymentTerm{late}, archived)
 		assert.Equal(t, []paymentterm.PaymentTerm{first, second, late}, all)
+	})
+
+	t.Run("puts end of month after the plain term of the same days", func(t *testing.T) {
+		service := reset(t, db)
+		longer := create(t, service, sixty())
+		monthly := create(t, service, paymentterm.Draft{Description: "Alfa", Days: 30, EndOfMonth: true})
+		second := create(t, service, paymentterm.Draft{Description: "gamma", Days: 30})
+		first := create(t, service, paymentterm.Draft{Description: "Beta", Days: 30})
+
+		terms, err := service.List(t.Context(), httpapi.StatusAll)
+
+		require.NoError(t, err)
+		assert.Equal(t, []paymentterm.PaymentTerm{first, second, monthly, longer}, terms)
 	})
 
 	t.Run("answers an empty list", func(t *testing.T) {
@@ -210,6 +238,57 @@ func TestCreate(t *testing.T) {
 			field("body.version", apperr.FieldInvalid))
 	})
 
+	t.Run("end of month with 0 days", func(t *testing.T) {
+		term := create(t, reset(t, db), monthEnd(0))
+
+		assert.True(t, term.EndOfMonth)
+	})
+
+	t.Run("end of month with 30 days", func(t *testing.T) {
+		term := create(t, reset(t, db), monthEnd(30))
+
+		assert.Equal(t, paymentterm.PaymentTerm{ID: 1, Description: "month end", Days: 30, EndOfMonth: true, Version: 1}, term)
+	})
+
+	t.Run("end of month with 60 days", func(t *testing.T) {
+		term := create(t, reset(t, db), monthEnd(60))
+
+		assert.Equal(t, 60, term.Days)
+	})
+
+	t.Run("end of month with 90 days", func(t *testing.T) {
+		term := create(t, reset(t, db), monthEnd(90))
+
+		assert.Equal(t, 90, term.Days)
+	})
+
+	t.Run("end of month with 360 days", func(t *testing.T) {
+		term := create(t, reset(t, db), monthEnd(360))
+
+		assert.Equal(t, 360, term.Days)
+	})
+
+	t.Run("end of month with 45 days", func(t *testing.T) {
+		_, err := reset(t, db).Create(t.Context(), monthEnd(45), 0)
+
+		assertFields(t, err, field("body.days", apperr.FieldInvalid))
+	})
+
+	t.Run("45 days without end of month", func(t *testing.T) {
+		term := create(t, reset(t, db), paymentterm.Draft{Description: "45 days", Days: 45})
+
+		assert.False(t, term.EndOfMonth)
+	})
+
+	t.Run("end of month problem together with the others", func(t *testing.T) {
+		_, err := reset(t, db).Create(t.Context(), paymentterm.Draft{Days: 45, EndOfMonth: true}, 1)
+
+		assertFields(t, err,
+			field("body.description", apperr.FieldRequired),
+			field("body.days", apperr.FieldInvalid),
+			field("body.version", apperr.FieldInvalid))
+	})
+
 	t.Run("same description ignoring case", func(t *testing.T) {
 		service := reset(t, db)
 		create(t, service, thirty())
@@ -251,6 +330,40 @@ func TestUpdate(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, paymentterm.PaymentTerm{ID: term.ID, Description: "60 days", Days: 60, Version: 2}, saved)
+	})
+
+	t.Run("switches end of month on and off", func(t *testing.T) {
+		service := reset(t, db)
+		term := create(t, service, thirty())
+
+		on, onErr := service.Update(t.Context(), term.ID, monthEnd(30), term.Version)
+		off, offErr := service.Update(t.Context(), term.ID, thirty(), on.Version)
+
+		require.NoError(t, onErr)
+		require.NoError(t, offErr)
+		assert.True(t, on.EndOfMonth)
+		assert.False(t, off.EndOfMonth)
+	})
+
+	t.Run("end of month with 45 days", func(t *testing.T) {
+		service := reset(t, db)
+		term := create(t, service, monthEnd(30))
+
+		_, err := service.Update(t.Context(), term.ID, monthEnd(45), term.Version)
+
+		assertFields(t, err, field("body.days", apperr.FieldInvalid))
+	})
+
+	t.Run("switching a term of 45 days to end of month", func(t *testing.T) {
+		service := reset(t, db)
+		term := create(t, service, paymentterm.Draft{Description: "45 days", Days: 45})
+
+		_, err := service.Update(t.Context(), term.ID, monthEnd(45), term.Version)
+
+		assertFields(t, err, field("body.days", apperr.FieldInvalid))
+		kept, err := service.Get(t.Context(), term.ID)
+		require.NoError(t, err)
+		assert.Equal(t, term, kept)
 	})
 
 	t.Run("old version", func(t *testing.T) {
@@ -521,5 +634,39 @@ func TestLockUsable(t *testing.T) {
 		_, err := paymentterm.LockUsable(t.Context(), tx, 1, nil)
 
 		require.Error(t, err)
+	})
+}
+
+func TestDueDate(t *testing.T) {
+	t.Run("days without end of month", func(t *testing.T) {
+		assert.Equal(t, "2026-08-14", dueDate(t, 45, false, "2026-06-30"))
+	})
+
+	t.Run("30 days from the first of July", func(t *testing.T) {
+		assert.Equal(t, "2026-08-31", dueDate(t, 30, true, "2026-07-01"))
+	})
+
+	t.Run("30 days from the last of July", func(t *testing.T) {
+		assert.Equal(t, "2026-08-31", dueDate(t, 30, true, "2026-07-31"))
+	})
+
+	t.Run("30 days into February", func(t *testing.T) {
+		assert.Equal(t, "2027-02-28", dueDate(t, 30, true, "2027-01-31"))
+	})
+
+	t.Run("30 days into a leap February", func(t *testing.T) {
+		assert.Equal(t, "2028-02-29", dueDate(t, 30, true, "2028-01-31"))
+	})
+
+	t.Run("30 days into the next year", func(t *testing.T) {
+		assert.Equal(t, "2027-01-31", dueDate(t, 30, true, "2026-12-15"))
+	})
+
+	t.Run("0 days", func(t *testing.T) {
+		assert.Equal(t, "2026-07-31", dueDate(t, 0, true, "2026-07-10"))
+	})
+
+	t.Run("90 days", func(t *testing.T) {
+		assert.Equal(t, "2027-02-28", dueDate(t, 90, true, "2026-11-30"))
 	})
 }

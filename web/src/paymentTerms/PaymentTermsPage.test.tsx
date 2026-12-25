@@ -6,6 +6,7 @@ import type { components } from "../api/schema";
 import { i18n } from "../i18n/i18n";
 import { routes } from "../routes";
 import { testRoutes } from "../ui/testRender";
+import { termLength } from "./termLength";
 
 type PaymentTerm = components["schemas"]["PaymentTerm"];
 type Problem = components["schemas"]["Problem"];
@@ -20,6 +21,7 @@ const standard: PaymentTerm = {
   id: 1,
   description: "Trenta giorni",
   days: 30,
+  end_of_month: false,
   default: true,
   archived: false,
   version: 1,
@@ -28,6 +30,7 @@ const immediate: PaymentTerm = {
   id: 2,
   description: "Alla consegna",
   days: 0,
+  end_of_month: false,
   default: false,
   archived: false,
   version: 1,
@@ -36,6 +39,7 @@ const old: PaymentTerm = {
   id: 3,
   description: "Vecchio termine",
   days: 90,
+  end_of_month: false,
   default: false,
   archived: true,
   version: 4,
@@ -173,8 +177,8 @@ describe("PaymentTermsPage", () => {
       "Numerazioni",
     ]);
     expect(tabs[3]).toHaveAttribute("aria-current", "page");
-    expect(within(row("Trenta giorni")).getByText("30")).toBeInTheDocument();
-    expect(within(row("Alla consegna")).getByText("0")).toBeInTheDocument();
+    expect(within(row("Trenta giorni")).getByText("30 giorni")).toBeInTheDocument();
+    expect(within(row("Alla consegna")).getByText("0 giorni")).toBeInTheDocument();
     expect(within(row("Alla consegna")).getAllByText("Attivo")).not.toHaveLength(0);
     expect(
       screen.queryByRole("button", { name: "Modifica: Vecchio termine" }),
@@ -244,7 +248,7 @@ describe("PaymentTermsPage", () => {
       {
         method: "POST",
         path: "/api/v1/payment-terms",
-        body: { description: "Sessanta giorni", days: 60, version: 0 },
+        body: { description: "Sessanta giorni", days: 60, end_of_month: false, version: 0 },
       },
     ]);
   });
@@ -294,7 +298,7 @@ describe("PaymentTermsPage", () => {
       {
         method: "PUT",
         path: "/api/v1/payment-terms/2",
-        body: { description: "Alla consegna", days: 365, version: 1 },
+        body: { description: "Alla consegna", days: 365, end_of_month: false, version: 1 },
       },
     ]);
   });
@@ -435,5 +439,134 @@ describe("PaymentTermsPage", () => {
     await user.click(button("Edit: Alla consegna"));
     await screen.findByRole("dialog", { name: "Edit payment term" });
     expect(field(/^Days/)).toHaveValue("0");
+  });
+
+  const endOfMonth = (): HTMLElement => screen.getByRole("switch", { name: "Fine mese" });
+  const monthly: PaymentTerm = {
+    id: 4,
+    description: "Sessanta fine mese",
+    days: 60,
+    end_of_month: true,
+    default: false,
+    archived: false,
+    version: 2,
+  };
+  const notWholeMonths = "Con fine mese i giorni devono essere multipli di 30.";
+
+  it("creates a term that runs to the end of the month", async () => {
+    const user = await open();
+    await create(user);
+    expect(endOfMonth()).not.toBeChecked();
+    expect(endOfMonth()).toHaveAccessibleDescription(
+      "Ogni 30 giorni valgono un mese intero e la scadenza è l'ultimo giorno del mese.",
+    );
+    await user.type(description(), "Fine mese");
+    await user.type(days(), "30");
+    await user.click(endOfMonth());
+
+    await user.click(button("Salva"));
+
+    await closed();
+    expect(sent).toEqual([
+      {
+        method: "POST",
+        path: "/api/v1/payment-terms",
+        body: { description: "Fine mese", days: 30, end_of_month: true, version: 0 },
+      },
+    ]);
+  });
+
+  it("shows the stored end of month and keeps it", async () => {
+    stored = [standard, monthly];
+    const user = await open();
+    expect(within(row("Sessanta fine mese")).getByText("60 giorni fine mese")).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Scadenza" })).toBeInTheDocument();
+    await edit(user, "Sessanta fine mese");
+    expect(endOfMonth()).toBeChecked();
+    await user.type(description(), " bis");
+
+    await user.click(button("Salva"));
+
+    await closed();
+    expect(sent).toEqual([
+      {
+        method: "PUT",
+        path: "/api/v1/payment-terms/4",
+        body: { description: "Sessanta fine mese bis", days: 60, end_of_month: true, version: 2 },
+      },
+    ]);
+  });
+
+  it("refuses days that are not whole months with end of month", async () => {
+    const user = await open();
+    await create(user);
+    await user.type(description(), "Prova");
+    await user.type(days(), "45");
+    await user.click(endOfMonth());
+
+    await user.click(button("Salva"));
+
+    expect(days()).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText(notWholeMonths)).toBeInTheDocument();
+    expect(days()).toHaveFocus();
+    expect(sent).toEqual([]);
+  });
+
+  it("accepts the same days once end of month is off", async () => {
+    const user = await open();
+    await create(user);
+    await user.type(description(), "Prova");
+    await user.type(days(), "45");
+    await user.click(endOfMonth());
+    await user.click(button("Salva"));
+    expect(screen.getByText(notWholeMonths)).toBeInTheDocument();
+
+    await user.click(endOfMonth());
+
+    expect(screen.queryByText(notWholeMonths)).not.toBeInTheDocument();
+    expect(days()).not.toHaveAttribute("aria-invalid", "true");
+    await user.click(button("Salva"));
+    await closed();
+    expect(sent).toEqual([
+      {
+        method: "POST",
+        path: "/api/v1/payment-terms",
+        body: { description: "Prova", days: 45, end_of_month: false, version: 0 },
+      },
+    ]);
+  });
+
+  it("shows refused days at their field", async () => {
+    const user = await open();
+    await create(user);
+    await user.type(description(), "Prova");
+    await user.type(days(), "30");
+    refuse(UNPROCESSABLE, "validation_failed", [{ location: "body.days", code: "invalid" }]);
+
+    await user.click(button("Salva"));
+
+    await waitFor(() => {
+      expect(days()).toHaveAttribute("aria-invalid", "true");
+    });
+    expect(screen.getByText("Valore non valido.")).toBeInTheDocument();
+    expect(days()).toHaveFocus();
+  });
+
+  it("says each length in Italian", () => {
+    expect(termLength({ days: 30, end_of_month: false })).toBe("30 giorni");
+    expect(termLength({ days: 1, end_of_month: false })).toBe("1 giorno");
+    expect(termLength({ days: 0, end_of_month: false })).toBe("0 giorni");
+    expect(termLength({ days: 30, end_of_month: true })).toBe("30 giorni fine mese");
+    expect(termLength({ days: 0, end_of_month: true })).toBe("fine mese");
+  });
+
+  it("says each length in English", async () => {
+    await i18n.changeLanguage("en");
+
+    expect(termLength({ days: 30, end_of_month: false })).toBe("30 days");
+    expect(termLength({ days: 1, end_of_month: false })).toBe("1 day");
+    expect(termLength({ days: 0, end_of_month: false })).toBe("0 days");
+    expect(termLength({ days: 30, end_of_month: true })).toBe("30 days end of month");
+    expect(termLength({ days: 0, end_of_month: true })).toBe("end of month");
   });
 });

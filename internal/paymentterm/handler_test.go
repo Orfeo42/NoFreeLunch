@@ -18,8 +18,9 @@ const (
 	termsPath = "/api/v1/payment-terms"
 	termPath  = "/api/v1/payment-terms/1"
 
-	newTerm     = `{"description":"30 days","days":30,"version":0}`
-	createdTerm = `{"id":1,"description":"30 days","days":30,"default":false,"archived":false,"version":1}`
+	newTerm     = `{"description":"30 days","days":30,"end_of_month":false,"version":0}`
+	createdTerm = `{"id":1,"description":"30 days","days":30,"end_of_month":false,` +
+		`"default":false,"archived":false,"version":1}`
 )
 
 func send(t *testing.T, handler http.Handler, method, path, body string) *httptest.ResponseRecorder {
@@ -95,6 +96,38 @@ func TestRegister(t *testing.T) {
 		assert.Equal(t, http.StatusUnprocessableEntity, blank.Code)
 		assert.Contains(t, blank.Body.String(), `{"location":"body.description","code":"required"}`)
 		assert.Contains(t, beyond.Body.String(), `{"location":"body.days","code":"out_of_range"}`)
+	})
+
+	t.Run("creates and updates an end of month term", func(t *testing.T) {
+		reset(t, db)
+		monthly := strings.Replace(newTerm, `"end_of_month":false`, `"end_of_month":true`, 1)
+
+		created := send(t, handler, http.MethodPost, termsPath, monthly)
+		updated := send(t, handler, http.MethodPut, termPath, strings.Replace(newTerm, `"version":0`, `"version":1`, 1))
+
+		assert.Equal(t, http.StatusCreated, created.Code)
+		assert.Contains(t, created.Body.String(), `"end_of_month":true`)
+		assert.Contains(t, updated.Body.String(), `"end_of_month":false`)
+	})
+
+	t.Run("end of month with days that are no months", func(t *testing.T) {
+		reset(t, db)
+		testutil.CaptureLogs(t)
+		monthly := strings.Replace(newTerm, `"days":30,"end_of_month":false`, `"days":45,"end_of_month":true`, 1)
+
+		refused := send(t, handler, http.MethodPost, termsPath, monthly)
+
+		assert.Equal(t, http.StatusUnprocessableEntity, refused.Code)
+		assert.Contains(t, refused.Body.String(), `{"location":"body.days","code":"invalid"}`)
+	})
+
+	t.Run("end of month left out", func(t *testing.T) {
+		reset(t, db)
+		testutil.CaptureLogs(t)
+
+		refused := send(t, handler, http.MethodPost, termsPath, strings.Replace(newTerm, `"end_of_month":false,`, "", 1))
+
+		assert.Equal(t, http.StatusUnprocessableEntity, refused.Code)
 	})
 
 	t.Run("unknown ids", func(t *testing.T) {

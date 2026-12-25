@@ -157,7 +157,7 @@ func TestRegister(t *testing.T) {
 		unknown := send(t, handler, http.MethodGet, "/api/v1/proposed-due-date?customer_id=999&date=2026-03-10", "")
 		missing := send(t, handler, http.MethodGet, "/api/v1/proposed-due-date", "")
 
-		assert.JSONEq(t, `{"due_date":"2026-04-09","days":30,"source":"default"}`, proposed.Body.String())
+		assert.JSONEq(t, `{"due_date":"2026-04-09","days":30,"end_of_month":false,"source":"default"}`, proposed.Body.String())
 		assert.Equal(t, http.StatusNotFound, unknown.Code)
 		assert.Equal(t, http.StatusUnprocessableEntity, missing.Code)
 		assert.Contains(t, missing.Body.String(), `{"location":"query.customer_id","code":"required"}`)

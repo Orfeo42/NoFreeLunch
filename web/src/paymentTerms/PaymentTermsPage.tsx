@@ -24,6 +24,7 @@ import { useRowFocus } from "../ui/useRowFocus";
 import { wideScreen } from "../ui/wideScreen";
 import { PaymentTermDialog } from "./PaymentTermDialog";
 import { PAYMENT_TERM_LIST_KEY } from "./queryKeys";
+import { termLength } from "./termLength";
 import { usePaymentTerms } from "./usePaymentTerms";
 import layout from "../ui/DefaultableList.module.css";
 
@@ -91,8 +92,8 @@ export const PaymentTermsPage = (): JSX.Element => {
     },
     {
       accessor: "days",
-      title: t("paymentTermsPage.days"),
-      textAlign: "right",
+      title: t("paymentTermsPage.due"),
+      render: termLength,
     },
     {
       accessor: "archived",
