@@ -21,7 +21,6 @@ import type { OrderSummary } from "./order";
 import { ORDER_STATE_ACTIONS } from "./orderActions";
 import { OrderActionsMenu } from "./OrderActionsMenu";
 import { OrderFilters } from "./OrderFilters";
-import phone from "./OrdersPage.module.css";
 import { OrderStatusBadge } from "./OrderStatusBadge";
 import { useOrderRowActions } from "./useOrderRowActions";
 
@@ -97,7 +96,7 @@ export const OrdersPage = (): JSX.Element => {
       render: (order) => (
         <Stack gap={4} align="flex-start">
           <Text inherit>{order.customer_name}</Text>
-          <Text component="div" className={phone.badge} hiddenFrom="md">
+          <Text component="div" className={classes.phoneBadge} hiddenFrom="md">
             <OrderStatusBadge status={order.status} />
           </Text>
         </Stack>
@@ -143,7 +142,9 @@ export const OrdersPage = (): JSX.Element => {
         query={orders}
         columns={columns}
         rowHref={(order) => `/orders/${String(order.id)}`}
-        rowActions={(order) => <OrderActionsMenu order={order} onAction={rowActions.choose} />}
+        rowActions={(order) => (
+          <OrderActionsMenu order={order} busyId={rowActions.busyId} onAction={rowActions.choose} />
+        )}
       />
       {dialog === null ? null : (
         <ConfirmDialog
@@ -151,7 +152,7 @@ export const OrdersPage = (): JSX.Element => {
           message={dialog.confirm === null ? undefined : t(dialog.confirm.messageKey)}
           confirmLabel={t(dialog.labelKey)}
           danger={dialog.confirm?.danger}
-          busy={rowActions.busy}
+          busy={rowActions.busyId !== null}
           failure={rowActions.failure}
           onClose={rowActions.close}
           onConfirm={rowActions.confirm}

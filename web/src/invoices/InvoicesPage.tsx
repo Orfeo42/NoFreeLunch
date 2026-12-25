@@ -2,6 +2,7 @@ import { Anchor, Button, Group, Stack, Text } from "@mantine/core";
 import { useDocumentTitle } from "@mantine/hooks";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { IconFileInvoice, IconPlus } from "@tabler/icons-react";
+import clsx from "clsx";
 import type { DataTableColumn } from "mantine-datatable";
 import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
@@ -136,7 +137,7 @@ export const InvoicesPage = (): JSX.Element => {
             {orderLink(invoice, (number) => t("ordersPage.name", { number }))}
           </Text>
           {invoice.status === "draft" ? null : (
-            <Text component="div" className={phone.badge} hiddenFrom="md">
+            <Text component="div" className={clsx(phone.badge, classes.phoneBadge)} hiddenFrom="md">
               {invoice.payment_status === null ? (
                 <InvoiceStatusBadge status={invoice.status} />
               ) : (

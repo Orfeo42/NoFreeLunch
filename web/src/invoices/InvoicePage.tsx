@@ -156,7 +156,7 @@ const CreditDraft = ({ creditedId, ...props }: Props & { creditedId: number }): 
             </>
           );
         }
-        if (props.invoice.id !== 0 && invoice.status === "cancelled") {
+        if (props.invoice.actions.includes("delete") && !props.invoice.actions.includes("edit")) {
           return <OrphanCreditDraft invoice={props.invoice} credited={invoice} />;
         }
         return (
@@ -215,10 +215,12 @@ const InvoiceRecord = ({
   query: UseQueryResult<Invoice>;
   rates: UseQueryResult<{ items: VatRate[] }>;
 }): JSX.Element => {
-  const [drafted] = useState(invoice.status === "draft");
+  const draft =
+    invoice.id === 0 || invoice.actions.includes("edit") || invoice.actions.includes("delete");
+  const [drafted] = useState(draft);
   const [unsaved, setUnsaved] = useState(false);
 
-  return invoice.status === "draft" || unsaved ? (
+  return draft || unsaved ? (
     <QueryState query={rates}>
       {(list) => (
         <Draft invoice={invoice} query={query} rates={list.items} onUnsavedChange={setUnsaved} />

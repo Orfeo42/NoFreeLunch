@@ -14,8 +14,15 @@ import { useRowDialog } from "./useRowDialog";
 
 const FAILED = 500;
 
-const server = { load: vi.fn<() => Promise<string>>(), list: vi.fn<() => Promise<number>>() };
-const clicked = vi.fn();
+type Loaded = { status: string; payment_status?: string | null; name: string };
+
+const server = { load: vi.fn<() => Promise<Loaded>>(), list: vi.fn<() => Promise<number>>() };
+
+const loaded = (change: Partial<Loaded> = {}): Loaded => ({
+  status: "open",
+  name: "Voce",
+  ...change,
+});
 
 const Items = ({ id, onAction }: { id: number; onAction: () => void }): JSX.Element => {
   const query = useQuery({
@@ -26,7 +33,7 @@ const Items = ({ id, onAction }: { id: number; onAction: () => void }): JSX.Elem
 
   return (
     <RowMenuState query={query} goneText="Sparito">
-      {(record) => <Menu.Item onClick={onAction}>{record}</Menu.Item>}
+      {(record) => <Menu.Item onClick={onAction}>{record.name}</Menu.Item>}
     </RowMenuState>
   );
 };
@@ -39,26 +46,21 @@ const Rows = (): JSX.Element => {
   return (
     <main tabIndex={-1}>
       {ids.map((id) => (
-        <div
+        <RowActionsMenu
           key={id}
-          onClick={() => {
-            clicked();
-          }}
+          shown={{ status: "open" }}
+          id={id}
+          label={`Azioni ${String(id)}`}
+          listKey={["list"]}
+          recordQueryKey={["record", id]}
         >
-          <RowActionsMenu
+          <Items
             id={id}
-            label={`Azioni ${String(id)}`}
-            listKey={["list"]}
-            recordQueryKey={["record", id]}
-          >
-            <Items
-              id={id}
-              onAction={() => {
-                open(id, "edit");
-              }}
-            />
-          </RowActionsMenu>
-        </div>
+            onAction={() => {
+              open(id, "edit");
+            }}
+          />
+        </RowActionsMenu>
       ))}
       {opened === null ? null : (
         <>
@@ -94,9 +96,8 @@ const openMenu = async (user: UserEvent, id: number): Promise<void> => {
 };
 
 beforeEach(() => {
-  server.load.mockReset().mockResolvedValue("Voce");
+  server.load.mockReset().mockResolvedValue(loaded());
   server.list.mockReset().mockResolvedValue(1);
-  clicked.mockReset();
 });
 
 describe("RowActionsMenu", () => {
@@ -113,7 +114,7 @@ describe("RowActionsMenu", () => {
 
   it("shows that it is loading", async () => {
     const user = userEvent.setup();
-    server.load.mockReturnValue(new Promise<string>(() => undefined));
+    server.load.mockReturnValue(new Promise<Loaded>(() => undefined));
     testRender(<Rows />);
 
     await openMenu(user, 1);
@@ -167,14 +168,36 @@ describe("RowActionsMenu", () => {
     expect(server.list).toHaveBeenCalledOnce();
   });
 
-  it("keeps its clicks away from the row", async () => {
+  it.each<[string, Partial<Loaded>]>([
+    ["status", { status: "closed" }],
+    ["payment status", { payment_status: "paid" }],
+  ])("reads the list again when the record has another %s than the row", async (_name, change) => {
     const user = userEvent.setup();
+    server.load.mockResolvedValue(loaded(change));
     testRender(<Rows />);
     await openMenu(user, 1);
+    await screen.findByRole("menuitem", { name: "Voce" });
+    expect(server.list).toHaveBeenCalledOnce();
 
-    await user.click(await screen.findByRole("menuitem", { name: "Voce" }));
+    await user.keyboard("{Escape}");
 
-    expect(clicked).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(server.list).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("only closes on a click beside the open menu", async () => {
+    const user = userEvent.setup();
+    const { container } = testRender(<Rows />);
+    await openMenu(user, 1);
+    const overlay = container.querySelector(".mantine-Menu-overlay");
+    expect(overlay).not.toBeNull();
+
+    await user.click(overlay ?? document.body);
+
+    await waitFor(() => {
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    });
   });
 
   it("gives the focus back to the button of the row when a dialog closes", async () => {

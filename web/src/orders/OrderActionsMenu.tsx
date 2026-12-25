@@ -17,10 +17,11 @@ const MENU_ORDER = ["close", "cancel", "reopen"] as const;
 
 type Props = {
   order: OrderSummary;
+  busyId: number | null;
   onAction: (id: number, action: OrderStateAction) => void;
 };
 
-const OrderMenuItems = ({ order: { id }, onAction }: Props): JSX.Element => {
+const OrderMenuItems = ({ order: { id }, busyId, onAction }: Props): JSX.Element => {
   const { t } = useTranslation();
   const query = useQuery({
     queryKey: recordKey(ORDERS_KEY, String(id)),
@@ -46,6 +47,7 @@ const OrderMenuItems = ({ order: { id }, onAction }: Props): JSX.Element => {
             {changes.map((action) => (
               <Menu.Item
                 key={action}
+                disabled={busyId !== null}
                 c={ORDER_STATE_ACTIONS[action].confirm?.danger === true ? DANGER : undefined}
                 onClick={() => {
                   onAction(id, action);
@@ -61,7 +63,7 @@ const OrderMenuItems = ({ order: { id }, onAction }: Props): JSX.Element => {
   );
 };
 
-export const OrderActionsMenu = ({ order, onAction }: Props): JSX.Element => {
+export const OrderActionsMenu = ({ order, busyId, onAction }: Props): JSX.Element => {
   const { t } = useTranslation();
 
   return (
@@ -70,8 +72,10 @@ export const OrderActionsMenu = ({ order, onAction }: Props): JSX.Element => {
       label={t("ordersPage.rowActions", { number: orderNumber(order) })}
       listKey={ORDER_LIST_KEY}
       recordQueryKey={recordKey(ORDERS_KEY, String(order.id))}
+      shown={{ status: order.status }}
+      busy={busyId === order.id}
     >
-      <OrderMenuItems order={order} onAction={onAction} />
+      <OrderMenuItems order={order} busyId={busyId} onAction={onAction} />
     </RowActionsMenu>
   );
 };

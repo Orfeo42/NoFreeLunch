@@ -12,7 +12,7 @@ import type { OrderStateAction } from "./orderActions";
 
 type OrderRowActions = {
   opened: { id: number; action: OrderStateAction } | null;
-  busy: boolean;
+  busyId: number | null;
   failure: string | null;
   choose: (id: number, action: OrderStateAction) => void;
   confirm: () => void;
@@ -41,12 +41,9 @@ export const useOrderRowActions = (): OrderRowActions => {
 
   return {
     opened,
-    busy: change.isPending,
+    busyId: change.isPending ? change.variables.id : null,
     failure: change.error === null ? null : errorMessage(change.error),
     choose: (id, action) => {
-      if (change.isPending) {
-        return;
-      }
       change.reset();
       if (ORDER_STATE_ACTIONS[action].confirm === null) {
         change.mutate({ id, action });

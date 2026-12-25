@@ -13,6 +13,10 @@
     padding-inline: calc(var(--mantine-spacing-xs) / 2);
   }
 
+  .table td.actions {
+    padding-inline: 0;
+  }
+
   .table :global(.mantine-datatable-header-cell-sortable-text) {
     white-space: normal;
   }

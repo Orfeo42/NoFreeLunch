@@ -797,10 +797,21 @@ describe("what is left of the invoice", () => {
     );
   });
 
+  it("only deletes a draft that the server only lets delete", async () => {
+    server.records[20] = draft({ actions: ["delete"] });
+    testRoutes(routes, "/invoices/20");
+
+    expect(await screen.findByRole("button", { name: "Elimina bozza" })).toBeInTheDocument();
+    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Emetti nota di credito" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("only deletes a draft whose invoice was cancelled", async () => {
     const user = userEvent.setup();
     server.records[7] = issuedInvoice({ status: "cancelled", actions: [] });
-    server.records[20] = draft();
+    server.records[20] = draft({ actions: ["delete"] });
     server.creditable = {
       remaining_cents: 0,
       lines: [creditableLine(1, 0), creditableLine(2, 0)],

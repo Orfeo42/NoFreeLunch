@@ -8,6 +8,7 @@ import { testRoutes } from "../ui/testRender";
 import { NEW_ORDER } from "./order";
 import type { Order, OrderSummary } from "./order";
 
+const NOT_FOUND = 404;
 const CONFLICT = 409;
 
 const record = (change: Partial<Order> = {}): Order => ({
@@ -38,6 +39,10 @@ const summarize = (order: Order): OrderSummary => ({
 
 const server = {
   order: record(),
+  others: [] as Order[],
+  shown: null as OrderSummary["status"] | null,
+  gone: false,
+  held: null as Promise<void> | null,
   lists: [] as string[],
   sent: [] as string[],
   write: null as (() => Response) | null,
@@ -49,11 +54,12 @@ const AFTER = {
   reopen: { status: "open", actions: ["cancel", "edit", "invoice"] },
 } satisfies Record<string, Pick<Order, "status" | "actions">>;
 
-const respond = (request: Request): Response => {
+const respond = async (request: Request): Promise<Response> => {
   const url = new URL(request.url);
   const path = url.pathname.replace("/api/v1/", "");
   if (request.method === "POST") {
     server.sent.push(path);
+    await server.held;
     if (server.write !== null) {
       return server.write();
     }
@@ -68,12 +74,19 @@ const respond = (request: Request): Response => {
   if (path === "orders") {
     server.lists.push(url.search);
     const status = url.searchParams.get("status");
-    const items =
-      status === "all" || status === server.order.status ? [summarize(server.order)] : [];
+    const items = [server.order, ...server.others]
+      .filter((order) => status === "all" || status === order.status)
+      .map((order) => ({ ...summarize(order), status: server.shown ?? order.status }));
     return Response.json({ items, total: items.length });
   }
-  if (path === "orders/4") {
-    return Response.json(server.order);
+  const id = /^orders\/(\d+)$/.exec(path)?.[1];
+  if (id !== undefined) {
+    return server.gone
+      ? Response.json(
+          { title: "x", status: NOT_FOUND, code: "not_found", errors: null },
+          { status: NOT_FOUND },
+        )
+      : Response.json([server.order, ...server.others].find((order) => order.id === Number(id)));
   }
   if (path === "customers") {
     return Response.json({ items: [], total: 0 });
@@ -84,6 +97,10 @@ const respond = (request: Request): Response => {
 beforeEach(async () => {
   await i18n.changeLanguage("it");
   server.order = record();
+  server.others = [];
+  server.shown = null;
+  server.gone = false;
+  server.held = null;
   server.lists = [];
   server.sent = [];
   server.write = null;
@@ -91,7 +108,7 @@ beforeEach(async () => {
     if (!(input instanceof Request)) {
       throw new TypeError("unexpected input");
     }
-    return Promise.resolve(respond(input));
+    return respond(input);
   });
 });
 
@@ -149,6 +166,72 @@ describe("menu of an order", () => {
         .getAllByRole("menuitem")
         .map((item) => item.textContent),
     ).toEqual(expected);
+  });
+
+  it("shows the items of an order changed by somebody else and reads the list again", async () => {
+    const user = userEvent.setup();
+    server.order = record({ status: "closed", actions: ["reopen"] });
+    server.shown = "open";
+    await openList();
+    const reads = server.lists.length;
+
+    const menu = await openMenu(user);
+
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Apri", "Riapri ordine"]);
+    expect(server.lists).toHaveLength(reads);
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(server.lists.length).toBeGreaterThan(reads);
+    });
+  });
+
+  it("says that the order no longer exists and reads the list again", async () => {
+    const user = userEvent.setup();
+    server.gone = true;
+    await openList();
+    const reads = server.lists.length;
+
+    const menu = await openMenu(user);
+
+    expect(await within(menu).findByRole("alert")).toHaveTextContent("L'ordine non esiste più.");
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(server.lists.length).toBeGreaterThan(reads);
+    });
+  });
+
+  it("shows the running action and disables the changes of the other orders", async () => {
+    const user = userEvent.setup();
+    let release = (): void => undefined;
+    server.held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.order = record({ status: "closed", actions: ["reopen"] });
+    server.others = [record({ id: 6, number: 7 })];
+    await openList();
+
+    await choose(user, "Riapri ordine");
+
+    expect(trigger()).toHaveAttribute("aria-busy", "true");
+    expect(trigger()).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Azioni per l'ordine 7/2026" }));
+    const other = await screen.findByRole("menu");
+    const cancel = await within(other).findByRole("menuitem", { name: "Annulla ordine" });
+    expect(cancel).toBeDisabled();
+    expect(within(other).getByRole("menuitem", { name: "Modifica" })).toBeEnabled();
+
+    release();
+
+    await waitFor(() => {
+      expect(cancel).toBeEnabled();
+    });
+    expect(await screen.findByText("Ordine 5/2026 riaperto.")).toBeInTheDocument();
+    expect(trigger()).not.toHaveAttribute("aria-busy");
+    expect(server.sent).toEqual(["orders/4/reopen"]);
   });
 
   it("links to the order and to its invoice", async () => {

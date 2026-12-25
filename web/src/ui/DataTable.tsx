@@ -6,7 +6,7 @@ import type {
   DataTablePaginationProps,
   DataTableSortProps,
 } from "mantine-datatable";
-import type { JSX, KeyboardEvent, ReactNode } from "react";
+import type { JSX, KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import classes from "./DataTable.module.css";
@@ -66,6 +66,15 @@ export const DataTable = <T extends { id: string | number }>({
             accessor: "rowLink",
             title: <VisuallyHidden>{t("table.actions")}</VisuallyHidden>,
             textAlign: "right",
+            cellsClassName: rowActions === undefined ? undefined : classes.actions,
+            customCellAttributes:
+              rowActions === undefined
+                ? undefined
+                : () => ({
+                    onClick: (event: MouseEvent) => {
+                      event.stopPropagation();
+                    },
+                  }),
             render: (record, index) =>
               rowActions === undefined ? (
                 <ActionIcon

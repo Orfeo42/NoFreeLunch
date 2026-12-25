@@ -83,6 +83,7 @@ const server = {
   sent: [] as { method: string; path: string; body: unknown }[],
   write: null as (() => Response) | null,
   readFails: null as number | null,
+  shown: {} as Partial<InvoiceSummary>,
 };
 
 const problem = (status: number, code: string): Response =>
@@ -136,7 +137,7 @@ const respond = async (request: Request): Promise<Response> => {
     const items = server.records
       .filter((item) => status === null || item.status === status)
       .filter((item) => item.kind === (url.searchParams.get("kind") ?? item.kind))
-      .map(summarize);
+      .map((item) => ({ ...summarize(item), ...server.shown }));
     return Response.json({ items, total: items.length, gross_cents: 0, owed_cents: 0 });
   }
   const id = /^invoices\/(\d+)$/.exec(path)?.[1];
@@ -184,6 +185,7 @@ beforeEach(async () => {
   server.sent = [];
   server.write = null;
   server.readFails = null;
+  server.shown = {};
   vi.mocked(fetch).mockImplementation((input) => {
     if (!(input instanceof Request)) {
       throw new TypeError("unexpected input");
@@ -385,6 +387,39 @@ describe("menu of an invoice", () => {
     await user.click(within(menu).getByRole("menuitem", { name: "Riprova" }));
 
     expect(await within(menu).findByRole("menuitem", { name: "Apri" })).toBeInTheDocument();
+  });
+
+  it.each<[string, Invoice, Partial<InvoiceSummary>, string, string[]]>([
+    [
+      "issued since",
+      record({ actions: ["cancel"] }),
+      { status: "draft", payment_status: null },
+      NAME,
+      ["Apri", "Annulla fattura"],
+    ],
+    [
+      "paid since",
+      record({ payment_status: "paid", actions: ["create_credit_note"] }),
+      { payment_status: "unpaid" },
+      NAME,
+      ["Apri", "Crea nota di credito"],
+    ],
+  ])("shows the items of a document %s and reads the list again", async (...args) => {
+    const [, invoice, shown, name, expected] = args;
+    const user = userEvent.setup();
+    server.records = [invoice];
+    server.shown = shown;
+    await openList();
+    const reads = server.lists.length;
+
+    const menu = await openMenu(user, name);
+
+    expect(items(menu)).toEqual(expected);
+    expect(server.lists).toHaveLength(reads);
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(server.lists.length).toBeGreaterThan(reads);
+    });
   });
 
   it("says that the document no longer exists and refreshes the list", async () => {

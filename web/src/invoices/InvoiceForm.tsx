@@ -27,7 +27,6 @@ import { DocumentTotals } from "../documents/DocumentTotals";
 import { useDocumentForm } from "../documents/useDocumentForm";
 import { useDocumentTotals } from "../documents/useDocumentTotals";
 import { useRefreshDocuments } from "../documents/useRefreshDocuments";
-import { useStoreDocument } from "../documents/useStoreDocument";
 import { i18n } from "../i18n/i18n";
 import { orderNumber } from "../orders/order";
 import type { Order } from "../orders/order";
@@ -138,7 +137,6 @@ export const InvoiceForm = ({
     return customer > 0 ? String(customer) : "";
   });
   const refresh = useRefreshDocuments();
-  const store = useStoreDocument(INVOICES_KEY);
 
   const returnable = useMemo(
     () =>
@@ -580,7 +578,7 @@ export const InvoiceForm = ({
             }}
             onIssued={async (issued) => {
               await state.adopt(issued);
-              await store(issued);
+              refresh();
               announce(
                 t(creditNote ? "creditNotes.issueDone" : "issueInvoice.done", {
                   number: invoiceNumber(issued),

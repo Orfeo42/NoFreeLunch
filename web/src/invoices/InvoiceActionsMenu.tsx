@@ -137,6 +137,7 @@ export const InvoiceActionsMenu = ({ invoice, onAction }: Props): JSX.Element =>
       label={label}
       listKey={INVOICE_LIST_KEY}
       recordQueryKey={recordKey(INVOICES_KEY, String(invoice.id))}
+      shown={{ status: invoice.status, payment_status: invoice.payment_status }}
     >
       <InvoiceMenuItems invoice={invoice} onAction={onAction} />
     </RowActionsMenu>

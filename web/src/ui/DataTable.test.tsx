@@ -140,6 +140,29 @@ describe("DataTable", () => {
     expect(router.state.location.pathname).toBe("/rows/2");
   });
 
+  it.each(["button", "cell"])("does not open the row from the actions %s", async (target) => {
+    const user = userEvent.setup();
+    const { router } = testRoutes([
+      {
+        path: "/",
+        element: (
+          <DataTable
+            {...BASE}
+            rowHref={(row) => `/rows/${String(row.id)}`}
+            rowActions={(row) => <button type="button">Azioni {row.name}</button>}
+          />
+        ),
+      },
+      { path: "/rows/:id", element: <p>Dettaglio</p> },
+    ]);
+    const button = screen.getByRole("button", { name: "Azioni Alfa" });
+
+    await user.click(target === "button" ? button : (button.closest("td") ?? document.body));
+
+    expect(router.state.location.pathname).toBe("/");
+    expect(screen.queryByRole("link", { name: "Apri la riga 2" })).not.toBeInTheDocument();
+  });
+
   it("has no paging footer when the list is not paged", () => {
     testRender(
       <DataTable columns={COLUMNS} records={RECORDS} loading={false} emptyText="Nessuna voce" />,
