@@ -1,0 +1,26 @@
+.status > * {
+  min-width: max-content;
+}
+
+@media (max-width: $mantine-breakpoint-md) {
+  .actions > * {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .actions button {
+    height: auto;
+    min-height: var(--button-height);
+    padding-block: calc(var(--mantine-spacing-xs) / 2);
+  }
+
+  .actions button :global(.mantine-Button-label) {
+    white-space: normal;
+  }
+}
+
+@media (min-width: $mantine-breakpoint-md) {
+  .actions > * {
+    flex-wrap: nowrap;
+  }
+}

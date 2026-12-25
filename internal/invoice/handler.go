@@ -18,7 +18,6 @@ const (
 	proposedDuePath = "/proposed-due-date"
 	issuePath       = "/invoices/{id}/issue"
 	cancelPath      = "/invoices/{id}/cancel"
-	nextNumberPath  = "/next-invoice-number"
 	shortagesPath   = "/invoices/{id}/stock-shortages"
 	paymentsPath    = "/invoices/{id}/payments"
 	reversalPath    = "/payments/{id}/reverse"
@@ -117,8 +116,9 @@ type proposedDueOutput struct {
 }
 
 type issueInvoiceBody struct {
-	Number  int64 `json:"number" minimum:"1" maximum:"999999999"`
-	Version int64 `json:"version" minimum:"1"`
+	Number      int64 `json:"number" minimum:"1" maximum:"999999999"`
+	NumberingID int64 `json:"numbering_id"`
+	Version     int64 `json:"version" minimum:"1"`
 }
 
 type cancelInvoiceBody struct {
@@ -175,16 +175,6 @@ type creditableOutput struct {
 
 type balanceOutput struct {
 	Body CustomerBalance
-}
-
-type nextNumberInput struct {
-	Year int64 `query:"year" required:"true" minimum:"2000" maximum:"2100"`
-}
-
-type nextInvoiceNumber NextNumber
-
-type nextNumberOutput struct {
-	Body nextInvoiceNumber
 }
 
 func (Invoice) TransformSchema(_ huma.Registry, schema *huma.Schema) *huma.Schema {
@@ -247,6 +237,7 @@ func (s *Service) Register(api huma.API) {
 	s.registerIssuing(api)
 	s.registerPayments(api)
 	s.registerCredits(api)
+	s.registerNumberings(api)
 }
 
 func (s *Service) registerCredits(api huma.API) {
@@ -330,7 +321,8 @@ func (s *Service) registerRecord(api huma.API) {
 func (s *Service) registerIssuing(api huma.API) {
 	httpapi.Register(api, huma.Operation{OperationID: "issue-invoice", Method: http.MethodPost, Path: issuePath},
 		func(ctx context.Context, input *issueInput) (*invoiceOutput, error) {
-			issued, err := s.Issue(ctx, input.ID, input.Body.Number, input.Body.Version)
+			issued, err := s.Issue(ctx, input.ID,
+				IssueNumber{Number: input.Body.Number, NumberingID: input.Body.NumberingID}, input.Body.Version)
 			if err != nil {
 				return nil, err
 			}
@@ -344,15 +336,6 @@ func (s *Service) registerIssuing(api huma.API) {
 			}
 			return &invoiceOutput{Body: cancelled}, nil
 		})
-	httpapi.Register(api, huma.Operation{
-		OperationID: "get-next-invoice-number", Method: http.MethodGet, Path: nextNumberPath,
-	}, func(ctx context.Context, input *nextNumberInput) (*nextNumberOutput, error) {
-		next, err := s.NextNumber(ctx, input.Year)
-		if err != nil {
-			return nil, err
-		}
-		return &nextNumberOutput{Body: nextInvoiceNumber(next)}, nil
-	})
 	httpapi.Register(api, huma.Operation{
 		OperationID: "list-stock-shortages", Method: http.MethodGet, Path: shortagesPath,
 	}, func(ctx context.Context, input *idInput) (*shortagesOutput, error) {

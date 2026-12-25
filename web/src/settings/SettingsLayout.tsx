@@ -14,6 +14,7 @@ const TABS: readonly Tab[] = [
   { key: "general", path: "/settings" },
   { key: "company", path: "/settings/company" },
   { key: "vatRates", path: "/settings/vat-rates" },
+  { key: "numberings", path: "/settings/numberings" },
 ];
 
 export const SettingsLayout = (): JSX.Element => {

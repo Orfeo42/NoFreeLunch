@@ -10,6 +10,7 @@ import (
 
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
 	"github.com/Orfeo42/NoFreeLunch/internal/check"
+	"github.com/Orfeo42/NoFreeLunch/internal/company"
 	"github.com/Orfeo42/NoFreeLunch/internal/customer"
 	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
 	"github.com/Orfeo42/NoFreeLunch/internal/invoice"
@@ -30,6 +31,28 @@ func saleInvoice(t *testing.T, db *sqlx.DB, service *stock.Service, productID in
 		Create(t.Context(), billed(buyer.ID, nil, nil, productID), 0)
 	require.NoError(t, err)
 	return created.ID
+}
+
+func issueNumbered(t *testing.T, db *sqlx.DB, service *stock.Service, made invoice.Draft, number,
+	numberingID int64,
+) {
+	t.Helper()
+	address := check.Address{Street: "Via Esempio 1", PostalCode: "00100", City: "Roma", Country: "IT"}
+	execute(t, db, "TRUNCATE company_profile, company_logo")
+	require.NoError(t, company.NewService(db, nil).Update(t.Context(), company.Profile{
+		Name: "Example Seller", VATNumber: "12345678903", Address: address,
+	}, 0))
+	customers := customer.NewService(db)
+	buyer, err := customers.Create(t.Context(), customer.Details{
+		Kind: customer.KindPerson, Name: "Buyer Example", TaxCode: "RSSMRA80A01H501U", Address: address,
+	}, 0)
+	require.NoError(t, err)
+	made.CustomerID = buyer.ID
+	invoices := invoice.NewService(db, customers, settings.NewService(db), service)
+	created, err := invoices.Create(t.Context(), made, 0)
+	require.NoError(t, err)
+	_, err = invoices.Issue(t.Context(), created.ID, invoice.IssueNumber{Number: number, NumberingID: numberingID}, 1)
+	require.NoError(t, err)
 }
 
 func sell(t *testing.T, db *sqlx.DB, service *stock.Service, invoiceID int64, lines ...stock.SaleLine) error {
@@ -108,6 +131,21 @@ func TestSale(t *testing.T) {
 		assert.Equal(t, &first, page.Items[0].InvoiceID)
 	})
 
+	t.Run("shows the mark of the invoice", func(t *testing.T) {
+		service := reset(t, db)
+		id := add(t, db, "A", "Alpha", "")
+		issueNumbered(t, db, service, billed(0, nil, nil, id), 12, 1)
+		issueNumbered(t, db, service, billed(0, nil, nil, id), 12, 3)
+
+		page, err := service.Movements(t.Context(), id, httpapi.Paging{Page: 1, PageSize: pageSize})
+
+		require.NoError(t, err)
+		assert.Equal(t, stock.KindSale, page.Items[0].Kind)
+		assert.Equal(t, new(int64(12)), page.Items[0].InvoiceNumber)
+		assert.Equal(t, "bis", page.Items[0].InvoiceNumberMark)
+		assert.Empty(t, page.Items[1].InvoiceNumberMark)
+	})
+
 	t.Run("reversing an invoice without sales records nothing", func(t *testing.T) {
 		service := reset(t, db)
 
@@ -166,6 +204,22 @@ func TestReturn(t *testing.T) {
 		assert.Equal(t, "-2", page.Items[0].Quantity.String())
 		assert.Equal(t, today, page.Items[0].Date)
 		assert.Equal(t, stock.KindReturn, page.Items[1].Kind)
+	})
+
+	t.Run("shows the mark of the credit note", func(t *testing.T) {
+		service := reset(t, db)
+		id := add(t, db, "A", "Alpha", "")
+		note := billed(0, nil, nil, id)
+		note.Kind, note.DueDate = invoice.KindCreditNote, nil
+		note.Lines[0].Returned = true
+
+		issueNumbered(t, db, service, note, 1, 2)
+
+		page, err := service.Movements(t.Context(), id, httpapi.Paging{Page: 1, PageSize: pageSize})
+		require.NoError(t, err)
+		assert.Equal(t, stock.KindReturn, page.Items[0].Kind)
+		assert.Equal(t, new(int64(1)), page.Items[0].InvoiceNumber)
+		assert.Equal(t, "E", page.Items[0].InvoiceNumberMark)
 	})
 
 	t.Run("refuses to take out what is gone", func(t *testing.T) {

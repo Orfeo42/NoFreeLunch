@@ -137,6 +137,7 @@ const server = {
   records: {} as Record<number, Invoice>,
   summaries: [] as InvoiceSummary[],
   credit: 0,
+  defaultNumbering: 1,
   queries: [] as string[],
   reads: [] as string[],
   sent: [] as { path: string; body: unknown }[],
@@ -213,8 +214,21 @@ const respond = async (request: Request): Promise<Response> => {
   if (path === "customers") {
     return Response.json({ items: [], total: 0 });
   }
-  if (path === "next-invoice-number") {
-    return Response.json({ number: 14, year: 2026 });
+  if (path === "numberings") {
+    return Response.json({
+      year: 2026,
+      items: [
+        { id: 1, mark: "", next_number: 14 },
+        { id: 2, mark: "E", next_number: 3 },
+      ].map((item) => ({
+        ...item,
+        description: "",
+        default: item.id === server.defaultNumbering,
+        archived: false,
+        used: true,
+        version: 1,
+      })),
+    });
   }
   if (path === "document-totals") {
     return Response.json({
@@ -243,6 +257,7 @@ beforeEach(async () => {
   };
   server.summaries = [];
   server.credit = 0;
+  server.defaultNumbering = 1;
   server.queries = [];
   server.reads = [];
   server.sent = [];
@@ -984,5 +999,49 @@ describe("imported documents and marked numbers", () => {
     const [undated, dated] = within(select).getAllByRole("option");
     expect(undated).toHaveTextContent(/^8\/E\/2026 · 3,00\s€$/);
     expect(dated).toHaveTextContent(/^10\/2026 · 9,00\s€ · 09\/04\/2026$/);
+  });
+});
+
+describe("numbering of a credit note", () => {
+  it("issues with the chosen numbering", async () => {
+    const user = userEvent.setup();
+    server.records[20] = creditNote({ id: 20, status: "draft", number: null, year: null });
+    testRoutes(routes, "/invoices/20");
+    await screen.findByRole("form", { name: "Scheda fattura" });
+    await user.click(button("Emetti nota di credito"));
+    const dialog = screen.getByRole("dialog", { name: "Emettere la nota di credito?" });
+    await waitFor(() => {
+      expect(within(dialog).getByRole("textbox", { name: "Numero" })).toHaveValue("14");
+    });
+
+    await user.selectOptions(within(dialog).getByRole("combobox", { name: "Numerazione" }), "2");
+    await user.click(within(dialog).getByRole("button", { name: "Emetti nota di credito" }));
+
+    await waitFor(() => {
+      expect(server.sent).toEqual([
+        { path: "invoices/20/issue", body: { number: 3, numbering_id: 2, version: 2 } },
+      ]);
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+  });
+});
+
+describe("default numbering of a credit note", () => {
+  it("preselects a default that is not the normal one", async () => {
+    const user = userEvent.setup();
+    server.defaultNumbering = 2;
+    server.records[20] = creditNote({ id: 20, status: "draft", number: null, year: null });
+    testRoutes(routes, "/invoices/20");
+    await screen.findByRole("form", { name: "Scheda fattura" });
+
+    await user.click(button("Emetti nota di credito"));
+    const dialog = screen.getByRole("dialog", { name: "Emettere la nota di credito?" });
+
+    await waitFor(() => {
+      expect(within(dialog).getByRole("textbox", { name: "Numero" })).toHaveValue("3");
+    });
+    expect(within(dialog).getByRole("combobox", { name: "Numerazione" })).toHaveValue("2");
   });
 });

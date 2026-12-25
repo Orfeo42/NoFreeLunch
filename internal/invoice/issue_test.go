@@ -35,6 +35,10 @@ const (
 	truncateSeller = "TRUNCATE company_profile, company_logo, settings, setting_changes"
 	forbidNegative = "INSERT INTO settings (key, value) VALUES ('allow_negative_stock', 'false')"
 	countMovements = "SELECT count(*) FROM stock_movements WHERE kind <> 'load'"
+
+	normalNumbering = int64(1)
+	eNumbering      = int64(2)
+	bisNumbering    = int64(3)
 )
 
 func address(country string) check.Address {
@@ -97,9 +101,18 @@ func movements(t *testing.T, db *sqlx.DB) int {
 	return count
 }
 
+func normal(number int64) invoice.IssueNumber {
+	return invoice.IssueNumber{Number: number, NumberingID: normalNumbering}
+}
+
+func nextNormal(t *testing.T, service *invoice.Service) int64 {
+	t.Helper()
+	return numbering(t, service, normalNumbering).NextNumber
+}
+
 func issue(t *testing.T, service *invoice.Service, id, number int64) invoice.Invoice {
 	t.Helper()
-	issued, err := service.Issue(t.Context(), id, number, 1)
+	issued, err := service.Issue(t.Context(), id, normal(number), 1)
 	require.NoError(t, err)
 	return issued
 }
@@ -209,8 +222,14 @@ func TestIssue(t *testing.T) {
 		second := create(t, service, draft(selling(stocked, "1")))
 
 		failures := together(
-			func() error { _, err := service.Issue(t.Context(), first.ID, 1, 1); return err },
-			func() error { _, err := service.Issue(t.Context(), second.ID, 1, 1); return err },
+			func() error {
+				_, err := service.Issue(t.Context(), first.ID, normal(1), 1)
+				return err
+			},
+			func() error {
+				_, err := service.Issue(t.Context(), second.ID, normal(1), 1)
+				return err
+			},
 		)
 
 		require.NoError(t, failures[1])
@@ -225,8 +244,14 @@ func TestIssue(t *testing.T) {
 		created := create(t, service, draft(selling(stocked, "1")))
 
 		failures := together(
-			func() error { _, err := service.Issue(t.Context(), created.ID, 1, 1); return err },
-			func() error { _, err := service.Issue(t.Context(), created.ID, 2, 1); return err },
+			func() error {
+				_, err := service.Issue(t.Context(), created.ID, normal(1), 1)
+				return err
+			},
+			func() error {
+				_, err := service.Issue(t.Context(), created.ID, normal(2), 1)
+				return err
+			},
 		)
 
 		require.NoError(t, failures[1])
@@ -243,8 +268,14 @@ func TestIssue(t *testing.T) {
 		second := create(t, service, draft(selling(stocked, "6")))
 
 		failures := together(
-			func() error { _, err := service.Issue(t.Context(), first.ID, 1, 1); return err },
-			func() error { _, err := service.Issue(t.Context(), second.ID, 2, 1); return err },
+			func() error {
+				_, err := service.Issue(t.Context(), first.ID, normal(1), 1)
+				return err
+			},
+			func() error {
+				_, err := service.Issue(t.Context(), second.ID, normal(2), 1)
+				return err
+			},
 		)
 
 		require.NoError(t, failures[1])
@@ -258,7 +289,7 @@ func TestIssue(t *testing.T) {
 		execute(t, db, forbidNegative)
 		created := create(t, service, draft(free("1"), selling(stocked, "2")))
 
-		_, err := service.Issue(t.Context(), created.ID, 1, 1)
+		_, err := service.Issue(t.Context(), created.ID, normal(1), 1)
 
 		assertFields(t, err, field("lines[1].quantity", apperr.FieldStockTooLow))
 		assertStillDraft(t, service, db, created)
@@ -280,7 +311,7 @@ func TestIssue(t *testing.T) {
 		stocked := addStocked(t, db, "10")
 		created := create(t, service, draft(selling(stocked, "1")))
 
-		_, err := service.Issue(t.Context(), created.ID, 1, 1)
+		_, err := service.Issue(t.Context(), created.ID, normal(1), 1)
 
 		assertFields(t, err, field("body.number", apperr.FieldAlreadyUsed))
 		assertStillDraft(t, service, db, created)
@@ -304,7 +335,7 @@ func TestIssue(t *testing.T) {
 		made.Date = tomorrow
 		created := create(t, service, made)
 
-		_, err := service.Issue(t.Context(), created.ID, 1, 1)
+		_, err := service.Issue(t.Context(), created.ID, normal(1), 1)
 
 		assertFields(t, err,
 			field("invoice.date", apperr.FieldOutOfRange),
@@ -329,7 +360,7 @@ func TestIssue(t *testing.T) {
 		_, err := customers(db).Update(t.Context(), 1, details, 2)
 		require.NoError(t, err)
 
-		_, err = service.Issue(t.Context(), create(t, service, draft(free("1"))).ID, 1, 1)
+		_, err = service.Issue(t.Context(), create(t, service, draft(free("1"))).ID, normal(1), 1)
 
 		assertFields(t, err, field("customer.tax_code", apperr.FieldRequired))
 	})
@@ -365,7 +396,7 @@ func TestIssue(t *testing.T) {
 		_, err := customers(db).Update(t.Context(), 1, details, 2)
 		require.NoError(t, err)
 
-		_, err = service.Issue(t.Context(), create(t, service, draft(free("1"))).ID, 1, 1)
+		_, err = service.Issue(t.Context(), create(t, service, draft(free("1"))).ID, normal(1), 1)
 
 		assertFields(t, err, field("customer.vat_number", apperr.FieldRequired))
 	})
@@ -377,7 +408,7 @@ func TestIssue(t *testing.T) {
 		_, err := customers(db).Update(t.Context(), 1, details, 2)
 		require.NoError(t, err)
 
-		_, err = service.Issue(t.Context(), create(t, service, draft(free("1"))).ID, 1, 1)
+		_, err = service.Issue(t.Context(), create(t, service, draft(free("1"))).ID, normal(1), 1)
 
 		assertFields(t, err, field("customer.address.postal_code", apperr.FieldRequired))
 	})
@@ -407,7 +438,7 @@ func TestIssue(t *testing.T) {
 		service := ready(t, db)
 		execute(t, db, "UPDATE customers SET country = ''")
 
-		_, err := service.Issue(t.Context(), create(t, service, draft(free("1"))).ID, 1, 1)
+		_, err := service.Issue(t.Context(), create(t, service, draft(free("1"))).ID, normal(1), 1)
 
 		assertFields(t, err, field("customer.address.country", apperr.FieldRequired))
 	})
@@ -416,7 +447,7 @@ func TestIssue(t *testing.T) {
 		service := ready(t, db)
 		created := create(t, service, draft(free("1")))
 
-		_, err := service.Issue(t.Context(), created.ID, 1, 2)
+		_, err := service.Issue(t.Context(), created.ID, normal(1), 2)
 
 		require.ErrorIs(t, err, apperr.ErrOutdated)
 	})
@@ -426,13 +457,13 @@ func TestIssue(t *testing.T) {
 		created := create(t, service, draft(free("1")))
 		issue(t, service, created.ID, 1)
 
-		_, err := service.Issue(t.Context(), created.ID, 2, 2)
+		_, err := service.Issue(t.Context(), created.ID, normal(2), 2)
 
 		require.ErrorIs(t, err, apperr.ErrInvoiceNotDraft)
 	})
 
 	t.Run("an unknown invoice", func(t *testing.T) {
-		_, err := ready(t, db).Issue(t.Context(), unknownID, 1, 1)
+		_, err := ready(t, db).Issue(t.Context(), unknownID, normal(1), 1)
 
 		require.ErrorIs(t, err, apperr.ErrNotFound)
 	})
@@ -441,7 +472,7 @@ func TestIssue(t *testing.T) {
 		closed := testdb.New(t)
 		require.NoError(t, closed.Close())
 
-		_, err := newService(closed).Issue(t.Context(), 1, 1, 1)
+		_, err := newService(closed).Issue(t.Context(), 1, normal(1), 1)
 
 		require.Error(t, err)
 	})
@@ -708,12 +739,12 @@ func TestCancel(t *testing.T) {
 		cancel(t, service, created.ID)
 		another := create(t, service, draft(free("1")))
 
-		_, err := service.Issue(t.Context(), another.ID, 1, 1)
-		next, nextErr := service.NextNumber(t.Context(), issuedYear)
+		_, err := service.Issue(t.Context(), another.ID, normal(1), 1)
+		next, nextErr := service.GetNumbering(t.Context(), normalNumbering)
 
 		assertFields(t, err, field("body.number", apperr.FieldAlreadyUsed))
 		require.NoError(t, nextErr)
-		assert.Equal(t, invoice.NextNumber{Year: issuedYear, Number: 2}, next)
+		assert.Equal(t, int64(2), next.NextNumber)
 	})
 
 	t.Run("two at the same time", func(t *testing.T) {
@@ -809,40 +840,6 @@ func TestCancel(t *testing.T) {
 		require.NoError(t, closed.Close())
 
 		_, err := newService(closed).Cancel(t.Context(), 1, "no", 1)
-
-		require.Error(t, err)
-	})
-}
-
-func TestNextNumber(t *testing.T) {
-	db := testdb.New(t)
-
-	t.Run("one in an empty year", func(t *testing.T) {
-		next, err := ready(t, db).NextNumber(t.Context(), issuedYear)
-
-		require.NoError(t, err)
-		assert.Equal(t, invoice.NextNumber{Year: issuedYear, Number: 1}, next)
-	})
-
-	t.Run("after the highest of the year and reserves nothing", func(t *testing.T) {
-		service := ready(t, db)
-		issue(t, service, create(t, service, draft(free("1"))).ID, 41)
-		issue(t, service, create(t, service, draft(free("1"))).ID, 5)
-
-		first, err := service.NextNumber(t.Context(), issuedYear)
-		require.NoError(t, err)
-		second, err := service.NextNumber(t.Context(), issuedYear)
-
-		require.NoError(t, err)
-		assert.Equal(t, int64(42), first.Number)
-		assert.Equal(t, first, second)
-	})
-
-	t.Run("fails without a database", func(t *testing.T) {
-		closed := testdb.New(t)
-		require.NoError(t, closed.Close())
-
-		_, err := newService(closed).NextNumber(t.Context(), issuedYear)
 
 		require.Error(t, err)
 	})

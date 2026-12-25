@@ -291,7 +291,7 @@ func TestCreditNoteDraft(t *testing.T) {
 
 		assert.Equal(t, gross, get(t, service, created.ID).Totals.GrossCents)
 		_, saved := service.Update(t.Context(), created.ID, noteOf(source, noteLine(source.Lines[0], "1")), 1)
-		_, issued := service.Issue(t.Context(), created.ID, 2, 1)
+		_, issued := service.Issue(t.Context(), created.ID, normal(2), 1)
 
 		assertFields(t, saved, field("body.credited_invoice_id", apperr.FieldInvalid))
 		assertFields(t, issued, field("invoice.credited_invoice_id", apperr.FieldInvalid))
@@ -410,11 +410,10 @@ func TestIssueCreditNote(t *testing.T) {
 		issuedNote(t, service, freeNote(free("1")), 4)
 		made := create(t, service, draft(free("1")))
 
-		next, err := service.NextNumber(t.Context(), issuedYear)
-		require.NoError(t, err)
-		_, taken := service.Issue(t.Context(), made.ID, 4, 1)
+		next := nextNormal(t, service)
+		_, taken := service.Issue(t.Context(), made.ID, normal(4), 1)
 
-		assert.Equal(t, int64(5), next.Number)
+		assert.Equal(t, int64(5), next)
 		assertFields(t, taken, field("body.number", apperr.FieldAlreadyUsed))
 	})
 
@@ -426,8 +425,14 @@ func TestIssueCreditNote(t *testing.T) {
 		made := create(t, service, draft(free("1")))
 
 		failures := together(
-			func() error { _, err := service.Issue(t.Context(), note.ID, 2, 1); return err },
-			func() error { _, err := service.Issue(t.Context(), made.ID, 2, 1); return err },
+			func() error {
+				_, err := service.Issue(t.Context(), note.ID, normal(2), 1)
+				return err
+			},
+			func() error {
+				_, err := service.Issue(t.Context(), made.ID, normal(2), 1)
+				return err
+			},
 		)
 
 		require.NoError(t, failures[1])
@@ -442,8 +447,14 @@ func TestIssueCreditNote(t *testing.T) {
 		second := create(t, service, noteOf(source, noteLine(source.Lines[0], "6")))
 
 		failures := together(
-			func() error { _, err := service.Issue(t.Context(), first.ID, 2, 1); return err },
-			func() error { _, err := service.Issue(t.Context(), second.ID, 3, 1); return err },
+			func() error {
+				_, err := service.Issue(t.Context(), first.ID, normal(2), 1)
+				return err
+			},
+			func() error {
+				_, err := service.Issue(t.Context(), second.ID, normal(3), 1)
+				return err
+			},
 		)
 
 		require.NoError(t, failures[1])
@@ -458,7 +469,7 @@ func TestIssueCreditNote(t *testing.T) {
 		second := create(t, service, noteOf(source, returning(priced(noteLine(source.Lines[0], "2"), "0.5"))))
 		issue(t, service, first.ID, 2)
 
-		_, err := service.Issue(t.Context(), second.ID, 3, 1)
+		_, err := service.Issue(t.Context(), second.ID, normal(3), 1)
 
 		assertFields(t, err, field("lines[0].quantity", apperr.FieldMoreThanRemaining))
 		assert.Equal(t, "10", level(t, db, stocked).OnHand.String())
@@ -794,8 +805,14 @@ func TestCreditRounding(t *testing.T) {
 		second := create(t, service, noteOf(source, priced(noteLine(source.Lines[1], "1"), "10.03")))
 
 		failures := together(
-			func() error { _, err := service.Issue(t.Context(), first.ID, 2, 1); return err },
-			func() error { _, err := service.Issue(t.Context(), second.ID, 3, 1); return err },
+			func() error {
+				_, err := service.Issue(t.Context(), first.ID, normal(2), 1)
+				return err
+			},
+			func() error {
+				_, err := service.Issue(t.Context(), second.ID, normal(3), 1)
+				return err
+			},
 		)
 
 		require.NoError(t, failures[0])
@@ -904,7 +921,7 @@ func TestCreditedNetOfALine(t *testing.T) {
 		late := create(t, service, noteOf(source, priced(noteLine(source.Lines[0], "6"), "10")))
 		halfPrice(t, service, source)
 
-		_, err := service.Issue(t.Context(), late.ID, 3, 1)
+		_, err := service.Issue(t.Context(), late.ID, normal(3), 1)
 
 		assertFields(t, err, field("lines[0].quantity", apperr.FieldMoreThanRemaining))
 	})
@@ -1021,19 +1038,18 @@ func assertProposed(t *testing.T, service *invoice.Service, source invoice.Invoi
 	assert.Equal(t, quantity, proposal.Quantity.String())
 	assert.Equal(t, price, proposal.NetUnitPrice.String())
 	assert.True(t, get(t, service, source.ID).CanCredit)
-	number, err := service.NextNumber(t.Context(), issuedYear)
-	require.NoError(t, err)
+	number := nextNormal(t, service)
 
 	kept := create(t, service, noteOf(source, proposed(source.Lines[0], proposal, false)))
 	twin := create(t, service, noteOf(source, proposed(source.Lines[0], proposal, false)))
 	if goodsBack {
 		returnedDraft := create(t, service, noteOf(source, proposed(source.Lines[0], proposal, true)))
-		issued := issue(t, service, returnedDraft.ID, number.Number)
+		issued := issue(t, service, returnedDraft.ID, number)
 		cancel(t, service, issued.ID)
-		number.Number++
+		number++
 	}
-	issue(t, service, kept.ID, number.Number)
-	if _, err := service.Issue(t.Context(), twin.ID, number.Number+1, 1); err != nil {
+	issue(t, service, kept.ID, number)
+	if _, err := service.Issue(t.Context(), twin.ID, normal(number+1), 1); err != nil {
 		require.ErrorIs(t, err, apperr.ErrValidation)
 	}
 	assertNotOverCredited(t, service, source)

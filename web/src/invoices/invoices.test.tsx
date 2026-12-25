@@ -192,10 +192,31 @@ const server = {
   saving: null as Promise<void> | null,
   invoiceableFails: false,
   next: 12 as number | null,
+  nextE: 4,
+  gone: [] as number[],
+  defaultNumbering: 1,
+  numberingsHeld: null as Promise<void> | null,
   issued: [] as { path: string; body: unknown }[],
   reads: [] as string[],
   shortages: [] as StockShortage[] | null,
 };
+
+const numbering = (id: number, mark: string, description: string, next: number) => ({
+  id,
+  mark,
+  description,
+  default: id === server.defaultNumbering,
+  archived: false,
+  used: true,
+  next_number: next,
+  version: 1,
+});
+
+const numberings = (): components["schemas"]["Numbering"][] => [
+  numbering(1, "", "", server.next ?? 1),
+  numbering(2, "E", "Elettronica", server.nextE),
+  numbering(3, "bis", "", 1),
+];
 
 const problem = (status: number, code: string, errors: unknown = null): Response =>
   Response.json({ title: "x", status, code, errors }, { status });
@@ -228,13 +249,21 @@ const respond = async (request: Request): Promise<Response> => {
       ? problem(FAILED, "internal_error")
       : Response.json({ items: server.shortages });
   }
-  if (path === "next-invoice-number") {
+  if (path === "numberings") {
+    await server.numberingsHeld;
     return server.next === null
       ? problem(FAILED, "internal_error")
-      : Response.json({ number: server.next, year: Number(url.searchParams.get("year")) });
+      : Response.json({
+          year: Number(url.searchParams.get("year")),
+          items: numberings().filter((item) => !server.gone.includes(item.id)),
+        });
   }
   if (/^invoices\/\d+\/(issue|cancel)$/.test(path)) {
-    const body = (await request.json()) as { number?: number; reason?: string };
+    const body = (await request.json()) as {
+      number?: number;
+      numbering_id?: number;
+      reason?: string;
+    };
     server.issued.push({ path, body });
     if (server.write !== null) {
       return server.write();
@@ -248,7 +277,11 @@ const respond = async (request: Request): Promise<Response> => {
             cancel_reason: body.reason ?? "",
             version: server.invoice.version + 1,
           }
-        : issued({ number: body.number, version: server.invoice.version + 1 });
+        : issued({
+            number: body.number,
+            number_mark: numberings().find((item) => item.id === body.numbering_id)?.mark,
+            version: server.invoice.version + 1,
+          });
     return Response.json(server.invoice);
   }
   if (path === "invoices" && request.method === "GET") {
@@ -361,6 +394,10 @@ beforeEach(() => {
   server.saving = null;
   server.invoiceableFails = false;
   server.next = 12;
+  server.nextE = 4;
+  server.gone = [];
+  server.defaultNumbering = 1;
+  server.numberingsHeld = null;
   server.issued = [];
   server.reads = [];
   server.shortages = [];
@@ -1059,7 +1096,7 @@ describe("issuing", () => {
     await waitFor(() => {
       expect(numberField()).toHaveValue("12");
     });
-    expect(server.reads).toContain("next-invoice-number?year=2026");
+    expect(server.reads).toContain("numberings?status=active&year=2026");
     expect(dialog).toHaveTextContent("/ 2026");
     expect(dialog).toHaveTextContent("fatturazione elettronica");
     expect(dialog).toHaveTextContent("10/03/2026");
@@ -1071,7 +1108,9 @@ describe("issuing", () => {
 
     const title = await screen.findByRole("heading", { name: "Fattura 15/2026" });
     expect(title).toBeInTheDocument();
-    expect(server.issued).toEqual([{ path: "invoices/7/issue", body: { number: 15, version: 1 } }]);
+    expect(server.issued).toEqual([
+      { path: "invoices/7/issue", body: { number: 15, numbering_id: 1, version: 1 } },
+    ]);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Salva" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Elimina bozza" })).not.toBeInTheDocument();
@@ -1081,15 +1120,26 @@ describe("issuing", () => {
     });
   });
 
-  it("lets the number be typed when there is no proposal", async () => {
+  it("lets the number be typed when there is no proposal, and issues once one arrives", async () => {
     const user = userEvent.setup();
     server.next = null;
     await openForm("/invoices/7");
     const dialog = await openIssue(user);
+    expect(numberingField()).toHaveAccessibleDescription("Errore interno del server.");
 
     await user.click(issueIn(dialog));
     expect(numberField()).toHaveAccessibleDescription("Campo obbligatorio.");
     await user.type(numberField(), "3");
+    await user.click(issueIn(dialog));
+    await act(pause);
+    expect(server.issued).toEqual([]);
+
+    server.next = 12;
+    await user.click(issueIn(dialog));
+    await waitFor(() => {
+      expect(numberingField()).toHaveValue("1");
+    });
+    expect(numberField()).toHaveValue("3");
     await user.click(issueIn(dialog));
 
     await screen.findByRole("heading", { name: "Fattura 3/2026" });
@@ -1224,7 +1274,7 @@ describe("issuing", () => {
 
     await user.click(issueIn(dialog));
     await waitFor(() => {
-      expect(server.reads).toContain("next-invoice-number?year=2026");
+      expect(server.reads).toContain("numberings?status=active&year=2026");
     });
     await act(pause);
 
@@ -1729,5 +1779,193 @@ describe("imported invoice", () => {
     expect([...table.querySelectorAll("time")].map((time) => time.dateTime)).toEqual([
       "2026-03-10",
     ]);
+  });
+});
+
+const numberingField = (): HTMLElement => screen.getByRole("combobox", { name: "Numerazione" });
+
+const openProposed = async (user: UserEvent): Promise<HTMLElement> => {
+  await openForm("/invoices/7");
+  const dialog = await openIssue(user);
+  await waitFor(() => {
+    expect(numberField()).toHaveValue("12");
+  });
+  return dialog;
+};
+
+const listReads = (): string[] => server.reads.filter((read) => read.startsWith("numberings"));
+
+describe("numberings", () => {
+  it("preselects the default and shows the proposal of another at once", async () => {
+    const user = userEvent.setup();
+    const dialog = await openProposed(user);
+    expect(numberingField()).toHaveValue("1");
+    expect(
+      within(numberingField())
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(["Normale", "E · Elettronica", "bis"]);
+
+    await user.selectOptions(numberingField(), "2");
+
+    expect(numberField()).toHaveValue("4");
+    expect(dialog).toHaveTextContent("/ E / 2026");
+    expect(listReads()).toEqual(["numberings?status=active&year=2026"]);
+    await user.click(issueIn(dialog));
+
+    await screen.findByRole("heading", { name: "Fattura 4/E/2026" });
+    expect(server.issued).toEqual([
+      { path: "invoices/7/issue", body: { number: 4, numbering_id: 2, version: 1 } },
+    ]);
+  });
+
+  it("preselects a default that is not the normal one", async () => {
+    const user = userEvent.setup();
+    server.defaultNumbering = 2;
+    await openForm("/invoices/7");
+    const dialog = await openIssue(user);
+
+    await waitFor(() => {
+      expect(numberingField()).toHaveValue("2");
+    });
+    expect(numberField()).toHaveValue("4");
+    expect(dialog).toHaveTextContent("/ E / 2026");
+    await user.click(issueIn(dialog));
+
+    await screen.findByRole("heading", { name: "Fattura 4/E/2026" });
+    expect(server.issued).toEqual([
+      { path: "invoices/7/issue", body: { number: 4, numbering_id: 2, version: 1 } },
+    ]);
+  });
+
+  it("clears the typed number and the refusal when the numbering changes", async () => {
+    const user = userEvent.setup();
+    const dialog = await openProposed(user);
+    refuse([{ location: "body.number", code: "already_used" }]);
+    server.next = 13;
+    await user.click(issueIn(dialog));
+    await within(dialog).findByRole("button", { name: "Prossimo numero libero: 13" });
+
+    await user.selectOptions(numberingField(), "2");
+
+    expect(numberField()).toHaveValue("4");
+    expect(numberField()).not.toHaveAccessibleDescription();
+    expect(within(dialog).queryByRole("button", { name: /^Prossimo/ })).not.toBeInTheDocument();
+    await user.selectOptions(numberingField(), "1");
+    expect(numberField()).toHaveValue("13");
+  });
+
+  it("offers the new proposal of the chosen numbering after a used number", async () => {
+    const user = userEvent.setup();
+    const dialog = await openProposed(user);
+    await user.selectOptions(numberingField(), "2");
+    refuse([{ location: "body.number", code: "already_used" }]);
+    server.nextE = 5;
+
+    await user.click(issueIn(dialog));
+    await user.click(
+      await within(dialog).findByRole("button", { name: "Prossimo numero libero: 5" }),
+    );
+
+    expect(numberField()).toHaveValue("5");
+    expect(numberingField()).toHaveValue("2");
+    expect(dialog).toHaveTextContent("/ E / 2026");
+  });
+
+  it("asks to choose again when the numbering is gone", async () => {
+    const user = userEvent.setup();
+    const dialog = await openProposed(user);
+    await user.selectOptions(numberingField(), "2");
+    refuse([{ location: "body.numbering_id", code: "invalid" }]);
+    server.gone = [2];
+
+    await user.click(issueIn(dialog));
+
+    await waitFor(() => {
+      expect(listReads()).toHaveLength(2);
+    });
+    await act(pause);
+    expect(numberingField()).toHaveAccessibleDescription(
+      "Questa numerazione non è più disponibile: scegline un'altra.",
+    );
+    expect(numberingField()).toHaveValue("");
+    expect(numberField()).toHaveValue("");
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    server.write = null;
+    server.issued = [];
+    await user.click(issueIn(dialog));
+    expect(numberField()).toHaveAccessibleDescription("Campo obbligatorio.");
+    await user.type(numberField(), "4");
+    await user.click(issueIn(dialog));
+    expect(numberingField()).toHaveAccessibleDescription("Campo obbligatorio.");
+    expect(server.issued).toEqual([]);
+
+    await user.selectOptions(numberingField(), "3");
+
+    expect(numberingField()).not.toHaveAccessibleDescription();
+    expect(numberField()).toHaveValue("1");
+    await user.click(issueIn(dialog));
+    await screen.findByRole("heading", { name: "Fattura 1/bis/2026" });
+  });
+
+  it("issues nothing while the numberings load", async () => {
+    const user = userEvent.setup();
+    let release: () => void = () => undefined;
+    server.numberingsHeld = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await openForm("/invoices/7");
+    await user.click(button("Emetti fattura"));
+    const dialog = screen.getByRole("dialog");
+
+    expect(numberingField()).toBeDisabled();
+    expect(issueIn(dialog)).toBeDisabled();
+    await user.type(numberField(), "3{Enter}");
+    expect(server.issued).toEqual([]);
+    release();
+
+    await waitFor(() => {
+      expect(issueIn(dialog)).toBeEnabled();
+    });
+    expect(numberField()).toHaveValue("3");
+  });
+
+  it("compares with the proposal of the chosen numbering", async () => {
+    const user = userEvent.setup();
+    const dialog = await openProposed(user);
+    const warning = /Numero più alto di quello proposto/;
+    await retype(user, numberField(), "5");
+    expect(within(dialog).queryByText(warning)).not.toBeInTheDocument();
+
+    await user.selectOptions(numberingField(), "2");
+    await retype(user, numberField(), "5");
+
+    expect(within(dialog).getByText(warning)).toBeInTheDocument();
+  });
+
+  it("keeps the numbering of a refused number when the default changes elsewhere", async () => {
+    const user = userEvent.setup();
+    const dialog = await openProposed(user);
+    refuse([{ location: "body.number", code: "already_used" }]);
+    server.next = 13;
+    server.defaultNumbering = 2;
+
+    await user.click(issueIn(dialog));
+
+    expect(
+      await within(dialog).findByRole("button", { name: "Prossimo numero libero: 13" }),
+    ).toBeVisible();
+    expect(numberingField()).toHaveValue("1");
+    expect(numberField()).toHaveValue("12");
+  });
+
+  it("asks before discarding a changed numbering", async () => {
+    const user = userEvent.setup();
+    await openProposed(user);
+    await user.selectOptions(numberingField(), "2");
+
+    await user.keyboard("{Escape}");
+
+    expect(screen.getByRole("dialog", { name: "Modifiche non salvate" })).toBeInTheDocument();
   });
 });

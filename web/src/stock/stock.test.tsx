@@ -65,6 +65,7 @@ const movement = (id: number, change: Partial<Movement> = {}): Movement => ({
   recorded_at: "2026-03-01T12:30:00Z",
   invoice_id: null,
   invoice_number: null,
+  invoice_number_mark: "",
   invoice_year: null,
   ...change,
 });
@@ -663,5 +664,26 @@ describe("stock history of invoices", () => {
     await user.click(await screen.findByRole("button", { name: "Nuovo movimento" }));
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).queryByText(/Vendita/)).not.toBeInTheDocument();
+  });
+});
+
+describe("movements of a document with a marked number", () => {
+  it("names the invoice and the credit note with their marks", async () => {
+    const sold = { invoice_id: 7, invoice_number: 12, invoice_year: 2026, reason: "" };
+    server.movements = [
+      movement(1, { ...sold, kind: "sale", quantity: "-4", invoice_number_mark: "bis" }),
+      movement(2, { ...sold, invoice_id: 8, kind: "return", invoice_number_mark: "E bis" }),
+    ];
+
+    testRoutes(routes, "/products/1");
+
+    expect(await screen.findByRole("link", { name: "Fattura 12/bis/2026" })).toHaveAttribute(
+      "href",
+      "/invoices/7",
+    );
+    expect(screen.getByRole("link", { name: "Nota di credito 12/E bis/2026" })).toHaveAttribute(
+      "href",
+      "/invoices/8",
+    );
   });
 });

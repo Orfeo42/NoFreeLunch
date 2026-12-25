@@ -140,6 +140,8 @@ The command runs in the container of the application and shares its memory limit
 
 Once imported, do not go back to a release from before the import: it cannot read documents without a due date.
 
+A release from before the numberings refuses to import a file that needs a prefix missing from the `numberings` table, for example `ter`. It writes nothing in that case.
+
 ## Migrations
 
 Migrations are [goose](https://github.com/pressly/goose) SQL files in `internal/postgres/migrations`. The `migrate` argument of the binary applies the pending ones, also when several instances run it at once. The application does not apply them when it serves. `just migrate` runs that argument; `just migrate-down` and `just migrate-status` use goose and are for development.

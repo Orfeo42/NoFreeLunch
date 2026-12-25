@@ -252,7 +252,7 @@ func TestRecord(t *testing.T) {
 		invoices := invoice.NewService(db, customer.NewService(db), settings.NewService(db), stocks(db))
 		balance, err := invoices.CustomerBalance(t.Context(), 1)
 		require.NoError(t, err)
-		next, err := invoices.NextNumber(t.Context(), 2026)
+		next, err := invoices.ListNumberings(t.Context(), httpapi.StatusAll, 2026)
 		require.NoError(t, err)
 		var movements []string
 		require.NoError(t, db.SelectContext(t.Context(), &movements, stockRows))
@@ -261,7 +261,7 @@ func TestRecord(t *testing.T) {
 
 		balanceAfter, err := invoices.CustomerBalance(t.Context(), 1)
 		require.NoError(t, err)
-		nextAfter, err := invoices.NextNumber(t.Context(), 2026)
+		nextAfter, err := invoices.ListNumberings(t.Context(), httpapi.StatusAll, 2026)
 		require.NoError(t, err)
 		var movementsAfter []string
 		require.NoError(t, db.SelectContext(t.Context(), &movementsAfter, stockRows))
