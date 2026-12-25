@@ -70,7 +70,7 @@ const toInput = (
   if (days === null) {
     throw new Error("days not validated");
   }
-  return { description: values.description, days, version };
+  return { description: values.description.trim(), days, version };
 };
 
 const termKey = ({ id, version }: PaymentTerm): QueryKey => [

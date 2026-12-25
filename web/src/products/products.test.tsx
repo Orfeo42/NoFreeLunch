@@ -302,6 +302,23 @@ describe("new product", () => {
     expect(vatRate()).toHaveValue("10% - Aliquota 10");
   });
 
+  it("starts with the new default after it changed elsewhere", async () => {
+    const { router } = await openRecord("/products/new");
+    expect(vatRate()).toHaveValue("22% - Aliquota 22");
+    await act(() => router.navigate("/products"));
+    await screen.findByRole("searchbox");
+    server.rates = [
+      { ...reduced, default: true },
+      { ...ordinary, default: false },
+    ];
+
+    await act(() => router.navigate("/products/new"));
+
+    expect(await screen.findByRole("combobox", { name: /^Aliquota IVA/ })).toHaveValue(
+      "10% - Aliquota 10",
+    );
+  });
+
   it("starts without a rate when none is the default", async () => {
     server.rates = [reduced, { ...ordinary, default: false }];
 

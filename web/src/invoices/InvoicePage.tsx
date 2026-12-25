@@ -221,7 +221,7 @@ const InvoiceRecord = ({
   const [unsaved, setUnsaved] = useState(false);
 
   return draft || unsaved ? (
-    <QueryState query={rates}>
+    <QueryState query={rates} fresh>
       {(list) => (
         <Draft invoice={invoice} query={query} rates={list.items} onUnsavedChange={setUnsaved} />
       )}

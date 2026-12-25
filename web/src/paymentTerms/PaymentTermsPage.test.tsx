@@ -231,7 +231,7 @@ describe("PaymentTermsPage", () => {
     expect(description()).toBeRequired();
     expect(days()).toHaveAttribute("aria-required", "true");
     expect(days()).toHaveValue("");
-    await user.type(description(), "Sessanta giorni");
+    await user.type(description(), " Sessanta giorni ");
     await user.type(days(), "60");
 
     await user.click(button("Salva"));
