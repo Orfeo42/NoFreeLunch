@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
+	"github.com/Orfeo42/NoFreeLunch/internal/testutil"
 )
 
 const (
@@ -50,12 +51,16 @@ func sendFrom(t *testing.T, method, origin, site string, body io.Reader) (*httpt
 }
 
 func TestCrossSiteWrites(t *testing.T) {
-	t.Run("without a body are refused", func(t *testing.T) {
+	t.Run("without a body are refused and logged", func(t *testing.T) {
+		logs := testutil.CaptureLogs(t)
+
 		response, calls := sendFrom(t, http.MethodPost, otherOrigin, "cross-site", nil)
 
 		assert.Equal(t, http.StatusForbidden, response.Code)
 		assert.Contains(t, response.Body.String(), `"code":"forbidden"`)
 		assert.Zero(t, calls)
+		assert.Contains(t, logs.String(), `"path":"`+probe+`"`)
+		assert.Contains(t, logs.String(), `"origin":"`+otherOrigin+`"`)
 	})
 
 	t.Run("with a body are refused", func(t *testing.T) {
