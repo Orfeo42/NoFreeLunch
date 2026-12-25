@@ -20,10 +20,10 @@ const (
 
 	validInput = `{"kind":"business","name":"Example","vat_number":"12345678903","tax_code":"",` +
 		`"address":{"street":"Via Esempio 1","postal_code":"00100","city":"Roma","province":"","country":"IT"},` +
-		`"email":"","phone":"","notes":"","payment_terms_days":null,"version":0}`
+		`"email":"","phone":"","notes":"","payment_term_id":null,"version":0}`
 	stored = `{"id":1,"kind":"business","name":"Example","vat_number":"12345678903","tax_code":"",` +
 		`"address":{"street":"Via Esempio 1","postal_code":"00100","city":"Roma","province":"","country":"IT"},` +
-		`"email":"","phone":"","notes":"","payment_terms_days":null,"archived":false,"version":1}`
+		`"email":"","phone":"","notes":"","payment_term_id":null,"archived":false,"version":1}`
 )
 
 func send(t *testing.T, handler http.Handler, method, path, body string) *httptest.ResponseRecorder {
@@ -130,9 +130,9 @@ func TestRegister(t *testing.T) {
 		restart(t)
 
 		response := send(t, handler, http.MethodPost, customersPath,
-			strings.Replace(validInput, `"payment_terms_days":null`, `"payment_terms_days":366`, 1))
+			strings.Replace(validInput, `"payment_term_id":null`, `"payment_term_id":0`, 1))
 
-		assert.Contains(t, response.Body.String(), `{"location":"body.payment_terms_days","code":"out_of_range"}`)
+		assert.Contains(t, response.Body.String(), `{"location":"body.payment_term_id","code":"out_of_range"}`)
 	})
 
 	t.Run("unknown kind", func(t *testing.T) {

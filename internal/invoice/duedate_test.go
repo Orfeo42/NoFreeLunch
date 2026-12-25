@@ -1,6 +1,7 @@
 package invoice_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/jmoiron/sqlx"
@@ -9,15 +10,21 @@ import (
 
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
 	"github.com/Orfeo42/NoFreeLunch/internal/invoice"
-	"github.com/Orfeo42/NoFreeLunch/internal/settings"
+	"github.com/Orfeo42/NoFreeLunch/internal/paymentterm"
 	"github.com/Orfeo42/NoFreeLunch/internal/testdb"
 	"github.com/Orfeo42/NoFreeLunch/internal/testutil/testparty"
 )
 
-func withTerms(t *testing.T, db *sqlx.DB, days int) int64 {
+const (
+	termOfZeroDays = 1
+	termOf30Days   = 2
+	termOf60Days   = 3
+)
+
+func withTerm(t *testing.T, db *sqlx.DB, termID int64) int64 {
 	t.Helper()
 	details := testparty.Customer("Terms Example")
-	details.PaymentTermsDays = &days
+	details.PaymentTermID = new(termID)
 	created, err := customers(db).Create(t.Context(), details, 0)
 	require.NoError(t, err)
 	return created.ID
@@ -29,10 +36,18 @@ func undated(customerID int64) invoice.Draft {
 	return made
 }
 
-func defaultTerms(t *testing.T, db *sqlx.DB, days int) {
+func defaultTerm(t *testing.T, db *sqlx.DB, days int) paymentterm.PaymentTerm {
 	t.Helper()
-	require.NoError(t, settings.NewService(db).Update(t.Context(),
-		[]settings.Update{{Key: settings.KeyPaymentTermsDays, Value: settings.Integer(days)}}))
+	terms := paymentterm.NewService(db)
+	made, err := terms.Create(t.Context(), paymentterm.Draft{Description: t.Name(), Days: days}, 0)
+	require.NoError(t, err)
+	chosen, err := terms.SetDefault(t.Context(), made.ID)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, err := terms.SetDefault(context.Background(), termOf30Days)
+		require.NoError(t, err)
+	})
+	return chosen
 }
 
 func TestProposedDueDate(t *testing.T) {
@@ -41,7 +56,7 @@ func TestProposedDueDate(t *testing.T) {
 	t.Run("the terms of the customer", func(t *testing.T) {
 		service := reset(t, db)
 
-		proposed, err := service.ProposedDueDate(t.Context(), withTerms(t, db, 60), today)
+		proposed, err := service.ProposedDueDate(t.Context(), withTerm(t, db, termOf60Days), today)
 
 		require.NoError(t, err)
 		assert.Equal(t, invoice.ProposedDueDate{DueDate: "2026-05-09", Days: 60, Source: invoice.DueDateFromCustomer}, proposed)
@@ -50,7 +65,7 @@ func TestProposedDueDate(t *testing.T) {
 	t.Run("terms of zero days", func(t *testing.T) {
 		service := reset(t, db)
 
-		proposed, err := service.ProposedDueDate(t.Context(), withTerms(t, db, 0), today)
+		proposed, err := service.ProposedDueDate(t.Context(), withTerm(t, db, termOfZeroDays), today)
 
 		require.NoError(t, err)
 		assert.Equal(t, invoice.ProposedDueDate{DueDate: today, Days: 0, Source: invoice.DueDateFromCustomer}, proposed)
@@ -58,7 +73,7 @@ func TestProposedDueDate(t *testing.T) {
 
 	t.Run("the default without customer terms", func(t *testing.T) {
 		service := reset(t, db)
-		defaultTerms(t, db, 10)
+		defaultTerm(t, db, 10)
 
 		proposed, err := service.ProposedDueDate(t.Context(), 1, today)
 
@@ -66,10 +81,38 @@ func TestProposedDueDate(t *testing.T) {
 		assert.Equal(t, invoice.ProposedDueDate{DueDate: "2026-03-20", Days: 10, Source: invoice.DueDateFromDefault}, proposed)
 	})
 
+	t.Run("an archived term of the customer", func(t *testing.T) {
+		service := reset(t, db)
+		terms := paymentterm.NewService(db)
+		made, err := terms.Create(t.Context(), paymentterm.Draft{Description: t.Name(), Days: 45}, 0)
+		require.NoError(t, err)
+		buyer := withTerm(t, db, made.ID)
+		_, err = terms.Archive(t.Context(), made.ID)
+		require.NoError(t, err)
+
+		proposed, err := service.ProposedDueDate(t.Context(), buyer, today)
+
+		require.NoError(t, err)
+		assert.Equal(t, invoice.ProposedDueDate{DueDate: "2026-04-24", Days: 45, Source: invoice.DueDateFromCustomer}, proposed)
+	})
+
+	t.Run("follows the default when it changes", func(t *testing.T) {
+		service := reset(t, db)
+		before, err := service.ProposedDueDate(t.Context(), 1, today)
+		require.NoError(t, err)
+		defaultTerm(t, db, 15)
+
+		after, err := service.ProposedDueDate(t.Context(), 1, today)
+
+		require.NoError(t, err)
+		assert.Equal(t, 30, before.Days)
+		assert.Equal(t, invoice.ProposedDueDate{DueDate: "2026-03-25", Days: 15, Source: invoice.DueDateFromDefault}, after)
+	})
+
 	t.Run("never after the last date", func(t *testing.T) {
 		service := reset(t, db)
 
-		proposed, err := service.ProposedDueDate(t.Context(), withTerms(t, db, 60), "2100-12-20")
+		proposed, err := service.ProposedDueDate(t.Context(), withTerm(t, db, termOf60Days), "2100-12-20")
 
 		require.NoError(t, err)
 		assert.Equal(t, "2100-12-31", proposed.DueDate)
@@ -100,7 +143,7 @@ func TestDueDateLeftEmpty(t *testing.T) {
 	t.Run("a customer with terms", func(t *testing.T) {
 		service := reset(t, db)
 
-		created := create(t, service, undated(withTerms(t, db, 60)))
+		created := create(t, service, undated(withTerm(t, db, termOf60Days)))
 
 		assert.Equal(t, new("2026-05-09"), created.DueDate)
 	})
@@ -116,9 +159,25 @@ func TestDueDateLeftEmpty(t *testing.T) {
 	t.Run("a customer with terms of zero days", func(t *testing.T) {
 		service := reset(t, db)
 
-		created := create(t, service, undated(withTerms(t, db, 0)))
+		created := create(t, service, undated(withTerm(t, db, termOfZeroDays)))
 
 		assert.Equal(t, new(today), created.DueDate)
+	})
+
+	t.Run("an existing invoice keeps its date when the term changes", func(t *testing.T) {
+		service := reset(t, db)
+		terms := paymentterm.NewService(db)
+		made, err := terms.Create(t.Context(), paymentterm.Draft{Description: t.Name(), Days: 20}, 0)
+		require.NoError(t, err)
+		buyer := withTerm(t, db, made.ID)
+		created := create(t, service, undated(buyer))
+		_, err = terms.Update(t.Context(), made.ID, paymentterm.Draft{Description: made.Description, Days: 90}, made.Version)
+		require.NoError(t, err)
+
+		kept := get(t, service, created.ID)
+
+		assert.Equal(t, new("2026-03-30"), created.DueDate)
+		assert.Equal(t, created.DueDate, kept.DueDate)
 	})
 
 	t.Run("on saving again", func(t *testing.T) {
@@ -150,7 +209,7 @@ func TestDueDateLeftEmpty(t *testing.T) {
 
 	t.Run("a filled date never after the last date", func(t *testing.T) {
 		service := reset(t, db)
-		made := undated(withTerms(t, db, 60))
+		made := undated(withTerm(t, db, termOf60Days))
 		made.Date = "2100-12-31"
 
 		created := create(t, service, made)

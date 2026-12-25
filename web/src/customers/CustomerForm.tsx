@@ -1,6 +1,7 @@
 import {
   Input,
   SegmentedControl,
+  Select,
   SimpleGrid,
   Stack,
   Text,
@@ -9,6 +10,7 @@ import {
 } from "@mantine/core";
 import { hasLength } from "@mantine/form";
 import type { FormValidateInput } from "@mantine/form";
+import { useQueryClient } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
@@ -18,7 +20,8 @@ import { i18n } from "../i18n/i18n";
 import { CustomerBalance } from "../invoices/CustomerBalance";
 import { CustomerInvoices } from "../invoices/CustomerInvoices";
 import { CustomerOrders } from "../orders/CustomerOrders";
-import { useSettings } from "../settings/useSettings";
+import { PAYMENT_TERM_LIST_KEY } from "../paymentTerms/queryKeys";
+import { usePaymentTerms } from "../paymentTerms/usePaymentTerms";
 import { AddressFields } from "../ui/AddressFields";
 import { addressRules, needsItalianData } from "../ui/addressRules";
 import { ArchiveActions } from "../ui/ArchiveActions";
@@ -27,13 +30,12 @@ import { CARD_COLUMNS } from "../ui/cardColumns";
 import { CardGrid } from "../ui/CardGrid";
 import { HINT_BELOW } from "../ui/hintBelow";
 import { PageHeader } from "../ui/PageHeader";
+import { QueryState } from "../ui/QueryState";
 import { RecordForm } from "../ui/RecordForm";
 import { recordKey } from "../ui/recordState";
 import { TitledCard } from "../ui/TitledCard";
 import { useOpenCreated } from "../ui/useOpenCreated";
 import { useRecordForm } from "../ui/useRecordForm";
-import { parseWholeNumber } from "../ui/wholeNumber";
-import { WholeNumberInput } from "../ui/WholeNumberInput";
 import { CUSTOMERS_KEY } from "./customer";
 import type { Customer } from "./customer";
 
@@ -43,29 +45,17 @@ const TAX_CODE_LENGTH = 20;
 const EMAIL_LENGTH = 254;
 const PHONE_LENGTH = 50;
 const NOTES_LENGTH = 2000;
-const MAX_PAYMENT_TERMS_DAYS = 365;
 const NOTES_ROWS = 4;
 
 type CustomerInput = components["schemas"]["CustomerInput"];
 
-type CustomerValues = Omit<CustomerInput, "version" | "payment_terms_days"> & {
-  payment_terms_days: string;
+type CustomerValues = Omit<CustomerInput, "version" | "payment_term_id"> & {
+  payment_term_id: string;
 };
 
 type Props = {
   customer: Customer;
   query: UseQueryResult<Customer>;
-};
-
-const daysRule = (value: string): string | null => {
-  if (value.trim() === "") {
-    return null;
-  }
-  const days = parseWholeNumber(value);
-  if (days === null) {
-    return i18n.t("fieldErrors.invalid");
-  }
-  return days < 0 || days > MAX_PAYMENT_TERMS_DAYS ? i18n.t("fieldErrors.out_of_range") : null;
 };
 
 const needsVatNumber = ({ kind, tax_code, address }: CustomerValues): boolean =>
@@ -74,7 +64,7 @@ const needsVatNumber = ({ kind, tax_code, address }: CustomerValues): boolean =>
 const needsTaxCode = ({ kind, vat_number, address }: CustomerValues): boolean =>
   kind === "person" && needsItalianData(address.country) && vat_number.trim() === "";
 
-const rules = (): FormValidateInput<CustomerValues> => {
+const rules = (termIds: string[] | undefined): FormValidateInput<CustomerValues> => {
   const tooLong = i18n.t("fieldErrors.too_long");
   const name = hasLength({ max: NAME_LENGTH }, tooLong);
   const vatNumber = hasLength({ max: VAT_NUMBER_LENGTH }, tooLong);
@@ -90,7 +80,10 @@ const rules = (): FormValidateInput<CustomerValues> => {
     address: addressRules("in_italy"),
     email: hasLength({ max: EMAIL_LENGTH }, tooLong),
     phone: hasLength({ max: PHONE_LENGTH }, tooLong),
-    payment_terms_days: daysRule,
+    payment_term_id: (value) =>
+      value === "" || termIds === undefined || termIds.includes(value)
+        ? null
+        : i18n.t("fieldErrors.invalid"),
     notes: hasLength({ max: NOTES_LENGTH }, tooLong),
   };
 };
@@ -103,8 +96,7 @@ const toValues = (customer: Customer): CustomerValues => ({
   address: { ...customer.address },
   email: customer.email,
   phone: customer.phone,
-  payment_terms_days:
-    customer.payment_terms_days === null ? "" : String(customer.payment_terms_days),
+  payment_term_id: customer.payment_term_id === null ? "" : String(customer.payment_term_id),
   notes: customer.notes,
 });
 
@@ -112,7 +104,27 @@ export const CustomerForm = ({ customer, query }: Props): JSX.Element => {
   const { t } = useTranslation();
   const openCreated = useOpenCreated("/customers");
   const creating = customer.id === 0;
-  const settings = useSettings();
+  const queryClient = useQueryClient();
+  const terms = usePaymentTerms("all");
+  const selectable = terms.data?.items.filter(
+    (term) => !term.archived || term.id === customer.payment_term_id,
+  );
+  const defaultTerm = terms.data?.items.find((term) => term.default);
+  const termOptions = [
+    {
+      value: "",
+      label:
+        defaultTerm === undefined
+          ? t("customersPage.termsDefaultUnnamed")
+          : t("customersPage.termsDefault", { count: defaultTerm.days }),
+    },
+    ...(selectable ?? []).map((term) => ({
+      value: String(term.id),
+      label: term.archived
+        ? t("customersPage.archivedTermOption", { description: term.description })
+        : term.description,
+    })),
+  ];
   const state = useRecordForm<CustomerValues, Customer>({
     record: customer,
     query,
@@ -121,26 +133,31 @@ export const CustomerForm = ({ customer, query }: Props): JSX.Element => {
     send: async (values, version) => {
       const body: CustomerInput = {
         ...values,
-        payment_terms_days: parseWholeNumber(values.payment_terms_days),
+        payment_term_id: values.payment_term_id === "" ? null : Number(values.payment_term_id),
         version,
       };
-      const { data, response } = creating
-        ? await api.POST("/api/v1/customers", { body })
-        : await api.PUT("/api/v1/customers/{id}", {
-            params: { path: { id: customer.id } },
-            body,
-          });
-      if (data === undefined) {
-        throw new ApiError(response.status, null);
+      try {
+        const { data, response } = creating
+          ? await api.POST("/api/v1/customers", { body })
+          : await api.PUT("/api/v1/customers/{id}", {
+              params: { path: { id: customer.id } },
+              body,
+            });
+        if (data === undefined) {
+          throw new ApiError(response.status, null);
+        }
+        return data;
+      } catch (error: unknown) {
+        void queryClient.invalidateQueries({ queryKey: PAYMENT_TERM_LIST_KEY });
+        throw error;
       }
-      return data;
     },
     onSaved: (saved) => {
       if (creating) {
         openCreated(saved.id);
       }
     },
-    validate: rules(),
+    validate: rules(selectable === undefined ? undefined : termOptions.map(({ value }) => value)),
   });
   const { form } = state;
   const vatNumberMarked = needsVatNumber(form.values);
@@ -181,10 +198,6 @@ export const CustomerForm = ({ customer, query }: Props): JSX.Element => {
     }
     return data;
   };
-
-  const defaults = new Map(settings.data?.items.map(({ key, value }) => [key, value]));
-  const defaultDays = defaults.get("payment_terms_days");
-  const days = parseWholeNumber(form.values.payment_terms_days);
 
   return (
     <>
@@ -272,21 +285,21 @@ export const CustomerForm = ({ customer, query }: Props): JSX.Element => {
               />
             </TitledCard>
             <TitledCard title={t("customersPage.payment")}>
-              <WholeNumberInput
-                label={t("customersPage.terms")}
-                description={
-                  typeof defaultDays === "number"
-                    ? t("customersPage.termsDefault", { count: defaultDays })
-                    : t("customersPage.termsHelp")
-                }
-                unit={t("customersPage.days", { count: days ?? 0 })}
-                value={form.values.payment_terms_days}
-                error={form.errors.payment_terms_days}
-                onChange={(value) => {
-                  form.setFieldValue("payment_terms_days", value);
-                }}
-                data-path="payment_terms_days"
-              />
+              <QueryState query={terms}>
+                {() => (
+                  <Select
+                    {...form.getInputProps("payment_term_id")}
+                    label={t("customersPage.terms")}
+                    data={termOptions}
+                    value={
+                      termOptions.some(({ value }) => value === form.values.payment_term_id)
+                        ? form.values.payment_term_id
+                        : null
+                    }
+                    allowDeselect={false}
+                  />
+                )}
+              </QueryState>
             </TitledCard>
             <TitledCard title={t("customersPage.notes")} wide>
               <Textarea

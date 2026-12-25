@@ -32,10 +32,6 @@ func assertEncodes(t *testing.T, value settings.Value, want string) {
 }
 
 func TestValueUnmarshalJSON(t *testing.T) {
-	t.Run("integer", func(t *testing.T) {
-		assertDecodes(t, "30", settings.Integer(30))
-	})
-
 	t.Run("true", func(t *testing.T) {
 		assertDecodes(t, "true", settings.Boolean(true))
 	})
@@ -44,20 +40,12 @@ func TestValueUnmarshalJSON(t *testing.T) {
 		assertDecodes(t, "false", settings.Boolean(false))
 	})
 
-	t.Run("fraction", func(t *testing.T) {
-		assertNotDecoded(t, "1.5")
-	})
-
-	t.Run("number too large for a float", func(t *testing.T) {
-		assertNotDecoded(t, "1e400")
-	})
-
-	t.Run("number too large to be exact", func(t *testing.T) {
-		assertNotDecoded(t, "1e30")
+	t.Run("number", func(t *testing.T) {
+		assertNotDecoded(t, "1")
 	})
 
 	t.Run("string", func(t *testing.T) {
-		assertNotDecoded(t, `"30"`)
+		assertNotDecoded(t, `"true"`)
 	})
 
 	t.Run("null", func(t *testing.T) {
@@ -70,12 +58,12 @@ func TestValueUnmarshalJSON(t *testing.T) {
 }
 
 func TestValueMarshalJSON(t *testing.T) {
-	t.Run("integer", func(t *testing.T) {
-		assertEncodes(t, settings.Integer(30), "30")
+	t.Run("true", func(t *testing.T) {
+		assertEncodes(t, settings.Boolean(true), "true")
 	})
 
-	t.Run("boolean", func(t *testing.T) {
-		assertEncodes(t, settings.Boolean(true), "true")
+	t.Run("false", func(t *testing.T) {
+		assertEncodes(t, settings.Boolean(false), "false")
 	})
 
 	t.Run("no type", func(t *testing.T) {

@@ -20,7 +20,13 @@
 }
 
 @media (min-width: $mantine-breakpoint-md) {
-  .actions > * {
+  .oneLine > * {
+    flex-wrap: nowrap;
+  }
+}
+
+@media (min-width: $mantine-breakpoint-lg) {
+  .oneLineWhenLarge > * {
     flex-wrap: nowrap;
   }
 }

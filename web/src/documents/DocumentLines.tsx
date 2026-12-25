@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { TitledCard } from "../ui/TitledCard";
 import { VAT_RATE_LIST_KEY } from "../vatRates/queryKeys";
 import { blankLine, LINE_FIELDS, MAX_LINES, priceSignature, pricedLine } from "./documentLine";
-import type { LineErrors, LineValues, VatRate } from "./documentLine";
+import type { LineErrors, LineValues, ManagedVatRate } from "./documentLine";
 import classes from "./DocumentLines.module.css";
 import { LineRow } from "./LineRow";
 
@@ -15,7 +15,7 @@ const ICON_SIZE = 18;
 
 type Props = {
   lines: LineValues[];
-  rates: VatRate[];
+  rates: ManagedVatRate[];
   amounts: ReadonlyMap<string, number>;
   errors: Record<string, ReactNode>;
   notes?: ReadonlyMap<string, string>;

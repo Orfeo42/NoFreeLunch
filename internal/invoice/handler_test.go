@@ -232,7 +232,7 @@ func TestRegister(t *testing.T) {
 		assert.NotContains(t, active.Body.String(), `"mark":"PA"`)
 		assert.Contains(t, restored.Body.String(), `"version":4`)
 		assert.Equal(t, http.StatusConflict, required.Code)
-		assert.Contains(t, required.Body.String(), `"code":"numbering_required"`)
+		assert.Contains(t, required.Body.String(), `"code":"default_required"`)
 		assert.Contains(t, taken.Body.String(), `{"location":"body.mark","code":"already_used"}`)
 		assert.Equal(t, http.StatusNotFound, unknown.Code)
 	})
@@ -250,7 +250,7 @@ func TestRegister(t *testing.T) {
 		assert.Contains(t, chosen.Body.String(), `"default":true`)
 		assert.Contains(t, archived.Body.String(), `"archived":true`)
 		assert.Equal(t, http.StatusConflict, refused.Code)
-		assert.Contains(t, refused.Body.String(), `"code":"numbering_archived"`)
+		assert.Contains(t, refused.Body.String(), `"code":"default_archived"`)
 		assert.Equal(t, http.StatusNotFound, unknown.Code)
 	})
 

@@ -11,12 +11,14 @@ import { NEW_CUSTOMER } from "./customer";
 import type { Customer } from "./customer";
 
 type CustomerInput = components["schemas"]["CustomerInput"];
+type PaymentTerm = components["schemas"]["PaymentTerm"];
 
 const OK = 200;
 const CREATED = 201;
 const NOT_FOUND = 404;
 const CONFLICT = 409;
 const UNPROCESSABLE = 422;
+const FAILED = 500;
 const PAGE_SIZE = 20;
 const MANY = 25;
 
@@ -37,7 +39,24 @@ const customer = (id: number, change: Partial<Customer> = {}): Customer => ({
   ...change,
 });
 
+const term = (id: number, days: number, change: Partial<PaymentTerm> = {}): PaymentTerm => ({
+  id,
+  days,
+  description: `Termine ${String(days)}`,
+  default: false,
+  archived: false,
+  version: 1,
+  ...change,
+});
+
+const standard = term(1, 30, { default: true });
+const long = term(2, 60);
+const retired = term(3, 90, { archived: true });
+
 const server = {
+  terms: [] as PaymentTerm[],
+  termsFailing: false,
+  termQueries: [] as string[],
   customers: [] as Customer[],
   queries: [] as string[],
   sent: [] as { method: string; path: string; body: CustomerInput | null }[],
@@ -68,18 +87,11 @@ const replace = (next: Customer): Response => {
 
 const respond = async (request: Request): Promise<Response> => {
   const url = new URL(request.url);
-  if (url.pathname === "/api/v1/settings") {
-    return Response.json({
-      items: [
-        {
-          key: "payment_terms_days",
-          section: "invoices",
-          type: "integer",
-          value: 45,
-          default_value: 30,
-        },
-      ],
-    });
+  if (url.pathname === "/api/v1/payment-terms") {
+    server.termQueries.push(url.search);
+    return server.termsFailing
+      ? problem(FAILED, "internal_error")
+      : Response.json({ items: server.terms });
   }
   if (url.pathname.endsWith("/balance")) {
     return Response.json({ invoiced_cents: 0, paid_cents: 0, owed_cents: 0, overdue_cents: 0 });
@@ -147,6 +159,18 @@ const headers = (): string[] =>
 const heading = (name: string): HTMLElement => screen.getByRole("heading", { level: 2, name });
 const writes = (): string[] => server.sent.map(({ method, path }) => `${method} ${path}`);
 
+const terms = (): HTMLElement => screen.getByRole("combobox", { name: "Termini di pagamento" });
+const offeredTerms = async (user: UserEvent): Promise<string[]> => {
+  await user.click(terms());
+  const list = screen.getByRole("listbox", { name: "Termini di pagamento" });
+  return within(list)
+    .getAllByRole("option")
+    .map((option) => option.textContent);
+};
+const chooseTerm = async (user: UserEvent, name: string): Promise<void> => {
+  await user.click(await screen.findByRole("combobox", { name: "Termini di pagamento" }));
+  await user.click(screen.getByRole("option", { name }));
+};
 const combobox = (): HTMLElement => screen.getByRole("combobox", { name: "Paese" });
 const fillRequired = async (user: UserEvent): Promise<void> => {
   await user.type(field("Codice fiscale"), "00000000000");
@@ -186,6 +210,9 @@ const archive = async (user: UserEvent): Promise<void> => {
 beforeEach(() => {
   server.customers = [customer(1, { name: "Alfa" }), customer(2, { name: "Beta", archived: true })];
   server.queries = [];
+  server.terms = [standard, long, retired];
+  server.termsFailing = false;
+  server.termQueries = [];
   server.sent = [];
   server.write = null;
   server.gate = Promise.resolve();
@@ -357,9 +384,9 @@ describe("new customer", () => {
     expect(screen.getByRole("combobox", { name: "Paese" })).toHaveDisplayValue("Italia");
     expect(screen.queryByRole("button", { name: "Archivia" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Annulla" })).toHaveAttribute("href", "/customers");
-    expect(
-      await screen.findByText("Se vuoto vale il valore predefinito delle impostazioni: 45 giorni."),
-    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(terms()).toHaveValue("Predefinito (30 giorni)");
+    });
 
     await user.click(screen.getByRole("radio", { name: "Persona" }));
     await user.type(field("Nome e cognome"), "  Persona Esempio ");
@@ -380,7 +407,7 @@ describe("new customer", () => {
       kind: "person",
       name: "  Persona Esempio ",
       notes: "prima\nseconda",
-      payment_terms_days: null,
+      payment_term_id: null,
       address: { country: "IT" },
       version: 0,
     });
@@ -454,28 +481,22 @@ describe("new customer", () => {
     expect(await screen.findByRole("textbox", { name: "Ragione sociale" })).toHaveValue("");
   });
 
-  it("requires the name and checks the payment terms before sending", async () => {
+  it("requires the name before sending, and sends the chosen term", async () => {
     const user = userEvent.setup();
     await openRecord("/customers/new");
     await fillRequired(user);
 
-    await user.type(field("Giorni di pagamento"), "1,5{Enter}");
+    await user.click(saveButton());
 
     expect(field("Ragione sociale")).toBeInvalid();
     expect(field("Ragione sociale")).toHaveFocus();
-    expect(field("Giorni di pagamento")).toHaveAccessibleDescription(/Valore non valido/);
-    expect(field("Giorni di pagamento")).toHaveValue("1,5");
-    await user.type(field("Ragione sociale"), "Ditta");
-    await user.clear(field("Giorni di pagamento"));
-    await user.type(field("Giorni di pagamento"), "400{Enter}");
-    expect(field("Giorni di pagamento")).toHaveFocus();
-    expect(field("Giorni di pagamento")).toHaveAccessibleDescription(/fuori dai limiti/);
     expect(server.sent).toEqual([]);
 
-    await user.clear(field("Giorni di pagamento"));
-    await user.type(field("Giorni di pagamento"), "60{Enter}");
+    await user.type(field("Ragione sociale"), "Ditta");
+    await chooseTerm(user, "Termine 60");
+    await user.click(saveButton());
     await saved();
-    expect(server.sent[0]?.body).toMatchObject({ payment_terms_days: 60 });
+    expect(server.sent[0]?.body).toMatchObject({ payment_term_id: long.id });
   });
 
   it("shows a used value next to its field", async () => {
@@ -727,20 +748,106 @@ describe("customer record", () => {
     expect(within(form).queryByRole("region", { name: "Fatture" })).not.toBeInTheDocument();
   });
 
-  it("edits a customer and keeps empty terms as none", async () => {
+  it("shows the term of a customer and removes it", async () => {
     const user = userEvent.setup();
-    server.customers = [customer(1, { name: "Alfa", payment_terms_days: 15 })];
+    server.customers = [customer(1, { name: "Alfa", payment_term_id: long.id })];
     await openRecord("/customers/1");
     expect(heading("Alfa")).toBeInTheDocument();
     expect(document.title).toBe("Alfa · Clienti · NoFreeLunch");
-    expect(field("Giorni di pagamento")).toHaveValue("15");
+    await waitFor(() => {
+      expect(terms()).toHaveValue("Termine 60");
+    });
+    expect(await offeredTerms(user)).toEqual([
+      "Predefinito (30 giorni)",
+      "Termine 30",
+      "Termine 60",
+    ]);
+    expect(server.termQueries).toEqual(["?status=all"]);
 
-    await user.clear(field("Giorni di pagamento"));
+    await user.click(screen.getByRole("option", { name: "Predefinito (30 giorni)" }));
     await user.click(saveButton());
 
     await saved();
     expect(writes()).toEqual(["PUT /api/v1/customers/1"]);
-    expect(server.sent[0]?.body).toMatchObject({ payment_terms_days: null, version: 1 });
+    expect(server.sent[0]?.body).toMatchObject({ payment_term_id: null, version: 1 });
+  });
+
+  it("keeps the archived term of a customer and offers it no longer once replaced", async () => {
+    const user = userEvent.setup();
+    server.customers = [customer(1, { name: "Alfa", payment_term_id: retired.id })];
+    await openRecord("/customers/1");
+    await waitFor(() => {
+      expect(terms()).toHaveValue("Termine 90 (archiviato)");
+    });
+    expect(await offeredTerms(user)).toEqual([
+      "Predefinito (30 giorni)",
+      "Termine 30",
+      "Termine 60",
+      "Termine 90 (archiviato)",
+    ]);
+    await user.keyboard("{Escape}");
+
+    await user.type(field("Telefono"), "1{Enter}");
+    await saved();
+    expect(server.sent[0]?.body).toMatchObject({ payment_term_id: retired.id });
+
+    await chooseTerm(user, "Termine 60");
+    await user.click(saveButton());
+    await saved();
+    expect(server.sent[1]?.body).toMatchObject({ payment_term_id: long.id });
+    expect(await offeredTerms(user)).not.toContain("Termine 90 (archiviato)");
+  });
+
+  it("shows a refused term at the field and loads the terms again", async () => {
+    const user = userEvent.setup();
+    await openRecord("/customers/1");
+    await chooseTerm(user, "Termine 60");
+    server.write = () => {
+      server.terms = [standard, { ...long, archived: true }];
+      return Promise.resolve(
+        problem(UNPROCESSABLE, "validation_failed", [
+          { location: "body.payment_term_id", code: "invalid" },
+        ]),
+      );
+    };
+
+    await user.click(saveButton());
+
+    await waitFor(() => {
+      expect(terms()).toHaveValue("");
+    });
+    expect(terms()).toHaveAccessibleDescription("Valore non valido.");
+    expect(terms()).toHaveFocus();
+    expect(server.termQueries).toHaveLength(2);
+    await user.click(saveButton());
+    expect(server.sent).toHaveLength(1);
+
+    server.write = null;
+    await chooseTerm(user, "Termine 30");
+    await user.click(saveButton());
+    await saved();
+    expect(server.sent[1]?.body).toMatchObject({ payment_term_id: standard.id });
+  });
+
+  it("keeps the term of a customer when the terms cannot be loaded", async () => {
+    const user = userEvent.setup();
+    server.termsFailing = true;
+    server.customers = [customer(1, { name: "Alfa", payment_term_id: long.id })];
+    await openRecord("/customers/1");
+    const retry = await screen.findByRole("button", { name: "Riprova" });
+    expect(
+      screen.queryByRole("combobox", { name: "Termini di pagamento" }),
+    ).not.toBeInTheDocument();
+
+    await user.type(field("Telefono"), "1{Enter}");
+    await saved();
+    expect(server.sent[0]?.body).toMatchObject({ payment_term_id: long.id });
+
+    server.termsFailing = false;
+    await user.click(retry);
+    await waitFor(() => {
+      expect(terms()).toHaveValue("Termine 60");
+    });
   });
 
   it("archives and restores, and saves afterwards with the new version", async () => {
@@ -863,9 +970,11 @@ describe("customer record", () => {
     expect(screen.getByText("Archived")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Restore" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 3, name: "Payment" })).toBeInTheDocument();
-    expect(
-      await screen.findByText("Leave empty to use the default from the settings: 45 days."),
-    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole("combobox", { name: "Payment terms" })).toHaveValue(
+        "Default (30 days)",
+      );
+    });
     expect(
       within(screen.getByRole("navigation", { name: "Sections" })).getByRole("link", {
         name: "Customers",

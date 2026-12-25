@@ -11,6 +11,7 @@ export type InvoiceSummary = components["schemas"]["InvoiceSummary"];
 export type InvoiceInput = components["schemas"]["InvoiceInput"];
 
 export const INVOICES_KEY = ["invoices"] as const;
+export const PROPOSED_DUE_DATE_KEY = ["proposed-due-date"] as const;
 export const INVOICE_LIST_KEY = [...INVOICES_KEY, "list"] as const;
 
 export const INVOICE_KINDS = ["all", "invoice", "credit_note"] as const;

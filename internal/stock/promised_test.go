@@ -14,7 +14,7 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
 	"github.com/Orfeo42/NoFreeLunch/internal/invoice"
 	"github.com/Orfeo42/NoFreeLunch/internal/order"
-	"github.com/Orfeo42/NoFreeLunch/internal/settings"
+	"github.com/Orfeo42/NoFreeLunch/internal/paymentterm"
 	"github.com/Orfeo42/NoFreeLunch/internal/stock"
 	"github.com/Orfeo42/NoFreeLunch/internal/testdb"
 	"github.com/Orfeo42/NoFreeLunch/internal/testutil/testparty"
@@ -72,7 +72,7 @@ func TestPromisedInvoiced(t *testing.T) {
 		orderID := promise(t, db, id, "10")
 		source, err := order.NewService(db).Get(t.Context(), orderID)
 		require.NoError(t, err)
-		drafts := invoice.NewService(db, customer.NewService(db), settings.NewService(db), service)
+		drafts := invoice.NewService(db, customer.NewService(db), paymentterm.NewService(db), service)
 		_, err = drafts.Create(t.Context(), billed(source.CustomerID, &source.ID, &source.Lines[0].ID, id), 0)
 		require.NoError(t, err)
 		_, err = drafts.Create(t.Context(), billed(source.CustomerID, nil, nil, id), 0)
@@ -105,7 +105,7 @@ func TestPromisedIssued(t *testing.T) {
 		execute(t, db, "UPDATE customers SET street = 'Via Prova 2', postal_code = '00100', city = 'Roma', vat_number = '12345678903'")
 		source, err := order.NewService(db).Get(t.Context(), orderID)
 		require.NoError(t, err)
-		invoices := invoice.NewService(db, customer.NewService(db), settings.NewService(db), service)
+		invoices := invoice.NewService(db, customer.NewService(db), paymentterm.NewService(db), service)
 		bill := billed(source.CustomerID, &source.ID, &source.Lines[0].ID, id)
 		_, err = invoices.Create(t.Context(), bill, 0)
 		require.NoError(t, err)

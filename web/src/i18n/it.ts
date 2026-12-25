@@ -5,23 +5,7 @@ type FieldCode = components["schemas"]["FieldError"]["code"];
 type SettingKey = components["schemas"]["SettingKey"];
 type SettingSection = components["schemas"]["Setting"]["section"];
 
-type SettingKinds = {
-  allow_negative_stock: "boolean";
-  payment_terms_days: "integer";
-};
-
-type PlainText = {
-  name: string;
-  description: string;
-};
-
-type NumberText = PlainText & {
-  unit: { one: string; other: string };
-};
-
-type SettingTexts = {
-  [K in SettingKey]: SettingKinds[K] extends "integer" ? NumberText : PlainText;
-};
+type SettingTexts = Record<SettingKey, { name: string; description: string }>;
 
 export const italian = {
   common: {
@@ -143,14 +127,12 @@ export const italian = {
       general: "Generali",
       company: "Azienda",
       vatRates: "Aliquote IVA",
+      paymentTerms: "Termini di pagamento",
       numberings: "Numerazioni",
     },
     defaultValue: "Predefinito: {{value}}",
     restoreDefault: "Ripristina predefinito",
     restoreDefaultOf: "Ripristina predefinito: {{name}}",
-    rangeBetween: "Valori ammessi: da {{minimum}} a {{maximum}}.",
-    rangeFrom: "Valore minimo: {{minimum}}.",
-    rangeUpTo: "Valore massimo: {{maximum}}.",
     enabled: "Attivo",
     disabled: "Non attivo",
     history: "Cronologia modifiche",
@@ -161,16 +143,9 @@ export const italian = {
     newValue: "Nuovo valore",
   },
   settingSections: {
-    invoices: "Fatture",
     stock: "Magazzino",
   } satisfies Record<SettingSection, string>,
   settings: {
-    payment_terms_days: {
-      name: "Giorni di pagamento",
-      description:
-        "Giorni dopo la data della fattura entro cui è atteso il pagamento. Si usa quando il cliente non ha termini propri.",
-      unit: { one: "giorno", other: "giorni" },
-    },
     allow_negative_stock: {
       name: "Consenti giacenza sotto zero",
       description:
@@ -216,12 +191,11 @@ export const italian = {
     address: "Indirizzo",
     contacts: "Contatti",
     payment: "Pagamento",
-    terms: "Giorni di pagamento",
-    termsHelp: "Se vuoto vale il valore predefinito delle impostazioni.",
-    termsDefault_one: "Se vuoto vale il valore predefinito delle impostazioni: {{count}} giorno.",
-    termsDefault_other: "Se vuoto vale il valore predefinito delle impostazioni: {{count}} giorni.",
-    days_one: "giorno",
-    days_other: "giorni",
+    terms: "Termini di pagamento",
+    termsDefault_one: "Predefinito ({{count}} giorno)",
+    termsDefault_other: "Predefinito ({{count}} giorni)",
+    termsDefaultUnnamed: "Predefinito",
+    archivedTermOption: "{{description}} (archiviato)",
     notes: "Note",
     notFoundTitle: "Cliente non trovato",
     notFoundText: "Nessun cliente corrisponde a questo indirizzo.",
@@ -709,6 +683,9 @@ export const italian = {
     percentage: "Percentuale",
     description: "Descrizione",
     exemptionReason: "Motivo dell'esenzione",
+    default: "Predefinita",
+    makeDefault: "Imposta come predefinita",
+    makeDefaultOf: "Imposta come predefinita: {{name}}",
     status: "Stato",
     active: "Attiva",
     archived: "Archiviata",
@@ -718,15 +695,44 @@ export const italian = {
     filterAll: "Tutte",
     empty: "Nessuna aliquota",
     edit: "Modifica",
-    editOf: "Modifica: {{description}}",
+    editOf: "Modifica: {{name}}",
     archive: "Archivia",
-    archiveOf: "Archivia: {{description}}",
+    archiveOf: "Archivia: {{name}}",
     archiveTitle: "Archiviare l'aliquota?",
-    archiveMessage: "«{{description}}» non si potrà più scegliere per i nuovi prodotti.",
+    archiveMessage: "«{{name}}» non si potrà più scegliere per i nuovi prodotti.",
     restore: "Ripristina",
-    restoreOf: "Ripristina: {{description}}",
+    restoreOf: "Ripristina: {{name}}",
     percentageInUse:
       "Aliquota già usata: la percentuale non si può cambiare. Archiviala e creane una nuova.",
+  },
+  paymentTermsPage: {
+    add: "Nuovo termine",
+    createTitle: "Nuovo termine di pagamento",
+    editTitle: "Modifica termine di pagamento",
+    description: "Descrizione",
+    days: "Giorni",
+    daysHelp: "Giorni dopo la data della fattura entro cui è atteso il pagamento.",
+    daysUnit_one: "giorno",
+    daysUnit_other: "giorni",
+    default: "Predefinito",
+    makeDefault: "Imposta come predefinito",
+    makeDefaultOf: "Imposta come predefinito: {{name}}",
+    status: "Stato",
+    active: "Attivo",
+    archived: "Archiviato",
+    filterLabel: "Termini da mostrare",
+    filterActive: "Attivi",
+    filterArchived: "Archiviati",
+    filterAll: "Tutti",
+    empty: "Nessun termine di pagamento",
+    edit: "Modifica",
+    editOf: "Modifica: {{name}}",
+    archive: "Archivia",
+    archiveOf: "Archivia: {{name}}",
+    archiveTitle: "Archiviare il termine di pagamento?",
+    archiveMessage: "«{{name}}» non si potrà più scegliere per i clienti.",
+    restore: "Ripristina",
+    restoreOf: "Ripristina: {{name}}",
   },
   numberingsPage: {
     add: "Nuova numerazione",
@@ -777,14 +783,14 @@ export const italian = {
   errors: {
     bad_request: "La richiesta non è valida.",
     conflict: "I dati sono in conflitto con quelli esistenti.",
+    default_archived: "Questa voce è archiviata: ripristinala prima.",
+    default_required:
+      "La voce predefinita non può essere archiviata: prima impostane un'altra come predefinita.",
     forbidden: "Non hai il permesso per questa operazione.",
     invoice_not_draft: "La fattura non è più una bozza.",
     receipt_cancelled: "L'incasso è già stato annullato.",
     invoice_has_payments: "La fattura ha pagamenti o crediti usati: prima stornali.",
     invoice_not_issued: "La fattura non è emessa.",
-    numbering_required:
-      "La numerazione predefinita non può essere archiviata: prima impostane un'altra.",
-    numbering_archived: "Questa numerazione è archiviata: ripristinala prima.",
     not_an_invoice: "Questa operazione vale solo per le fatture.",
     not_a_credit_note: "Questa operazione vale solo per le note di credito.",
     invoice_credited: "La fattura ha una nota di credito emessa: non si può annullare.",

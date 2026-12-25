@@ -15,6 +15,7 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/documentline"
 	"github.com/Orfeo42/NoFreeLunch/internal/invoice"
 	"github.com/Orfeo42/NoFreeLunch/internal/order"
+	"github.com/Orfeo42/NoFreeLunch/internal/paymentterm"
 	"github.com/Orfeo42/NoFreeLunch/internal/pricing"
 	"github.com/Orfeo42/NoFreeLunch/internal/product"
 	"github.com/Orfeo42/NoFreeLunch/internal/settings"
@@ -32,7 +33,7 @@ const (
 
 	truncate = `TRUNCATE credit_uses, payments, invoice_lines, invoices, order_lines, orders, document_numbers, stock_movements, products,
 		customers RESTART IDENTITY`
-	restoreRates = "UPDATE vat_rates SET archived_at = NULL, percentage = 2200 WHERE id = 1"
+	restoreRates = "UPDATE vat_rates SET archived_at = NULL, is_default = false, percentage = 2200 WHERE id = 1"
 )
 
 func execute(t *testing.T, db *sqlx.DB, statement string) {
@@ -55,7 +56,7 @@ func now() time.Time {
 
 func newService(db *sqlx.DB) *invoice.Service {
 	config := settings.NewService(db)
-	return invoice.NewService(db, customers(db), config, stock.NewService(db, config, now))
+	return invoice.NewService(db, customers(db), paymentterm.NewService(db), stock.NewService(db, config, now))
 }
 
 func customers(db *sqlx.DB) *customer.Service {

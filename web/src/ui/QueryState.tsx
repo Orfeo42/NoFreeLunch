@@ -10,14 +10,24 @@ import { Loading } from "./Loading";
 type Props<T> = {
   query: UseQueryResult<T>;
   fallback?: T;
+  fresh?: boolean;
   children: (data: T) => ReactNode;
 };
 
-export const QueryState = <T,>({ query, fallback, children }: Props<T>): JSX.Element => {
+export const QueryState = <T,>({
+  query,
+  fallback,
+  fresh = false,
+  children,
+}: Props<T>): JSX.Element => {
   const { t } = useTranslation();
   const retry = (): void => {
     void query.refetch();
   };
+
+  if (fresh && !query.isFetchedAfterMount) {
+    return <Loading />;
+  }
 
   const data = query.data ?? fallback;
   if (data === undefined) {

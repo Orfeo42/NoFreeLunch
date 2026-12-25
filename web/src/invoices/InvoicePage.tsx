@@ -7,7 +7,7 @@ import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
 import { api, ApiError } from "../api/client";
-import type { VatRate } from "../documents/documentLine";
+import type { ManagedVatRate } from "../documents/documentLine";
 import { loadOrder } from "../orders/loadOrder";
 import { ORDERS_KEY, orderNumber } from "../orders/order";
 import type { Order } from "../orders/order";
@@ -32,7 +32,7 @@ const NOTHING_AVAILABLE: ReadonlyMap<number, string> = new Map();
 type Props = {
   invoice: Invoice;
   query: UseQueryResult<Invoice>;
-  rates: VatRate[];
+  rates: ManagedVatRate[];
   onUnsavedChange: (unsaved: boolean) => void;
 };
 
@@ -213,7 +213,7 @@ const InvoiceRecord = ({
 }: {
   invoice: Invoice;
   query: UseQueryResult<Invoice>;
-  rates: UseQueryResult<{ items: VatRate[] }>;
+  rates: UseQueryResult<{ items: ManagedVatRate[] }>;
 }): JSX.Element => {
   const draft =
     invoice.id === 0 || invoice.actions.includes("edit") || invoice.actions.includes("delete");
@@ -221,7 +221,7 @@ const InvoiceRecord = ({
   const [unsaved, setUnsaved] = useState(false);
 
   return draft || unsaved ? (
-    <QueryState query={rates}>
+    <QueryState query={rates} fresh>
       {(list) => (
         <Draft invoice={invoice} query={query} rates={list.items} onUnsavedChange={setUnsaved} />
       )}

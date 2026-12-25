@@ -7,7 +7,6 @@ import type { components } from "../api/schema";
 import type { Update } from "./formSetting";
 import { SETTING_CHANGES_KEY, SETTINGS_KEY } from "./queryKeys";
 import { SettingsForms } from "./SettingsForms";
-import { settingUnit } from "./settingValue";
 
 type Props = {
   settings: components["schemas"]["Setting"][];
@@ -24,7 +23,6 @@ export const EditableSettings = ({ settings }: Props): JSX.Element => {
         sectionTitle: t(`settingSections.${setting.section}`),
         name: t(`settings.${setting.key}.name`),
         description: t(`settings.${setting.key}.description`),
-        unit: settingUnit(setting.key),
       })),
     [settings, t],
   );

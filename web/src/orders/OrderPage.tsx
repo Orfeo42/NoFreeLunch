@@ -29,7 +29,7 @@ export const OrderPage = (): JSX.Element => {
       backLabel={t("ordersPage.backToList")}
     >
       {(order, query) => (
-        <QueryState query={rates}>
+        <QueryState query={rates} fresh>
           {(list) => <OrderForm order={order} query={query} rates={list.items} />}
         </QueryState>
       )}

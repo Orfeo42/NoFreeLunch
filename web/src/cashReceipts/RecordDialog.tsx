@@ -89,7 +89,7 @@ export const RecordDialog = ({ onClose }: Props): JSX.Element => {
     },
   });
 
-  const active = rates.data?.items ?? [];
+  const active: VatRate[] = rates.data?.items ?? [];
   const offered =
     picked === null || active.some((rate) => rate.id === picked.id) ? active : [...active, picked];
   const rejected = Object.keys(fieldErrors(save.error));

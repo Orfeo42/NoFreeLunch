@@ -10,7 +10,7 @@ import { useSearchParams } from "react-router";
 import { api, ApiError } from "../api/client";
 import { CustomerPicker } from "../documents/CustomerPicker";
 import { blankLine, fromDocumentLine, lineRules, toLineInput } from "../documents/documentLine";
-import type { LineValues, VatRate } from "../documents/documentLine";
+import type { LineValues, ManagedVatRate } from "../documents/documentLine";
 import { DocumentLines } from "../documents/DocumentLines";
 import { DocumentTotals } from "../documents/DocumentTotals";
 import { DocumentView } from "../documents/DocumentView";
@@ -53,7 +53,7 @@ type OrderValues = {
 type Props = {
   order: Order;
   query: UseQueryResult<Order>;
-  rates: VatRate[];
+  rates: ManagedVatRate[];
 };
 
 const RULES: FormValidateInput<OrderValues> = {

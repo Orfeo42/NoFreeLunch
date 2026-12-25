@@ -11,7 +11,7 @@ import { testRoutes } from "../ui/testRender";
 import type { FormSetting, Update } from "./formSetting";
 import { SettingsForms } from "./SettingsForms";
 
-type Key = "alpha" | "beta" | "gamma" | "flag";
+type Key = "alpha" | "beta" | "gamma";
 type Section = "first" | "second";
 type Invented = FormSetting<Key, Section>;
 type FieldError = components["schemas"]["FieldError"];
@@ -19,31 +19,20 @@ type Save = (updates: Update<Key>[]) => Promise<void>;
 
 const UNPROCESSABLE = 422;
 
-const number = (key: Key, section: Section, name: string, value: number): Invented => ({
+const flag = (key: Key, section: Section, name: string): Invented => ({
   key,
   section,
   sectionTitle: section === "first" ? "Prima" : "Seconda",
   name,
   description: "Descrizione.",
-  type: "integer",
-  value,
-  defaultValue: 0,
+  value: false,
+  defaultValue: false,
 });
 
 const SETTINGS: Invented[] = [
-  number("alpha", "first", "Alfa", 1),
-  number("beta", "first", "Beta", 2),
-  {
-    key: "flag",
-    section: "first",
-    sectionTitle: "Prima",
-    name: "Bandiera",
-    description: "Descrizione.",
-    type: "boolean",
-    value: false,
-    defaultValue: false,
-  },
-  number("gamma", "second", "Gamma", 3),
+  flag("alpha", "first", "Alfa"),
+  flag("beta", "first", "Beta"),
+  flag("gamma", "second", "Gamma"),
 ];
 
 const rejected = (...errors: FieldError[]): ApiError =>
@@ -93,40 +82,28 @@ const show = (save: Save, elsewhere: Update<Key>[] = []): ReturnType<typeof test
     { path: "/other", element: <p>Altra pagina</p> },
   ]);
 
-const field = (name: string): HTMLElement => screen.getByRole("textbox", { name });
+const field = (name: string): HTMLElement => screen.getByRole("switch", { name });
 const form = (name: string): HTMLElement => screen.getByRole("form", { name });
 const press = async (user: UserEvent, section: string, name: string): Promise<void> => {
   await user.click(within(form(section)).getByRole("button", { name }));
 };
-const type = async (user: UserEvent, name: string, text: string): Promise<void> => {
-  await user.clear(field(name));
-  await user.type(field(name), text);
+const toggle = async (user: UserEvent, name: string): Promise<void> => {
+  await user.click(field(name));
 };
 
 describe("SettingsForms", () => {
   it("sends only what the user changed, leaving values changed elsewhere", async () => {
     const user = userEvent.setup();
     const save = vi.fn<Save>(() => Promise.resolve());
-    show(save, [{ key: "alpha", value: 100 }]);
+    show(save, [{ key: "alpha", value: true }]);
 
-    await type(user, "Beta", "20");
+    await toggle(user, "Beta");
     await user.click(screen.getByRole("button", { name: "Altrove" }));
-    expect(field("Alfa")).toHaveValue("100");
+    expect(field("Alfa")).toBeChecked();
     await press(user, "Prima", "Salva");
 
-    expect(save.mock.calls[0]?.[0]).toEqual([{ key: "beta", value: 20 }]);
-    expect(field("Alfa")).toHaveValue("100");
-  });
-
-  it("sends a changed boolean alone", async () => {
-    const user = userEvent.setup();
-    const save = vi.fn<Save>(() => Promise.resolve());
-    show(save);
-
-    await user.click(screen.getByRole("switch", { name: "Bandiera" }));
-    await press(user, "Prima", "Salva");
-
-    expect(save.mock.calls[0]?.[0]).toEqual([{ key: "flag", value: true }]);
+    expect(save.mock.calls[0]?.[0]).toEqual([{ key: "beta", value: true }]);
+    expect(field("Alfa")).toBeChecked();
   });
 
   it("puts an error on the field that was sent at that place", async () => {
@@ -135,7 +112,7 @@ describe("SettingsForms", () => {
       Promise.reject(rejected({ location: "body.values[0].value", code: "out_of_range" })),
     );
 
-    await type(user, "Beta", "20");
+    await toggle(user, "Beta");
     await press(user, "Prima", "Salva");
 
     await waitFor(() => {
@@ -151,7 +128,7 @@ describe("SettingsForms", () => {
       const user = userEvent.setup();
       show(() => Promise.reject(rejected({ location, code: "invalid" })));
 
-      await type(user, "Beta", "20");
+      await toggle(user, "Beta");
       await press(user, "Prima", "Salva");
 
       expect(await screen.findByRole("alert")).toHaveTextContent("Alcuni dati non sono validi.");
@@ -167,35 +144,29 @@ describe("SettingsForms", () => {
         : Promise.reject(rejected({ location: "body.values[0].value", code: "out_of_range" })),
     );
     show(save);
-    await type(user, "Alfa", "500");
-    await press(user, "Prima", "Salva");
-    await type(user, "Beta", "x");
+    await toggle(user, "Beta");
     await press(user, "Prima", "Salva");
     await waitFor(() => {
       expect(field("Beta")).toBeInvalid();
     });
-    await type(user, "Alfa", "500x");
 
-    await type(user, "Gamma", "30");
+    await toggle(user, "Gamma");
     await press(user, "Seconda", "Salva");
 
     await waitFor(() => {
       expect(within(form("Seconda")).getByRole("status")).toHaveTextContent("Salvato");
     });
     expect(field("Beta")).toBeInvalid();
-    expect(field("Beta")).toHaveValue("x");
+    expect(field("Beta")).toBeChecked();
   });
 
   it("keeps the error of an edited field when another value is loaded", async () => {
     const user = userEvent.setup();
     show(
       () => Promise.reject(rejected({ location: "body.values[0].value", code: "out_of_range" })),
-      [
-        { key: "alpha", value: 100 },
-        { key: "beta", value: 200 },
-      ],
+      [{ key: "alpha", value: true }],
     );
-    await type(user, "Beta", "500");
+    await toggle(user, "Beta");
     await press(user, "Prima", "Salva");
     await waitFor(() => {
       expect(field("Beta")).toBeInvalid();
@@ -203,11 +174,11 @@ describe("SettingsForms", () => {
 
     await user.click(screen.getByRole("button", { name: "Altrove" }));
 
-    expect(field("Alfa")).toHaveValue("100");
-    expect(field("Beta")).toHaveValue("500");
+    expect(field("Alfa")).toBeChecked();
+    expect(field("Beta")).toBeChecked();
     expect(field("Beta")).toBeInvalid();
     await press(user, "Prima", "Annulla modifiche");
-    expect(field("Beta")).toHaveValue("200");
+    expect(field("Beta")).not.toBeChecked();
     expect(field("Beta")).toBeValid();
   });
 
@@ -221,12 +192,12 @@ describe("SettingsForms", () => {
       expect(router.state.location.pathname).toBe("/");
     };
 
-    await type(user, "Alfa", "10");
-    await type(user, "Gamma", "30");
+    await toggle(user, "Alfa");
+    await toggle(user, "Gamma");
     await asks();
     await press(user, "Prima", "Annulla modifiche");
     await asks();
-    await type(user, "Alfa", "10");
+    await toggle(user, "Alfa");
     await press(user, "Seconda", "Salva");
     await asks();
     await press(user, "Prima", "Salva");

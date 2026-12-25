@@ -35,8 +35,8 @@ const (
 	ErrNotACreditNote       CodeError = "not_a_credit_note"
 	ErrInvoiceCredited      CodeError = "invoice_credited"
 	ErrCreditUsed           CodeError = "credit_used"
-	ErrNumberingRequired    CodeError = "numbering_required"
-	ErrNumberingArchived    CodeError = "numbering_archived"
+	ErrDefaultRequired      CodeError = "default_required"
+	ErrDefaultArchived      CodeError = "default_archived"
 	ErrPayloadTooLarge      CodeError = "payload_too_large"
 	ErrUnsupportedMediaType CodeError = "unsupported_media_type"
 	ErrValidation           CodeError = "validation_failed"
@@ -65,8 +65,8 @@ func Codes() []CodeError {
 		ErrNotACreditNote,
 		ErrInvoiceCredited,
 		ErrCreditUsed,
-		ErrNumberingRequired,
-		ErrNumberingArchived,
+		ErrDefaultRequired,
+		ErrDefaultArchived,
 		ErrPayloadTooLarge,
 		ErrUnsupportedMediaType,
 		ErrValidation,

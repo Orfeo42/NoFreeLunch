@@ -17,8 +17,7 @@ import (
 const (
 	listPath     = "/api/v1/settings"
 	changesPath  = "/api/v1/settings/changes"
-	stockSetting = `,{"key":"allow_negative_stock","section":"stock","type":"boolean","default_value":true,"value":true}]}`
-	daysSetting  = `{"key":"payment_terms_days","section":"invoices","type":"integer","default_value":30,"minimum":0,"maximum":365,"value":`
+	stockSetting = `{"items":[{"key":"allow_negative_stock","section":"stock","type":"boolean","default_value":true,"value":`
 )
 
 func send(t *testing.T, handler http.Handler, method, path, body string) *httptest.ResponseRecorder {
@@ -50,10 +49,10 @@ func TestRegister(t *testing.T) {
 		assert.Equal(t, "update-settings", spec.Paths[listPath].Patch.OperationID)
 		assert.Equal(t, "list-setting-changes", spec.Paths[changesPath].Get.OperationID)
 		schemas := spec.Components.Schemas.Map()
-		assert.Equal(t, []any{"allow_negative_stock", "payment_terms_days"}, schemas["SettingKey"].Enum)
-		assert.Len(t, schemas["SettingValue"].OneOf, 2)
-		assert.Equal(t, []any{"invoices", "stock"}, schemas["Setting"].Properties["section"].Enum)
-		assert.Equal(t, []any{"boolean", "integer"}, schemas["Setting"].Properties["type"].Enum)
+		assert.Equal(t, []any{"allow_negative_stock"}, schemas["SettingKey"].Enum)
+		assert.Equal(t, "boolean", schemas["SettingValue"].Type)
+		assert.Equal(t, []any{"stock"}, schemas["Setting"].Properties["section"].Enum)
+		assert.Equal(t, []any{"boolean"}, schemas["Setting"].Properties["type"].Enum)
 	})
 
 	t.Run("lists the settings", func(t *testing.T) {
@@ -62,18 +61,18 @@ func TestRegister(t *testing.T) {
 		response := send(t, handler, http.MethodGet, listPath, "")
 
 		assert.Equal(t, http.StatusOK, response.Code)
-		assert.JSONEq(t, `{"items":[`+daysSetting+`30}`+stockSetting, response.Body.String())
+		assert.JSONEq(t, stockSetting+`true}]}`, response.Body.String())
 	})
 
 	t.Run("updates and answers the full list", func(t *testing.T) {
 		reset(t, db)
 
-		response := send(t, handler, http.MethodPatch, listPath, `{"values":[{"key":"payment_terms_days","value":60}]}`)
+		response := send(t, handler, http.MethodPatch, listPath, `{"values":[{"key":"allow_negative_stock","value":false}]}`)
 
 		assert.Equal(t, http.StatusOK, response.Code)
-		assert.JSONEq(t, `{"items":[`+daysSetting+`60}`+stockSetting, response.Body.String())
+		assert.JSONEq(t, stockSetting+`false}]}`, response.Body.String())
 		changes := send(t, handler, http.MethodGet, changesPath, "")
-		assert.Contains(t, changes.Body.String(), `"old_value":30,"new_value":60,"changed_at":"`)
+		assert.Contains(t, changes.Body.String(), `"old_value":true,"new_value":false,"changed_at":"`)
 		assert.Contains(t, changes.Body.String(), `"total":1`)
 	})
 
@@ -85,38 +84,28 @@ func TestRegister(t *testing.T) {
 		assert.JSONEq(t, `{"items":[],"total":0}`, response.Body.String())
 	})
 
-	t.Run("boolean for an integer", func(t *testing.T) {
-		assertRejectedUpdate(t, handler, `{"values":[{"key":"payment_terms_days","value":true}]}`,
+	t.Run("number value", func(t *testing.T) {
+		assertRejectedUpdate(t, handler, `{"values":[{"key":"allow_negative_stock","value":1}]}`,
 			`[{"location":"body.values[0].value","code":"invalid"}]`)
 	})
 
 	t.Run("string value", func(t *testing.T) {
-		assertRejectedUpdate(t, handler, `{"values":[{"key":"payment_terms_days","value":"30"}]}`,
-			`[{"location":"body.values[0].value","code":"invalid"}]`)
-	})
-
-	t.Run("fraction value", func(t *testing.T) {
-		assertRejectedUpdate(t, handler, `{"values":[{"key":"payment_terms_days","value":1.5}]}`,
+		assertRejectedUpdate(t, handler, `{"values":[{"key":"allow_negative_stock","value":"true"}]}`,
 			`[{"location":"body.values[0].value","code":"invalid"}]`)
 	})
 
 	t.Run("null value", func(t *testing.T) {
-		assertRejectedUpdate(t, handler, `{"values":[{"key":"payment_terms_days","value":null}]}`,
+		assertRejectedUpdate(t, handler, `{"values":[{"key":"allow_negative_stock","value":null}]}`,
 			`[{"location":"body.values[0].value","code":"invalid"}]`)
 	})
 
-	t.Run("value out of range", func(t *testing.T) {
-		assertRejectedUpdate(t, handler, `{"values":[{"key":"payment_terms_days","value":366}]}`,
-			`[{"location":"body.values[0].value","code":"out_of_range"}]`)
-	})
-
 	t.Run("unknown key", func(t *testing.T) {
-		assertRejectedUpdate(t, handler, `{"values":[{"key":"unknown","value":1}]}`,
+		assertRejectedUpdate(t, handler, `{"values":[{"key":"unknown","value":true}]}`,
 			`[{"location":"body.values[0].key","code":"invalid"}]`)
 	})
 
 	t.Run("missing value", func(t *testing.T) {
-		assertRejectedUpdate(t, handler, `{"values":[{"key":"payment_terms_days"}]}`,
+		assertRejectedUpdate(t, handler, `{"values":[{"key":"allow_negative_stock"}]}`,
 			`[{"location":"body.values[0].value","code":"required"}]`)
 	})
 
@@ -131,7 +120,7 @@ func TestRegister(t *testing.T) {
 		require.NoError(t, closed.Close())
 
 		list := send(t, broken, http.MethodGet, listPath, "")
-		update := send(t, broken, http.MethodPatch, listPath, `{"values":[{"key":"payment_terms_days","value":1}]}`)
+		update := send(t, broken, http.MethodPatch, listPath, `{"values":[{"key":"allow_negative_stock","value":false}]}`)
 		changes := send(t, broken, http.MethodGet, changesPath, "")
 
 		assert.Equal(t, http.StatusInternalServerError, list.Code)

@@ -235,12 +235,12 @@ describe("NumberingsPage", () => {
 
   it("says that an archived numbering cannot be the default", async () => {
     const user = await open();
-    refuse(CONFLICT, "numbering_archived");
+    refuse(CONFLICT, "default_archived");
 
     await user.click(button("Imposta come predefinita: E"));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Questa numerazione è archiviata: ripristinala prima.",
+      "Questa voce è archiviata: ripristinala prima.",
     );
   });
 
@@ -459,14 +459,14 @@ describe("NumberingsPage", () => {
 
   it("says why the default numbering cannot be archived", async () => {
     const user = await open();
-    refuse(CONFLICT, "numbering_required");
+    refuse(CONFLICT, "default_required");
 
     await user.click(button("Archivia: bis"));
     const dialog = await screen.findByRole("dialog", { name: "Archiviare la numerazione?" });
     await user.click(within(dialog).getByRole("button", { name: "Archivia" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "La numerazione predefinita non può essere archiviata: prima impostane un'altra.",
+      "La voce predefinita non può essere archiviata: prima impostane un'altra come predefinita.",
     );
   });
 

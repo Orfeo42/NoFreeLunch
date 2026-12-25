@@ -41,7 +41,7 @@ export const ProductPage = (): JSX.Element => {
       backLabel={t("productsPage.backToList")}
     >
       {(product, query) => (
-        <QueryState query={rates}>
+        <QueryState query={rates} fresh>
           {(list) => <ProductForm product={product} query={query} activeRates={list.items} />}
         </QueryState>
       )}

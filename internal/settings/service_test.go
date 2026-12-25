@@ -17,9 +17,9 @@ import (
 )
 
 const (
-	defaultDays = 30
-	maxDays     = 365
-	writers     = 8
+	writers = 8
+
+	storedFlag = "INSERT INTO settings (key, value) VALUES ('allow_negative_stock', 'false')"
 )
 
 func reset(t *testing.T, db *sqlx.DB) *settings.Service {
@@ -29,8 +29,8 @@ func reset(t *testing.T, db *sqlx.DB) *settings.Service {
 	return settings.NewService(db)
 }
 
-func days(number int) []settings.Update {
-	return []settings.Update{{Key: settings.KeyPaymentTermsDays, Value: settings.Integer(number)}}
+func flag(value bool) []settings.Update {
+	return []settings.Update{{Key: settings.KeyAllowNegativeStock, Value: settings.Boolean(value)}}
 }
 
 func storedRows(t *testing.T, db *sqlx.DB) int {
@@ -40,11 +40,11 @@ func storedRows(t *testing.T, db *sqlx.DB) int {
 	return count
 }
 
-func paymentTerms(t *testing.T, service *settings.Service) int {
+func allowed(t *testing.T, db *sqlx.DB, service *settings.Service) bool {
 	t.Helper()
-	number, err := service.PaymentTermsDays(t.Context())
+	found, err := service.AllowNegativeStock(t.Context(), db)
 	require.NoError(t, err)
-	return number
+	return found
 }
 
 func history(t *testing.T, service *settings.Service) settings.ChangePage {
@@ -78,14 +78,6 @@ func TestList(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, []settings.Setting{{
-			Key:          settings.KeyPaymentTermsDays,
-			Section:      settings.SectionInvoices,
-			Type:         settings.TypeInteger,
-			Value:        settings.Integer(defaultDays),
-			DefaultValue: settings.Integer(defaultDays),
-			Minimum:      new(0),
-			Maximum:      new(maxDays),
-		}, {
 			Key:          settings.KeyAllowNegativeStock,
 			Section:      settings.SectionStock,
 			Type:         settings.TypeBoolean,
@@ -96,13 +88,13 @@ func TestList(t *testing.T) {
 
 	t.Run("shows the stored value", func(t *testing.T) {
 		service := reset(t, db)
-		require.NoError(t, service.Update(t.Context(), days(60)))
+		require.NoError(t, service.Update(t.Context(), flag(false)))
 
 		list, err := service.List(t.Context())
 
 		require.NoError(t, err)
-		require.Len(t, list, 2)
-		assert.Equal(t, settings.Integer(60), list[0].Value)
+		require.Len(t, list, 1)
+		assert.Equal(t, settings.Boolean(false), list[0].Value)
 	})
 
 	t.Run("fails without a database", func(t *testing.T) {
@@ -115,83 +107,27 @@ func TestList(t *testing.T) {
 	})
 }
 
-func TestPaymentTermsDays(t *testing.T) {
-	db := testdb.New(t)
-
-	t.Run("reads the database on every call", func(t *testing.T) {
-		service := reset(t, db)
-		assert.Equal(t, defaultDays, paymentTerms(t, service))
-
-		store(t, db, "INSERT INTO settings (key, value) VALUES ('payment_terms_days', '45')")
-
-		assert.Equal(t, 45, paymentTerms(t, service))
-	})
-
-	t.Run("ignores a stored value outside the limits", func(t *testing.T) {
-		service := reset(t, db)
-		store(t, db, "INSERT INTO settings (key, value) VALUES ('payment_terms_days', '999')")
-		logs := testutil.CaptureLogs(t)
-
-		assert.Equal(t, defaultDays, paymentTerms(t, service))
-		assert.Contains(t, logs.String(), `"msg":"stored setting ignored"`)
-		assert.Contains(t, logs.String(), `"level":"WARN"`)
-	})
-
-	t.Run("ignores a stored value of another type", func(t *testing.T) {
-		service := reset(t, db)
-		store(t, db, `INSERT INTO settings (key, value) VALUES ('payment_terms_days', '"45"')`)
-		logs := testutil.CaptureLogs(t)
-
-		assert.Equal(t, defaultDays, paymentTerms(t, service))
-		assert.Contains(t, logs.String(), `"msg":"stored setting ignored"`)
-	})
-
-	t.Run("ignores a key without definition", func(t *testing.T) {
-		service := reset(t, db)
-		store(t, db, "INSERT INTO settings (key, value) VALUES ('removed', '1')")
-
-		list, err := service.List(t.Context())
-
-		require.NoError(t, err)
-		assert.Len(t, list, 2)
-	})
-
-	t.Run("fails without a database", func(t *testing.T) {
-		ctx, cancel := context.WithCancel(t.Context())
-		cancel()
-
-		_, err := reset(t, db).PaymentTermsDays(ctx)
-
-		require.ErrorIs(t, err, context.Canceled)
-	})
-}
-
 func TestAllowNegativeStock(t *testing.T) {
 	db := testdb.New(t)
 
 	t.Run("allowed by default", func(t *testing.T) {
-		allowed, err := reset(t, db).AllowNegativeStock(t.Context(), db)
-
-		require.NoError(t, err)
-		assert.True(t, allowed)
+		assert.True(t, allowed(t, db, reset(t, db)))
 	})
 
-	t.Run("reads the stored value", func(t *testing.T) {
+	t.Run("reads the database on every call", func(t *testing.T) {
 		service := reset(t, db)
-		require.NoError(t, service.Update(t.Context(),
-			[]settings.Update{{Key: settings.KeyAllowNegativeStock, Value: settings.Boolean(false)}}))
+		assert.True(t, allowed(t, db, service))
 
-		allowed, err := service.AllowNegativeStock(t.Context(), db)
+		store(t, db, storedFlag)
 
-		require.NoError(t, err)
-		assert.False(t, allowed)
+		assert.False(t, allowed(t, db, service))
 	})
 
 	t.Run("reads inside the transaction of the caller", func(t *testing.T) {
 		service := reset(t, db)
 		tx, err := db.BeginTxx(t.Context(), nil)
 		require.NoError(t, err)
-		_, err = tx.ExecContext(t.Context(), "INSERT INTO settings (key, value) VALUES ('allow_negative_stock', 'false')")
+		_, err = tx.ExecContext(t.Context(), storedFlag)
 		require.NoError(t, err)
 
 		inside, insideErr := service.AllowNegativeStock(t.Context(), tx)
@@ -199,6 +135,35 @@ func TestAllowNegativeStock(t *testing.T) {
 
 		require.NoError(t, insideErr)
 		assert.False(t, inside)
+	})
+
+	t.Run("ignores a stored number", func(t *testing.T) {
+		service := reset(t, db)
+		store(t, db, "INSERT INTO settings (key, value) VALUES ('allow_negative_stock', '0')")
+		logs := testutil.CaptureLogs(t)
+
+		assert.True(t, allowed(t, db, service))
+		assert.Contains(t, logs.String(), `"msg":"stored setting ignored"`)
+		assert.Contains(t, logs.String(), `"level":"WARN"`)
+	})
+
+	t.Run("ignores a stored text", func(t *testing.T) {
+		service := reset(t, db)
+		store(t, db, `INSERT INTO settings (key, value) VALUES ('allow_negative_stock', '"false"')`)
+		logs := testutil.CaptureLogs(t)
+
+		assert.True(t, allowed(t, db, service))
+		assert.Contains(t, logs.String(), `"msg":"stored setting ignored"`)
+	})
+
+	t.Run("ignores a key without definition", func(t *testing.T) {
+		service := reset(t, db)
+		store(t, db, "INSERT INTO settings (key, value) VALUES ('payment_terms_days', '45')")
+
+		list, err := service.List(t.Context())
+
+		require.NoError(t, err)
+		assert.Len(t, list, 1)
 	})
 
 	t.Run("fails without a database", func(t *testing.T) {
@@ -217,29 +182,29 @@ func TestUpdate(t *testing.T) {
 	t.Run("stores a value and records the change", func(t *testing.T) {
 		service := reset(t, db)
 
-		require.NoError(t, service.Update(t.Context(), days(60)))
+		require.NoError(t, service.Update(t.Context(), flag(false)))
 
-		assert.Equal(t, 60, paymentTerms(t, service))
+		assert.False(t, allowed(t, db, service))
 		page := history(t, service)
 		require.Len(t, page.Items, 1)
-		assert.Equal(t, settings.Integer(defaultDays), page.Items[0].OldValue)
-		assert.Equal(t, settings.Integer(60), page.Items[0].NewValue)
+		assert.Equal(t, settings.Boolean(true), page.Items[0].OldValue)
+		assert.Equal(t, settings.Boolean(false), page.Items[0].NewValue)
 	})
 
 	t.Run("the present value changes nothing", func(t *testing.T) {
 		service := reset(t, db)
-		require.NoError(t, service.Update(t.Context(), days(60)))
+		require.NoError(t, service.Update(t.Context(), flag(false)))
 
-		require.NoError(t, service.Update(t.Context(), days(60)))
+		require.NoError(t, service.Update(t.Context(), flag(false)))
 
 		assert.Equal(t, 1, history(t, service).Total)
 	})
 
 	t.Run("the default removes the row", func(t *testing.T) {
 		service := reset(t, db)
-		require.NoError(t, service.Update(t.Context(), days(60)))
+		require.NoError(t, service.Update(t.Context(), flag(false)))
 
-		require.NoError(t, service.Update(t.Context(), days(defaultDays)))
+		require.NoError(t, service.Update(t.Context(), flag(true)))
 
 		assert.Zero(t, storedRows(t, db))
 		assert.Equal(t, 2, history(t, service).Total)
@@ -247,37 +212,18 @@ func TestUpdate(t *testing.T) {
 
 	t.Run("the default over an ignored row removes it without history", func(t *testing.T) {
 		service := reset(t, db)
-		store(t, db, "INSERT INTO settings (key, value) VALUES ('payment_terms_days', '999')")
+		store(t, db, "INSERT INTO settings (key, value) VALUES ('allow_negative_stock', '0')")
 		testutil.CaptureLogs(t)
 
-		require.NoError(t, service.Update(t.Context(), days(defaultDays)))
+		require.NoError(t, service.Update(t.Context(), flag(true)))
 
 		assert.Zero(t, storedRows(t, db))
 		assert.Zero(t, history(t, service).Total)
 	})
 
-	t.Run("accepts the limits", func(t *testing.T) {
-		service := reset(t, db)
-
-		require.NoError(t, service.Update(t.Context(), days(0)))
-		require.NoError(t, service.Update(t.Context(), days(maxDays)))
-
-		assert.Equal(t, maxDays, paymentTerms(t, service))
-	})
-
-	t.Run("refuses a value below the minimum", func(t *testing.T) {
-		assertRefused(t, reset(t, db), days(-1),
-			apperr.FieldError{Location: "body.values[0].value", Code: apperr.FieldOutOfRange})
-	})
-
-	t.Run("refuses a value above the maximum", func(t *testing.T) {
-		assertRefused(t, reset(t, db), days(maxDays+1),
-			apperr.FieldError{Location: "body.values[0].value", Code: apperr.FieldOutOfRange})
-	})
-
 	t.Run("refuses the wrong type", func(t *testing.T) {
 		assertRefused(t, reset(t, db),
-			[]settings.Update{{Key: settings.KeyPaymentTermsDays, Value: settings.Boolean(true)}},
+			[]settings.Update{{Key: settings.KeyAllowNegativeStock, Value: settings.Value{}}},
 			apperr.FieldError{Location: "body.values[0].value", Code: apperr.FieldInvalid})
 	})
 
@@ -286,9 +232,9 @@ func TestUpdate(t *testing.T) {
 
 		assertRefused(t, service,
 			[]settings.Update{
-				{Key: settings.KeyPaymentTermsDays, Value: settings.Integer(60)},
-				{Key: settings.KeyPaymentTermsDays, Value: settings.Integer(61)},
-				{Key: "unknown", Value: settings.Integer(1)},
+				{Key: settings.KeyAllowNegativeStock, Value: settings.Boolean(false)},
+				{Key: settings.KeyAllowNegativeStock, Value: settings.Boolean(true)},
+				{Key: "unknown", Value: settings.Boolean(true)},
 			},
 			apperr.FieldError{Location: "body.values[1].key", Code: apperr.FieldInvalid},
 			apperr.FieldError{Location: "body.values[2].key", Code: apperr.FieldInvalid})
@@ -304,7 +250,7 @@ func TestUpdate(t *testing.T) {
 		var wg sync.WaitGroup
 
 		for number := range writers {
-			wg.Go(func() { results <- service.Update(t.Context(), days(100+number)) })
+			wg.Go(func() { results <- service.Update(t.Context(), flag(number%2 == 0)) })
 		}
 		wg.Wait()
 		close(results)
@@ -313,12 +259,13 @@ func TestUpdate(t *testing.T) {
 			require.NoError(t, err)
 		}
 		page := history(t, service)
-		require.Len(t, page.Items, writers)
-		assert.Equal(t, settings.Integer(defaultDays), page.Items[writers-1].OldValue)
-		for index := range writers - 1 {
+		require.NotEmpty(t, page.Items)
+		assert.Equal(t, settings.Boolean(true), page.Items[len(page.Items)-1].OldValue)
+		for index := range len(page.Items) - 1 {
 			assert.Equal(t, page.Items[index+1].NewValue, page.Items[index].OldValue)
+			assert.NotEqual(t, page.Items[index].NewValue, page.Items[index].OldValue)
 		}
-		assert.Equal(t, page.Items[0].NewValue, settings.Integer(paymentTerms(t, service)))
+		assert.Equal(t, page.Items[0].NewValue, settings.Boolean(allowed(t, db, service)))
 	})
 
 	t.Run("fails and stores nothing when the history cannot be written", func(t *testing.T) {
@@ -329,7 +276,7 @@ func TestUpdate(t *testing.T) {
 			require.NoError(t, err)
 		})
 
-		require.ErrorContains(t, service.Update(t.Context(), days(60)), "record setting change")
+		require.ErrorContains(t, service.Update(t.Context(), flag(false)), "record setting change")
 
 		assert.Zero(t, storedRows(t, db))
 	})
@@ -348,27 +295,29 @@ func TestChanges(t *testing.T) {
 
 	t.Run("pages newest first in UTC", func(t *testing.T) {
 		service := reset(t, db)
-		require.NoError(t, service.Update(t.Context(), days(10)))
-		require.NoError(t, service.Update(t.Context(), days(20)))
-		require.NoError(t, service.Update(t.Context(), days(40)))
+		require.NoError(t, service.Update(t.Context(), flag(false)))
+		require.NoError(t, service.Update(t.Context(), flag(true)))
+		require.NoError(t, service.Update(t.Context(), flag(false)))
 
 		page, err := service.Changes(t.Context(), httpapi.Paging{Page: 2, PageSize: 2})
 
 		require.NoError(t, err)
 		assert.Equal(t, 3, page.Total)
 		require.Len(t, page.Items, 1)
-		assert.Equal(t, settings.Integer(10), page.Items[0].NewValue)
+		assert.Equal(t, settings.Boolean(false), page.Items[0].NewValue)
 		assert.Equal(t, "UTC", page.Items[0].ChangedAt.Location().String())
 	})
 
-	t.Run("ignores a key without definition", func(t *testing.T) {
+	t.Run("hides the changes of a removed key", func(t *testing.T) {
 		service := reset(t, db)
-		store(t, db, "INSERT INTO setting_changes (key, old_value, new_value) VALUES ('removed', '1', '2')")
+		store(t, db, "INSERT INTO setting_changes (key, old_value, new_value) VALUES ('payment_terms_days', '30', '45')")
+		require.NoError(t, service.Update(t.Context(), flag(false)))
 
 		page := history(t, service)
 
-		assert.Empty(t, page.Items)
-		assert.Zero(t, page.Total)
+		require.Len(t, page.Items, 1)
+		assert.Equal(t, 1, page.Total)
+		assert.Equal(t, settings.KeyAllowNegativeStock, page.Items[0].Key)
 	})
 
 	t.Run("fails without a database", func(t *testing.T) {

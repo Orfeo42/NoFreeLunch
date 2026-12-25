@@ -14,8 +14,8 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/customer"
 	"github.com/Orfeo42/NoFreeLunch/internal/httpapi"
 	"github.com/Orfeo42/NoFreeLunch/internal/invoice"
+	"github.com/Orfeo42/NoFreeLunch/internal/paymentterm"
 	"github.com/Orfeo42/NoFreeLunch/internal/product"
-	"github.com/Orfeo42/NoFreeLunch/internal/settings"
 	"github.com/Orfeo42/NoFreeLunch/internal/stock"
 	"github.com/Orfeo42/NoFreeLunch/internal/testdb"
 	"github.com/Orfeo42/NoFreeLunch/internal/testutil/testparty"
@@ -26,7 +26,7 @@ func saleInvoice(t *testing.T, db *sqlx.DB, service *stock.Service, productID in
 	customers := customer.NewService(db)
 	buyer, err := customers.Create(t.Context(), testparty.Customer("Buyer Example"), 0)
 	require.NoError(t, err)
-	created, err := invoice.NewService(db, customers, settings.NewService(db), service).
+	created, err := invoice.NewService(db, customers, paymentterm.NewService(db), service).
 		Create(t.Context(), billed(buyer.ID, nil, nil, productID), 0)
 	require.NoError(t, err)
 	return created.ID
@@ -47,7 +47,7 @@ func issueNumbered(t *testing.T, db *sqlx.DB, service *stock.Service, made invoi
 	}, 0)
 	require.NoError(t, err)
 	made.CustomerID = buyer.ID
-	invoices := invoice.NewService(db, customers, settings.NewService(db), service)
+	invoices := invoice.NewService(db, customers, paymentterm.NewService(db), service)
 	created, err := invoices.Create(t.Context(), made, 0)
 	require.NoError(t, err)
 	_, err = invoices.Issue(t.Context(), created.ID, invoice.IssueNumber{Number: number, NumberingID: numberingID}, 1)

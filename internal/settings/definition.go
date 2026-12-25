@@ -12,28 +12,22 @@ type Key string
 
 const (
 	KeyAllowNegativeStock Key = "allow_negative_stock"
-	KeyPaymentTermsDays   Key = "payment_terms_days"
 )
 
 type Section string
 
 const (
-	SectionInvoices Section = "invoices"
-	SectionStock    Section = "stock"
+	SectionStock Section = "stock"
 )
 
 type Type string
 
 const (
 	TypeBoolean Type = "boolean"
-	TypeInteger Type = "integer"
 )
 
 const (
-	defaultPaymentTermsDays = 30
-	minPaymentTermsDays     = 0
-	maxPaymentTermsDays     = 365
-	defaultAllowNegative    = true
+	defaultAllowNegative = true
 
 	schemaRefPrefix = "#/components/schemas/"
 	keySchemaName   = "SettingKey"
@@ -44,20 +38,10 @@ type definition struct {
 	section  Section
 	kind     Type
 	fallback Value
-	minimum  *int
-	maximum  *int
 }
 
 func definitions() []definition {
 	return []definition{
-		{
-			key:      KeyPaymentTermsDays,
-			section:  SectionInvoices,
-			kind:     TypeInteger,
-			fallback: Integer(defaultPaymentTermsDays),
-			minimum:  new(minPaymentTermsDays),
-			maximum:  new(maxPaymentTermsDays),
-		},
 		{
 			key:      KeyAllowNegativeStock,
 			section:  SectionStock,
@@ -76,16 +60,10 @@ func definitionsByKey() map[Key]definition {
 }
 
 func (d definition) violation(value Value) apperr.FieldCode {
-	switch {
-	case value.Type != d.kind:
+	if value.Type != d.kind {
 		return apperr.FieldInvalid
-	case d.minimum != nil && value.Number < *d.minimum:
-		return apperr.FieldOutOfRange
-	case d.maximum != nil && value.Number > *d.maximum:
-		return apperr.FieldOutOfRange
-	default:
-		return ""
 	}
+	return ""
 }
 
 func (Key) Schema(registry huma.Registry) *huma.Schema {
@@ -120,7 +98,7 @@ func (Section) Schema(huma.Registry) *huma.Schema {
 }
 
 func (Type) Schema(huma.Registry) *huma.Schema {
-	schema := &huma.Schema{Type: huma.TypeString, Enum: []any{string(TypeBoolean), string(TypeInteger)}}
+	schema := &huma.Schema{Type: huma.TypeString, Enum: []any{string(TypeBoolean)}}
 	schema.PrecomputeMessages()
 	return schema
 }

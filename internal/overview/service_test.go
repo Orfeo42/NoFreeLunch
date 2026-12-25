@@ -18,6 +18,7 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/invoice"
 	"github.com/Orfeo42/NoFreeLunch/internal/order"
 	"github.com/Orfeo42/NoFreeLunch/internal/overview"
+	"github.com/Orfeo42/NoFreeLunch/internal/paymentterm"
 	"github.com/Orfeo42/NoFreeLunch/internal/product"
 	"github.com/Orfeo42/NoFreeLunch/internal/settings"
 	"github.com/Orfeo42/NoFreeLunch/internal/stock"
@@ -89,7 +90,7 @@ func clock() time.Time {
 func wire(db *sqlx.DB, now func() time.Time) services {
 	config := settings.NewService(db)
 	stocks := stock.NewService(db, config, now)
-	invoices := invoice.NewService(db, customer.NewService(db), config, stocks)
+	invoices := invoice.NewService(db, customer.NewService(db), paymentterm.NewService(db), stocks)
 	orders := order.NewService(db)
 	return services{
 		overview: overview.NewService(invoices, orders, stocks, cashreceipt.NewService(db, stocks),

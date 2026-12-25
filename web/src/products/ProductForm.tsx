@@ -55,6 +55,7 @@ const CURRENCY = "€";
 
 type ProductInput = components["schemas"]["ProductInput"];
 type VatRate = components["schemas"]["VatRate"];
+type ManagedVatRate = components["schemas"]["ManagedVatRate"];
 
 type ProductValues = Omit<ProductInput, "version" | "vat_rate_id" | "minimum_quantity"> & {
   minimum_quantity: string;
@@ -64,7 +65,7 @@ type ProductValues = Omit<ProductInput, "version" | "vat_rate_id" | "minimum_qua
 type Props = {
   product: Product;
   query: UseQueryResult<Product>;
-  activeRates: VatRate[];
+  activeRates: ManagedVatRate[];
 };
 
 const language = (): string => i18n.resolvedLanguage ?? "it";
@@ -129,7 +130,7 @@ export const ProductForm = ({ product, query, activeRates }: Props): JSX.Element
   const creating = product.id === 0;
   const [preselected] = useState(() => defaultVatRate(activeRates)?.id);
   const own = product.vat_rate;
-  const options =
+  const options: VatRate[] =
     creating || (!own.archived && activeRates.some((rate) => rate.id === own.id))
       ? activeRates
       : [...activeRates.filter((rate) => rate.id !== own.id), own];

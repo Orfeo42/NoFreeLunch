@@ -7,7 +7,7 @@ import { i18n } from "../i18n/i18n";
 import { routes } from "../routes";
 import { testRoutes } from "../ui/testRender";
 
-type VatRate = components["schemas"]["VatRate"];
+type ManagedVatRate = components["schemas"]["ManagedVatRate"];
 type Problem = components["schemas"]["Problem"];
 type Sent = { method: string; path: string; body: unknown };
 
@@ -16,32 +16,35 @@ const UNPROCESSABLE = 422;
 const CONFLICT = 409;
 const INTERNAL = 500;
 
-const ordinary: VatRate = {
+const ordinary: ManagedVatRate = {
   id: 1,
   percentage: "22",
   description: "Aliquota ordinaria",
   exemption_reason: "",
   archived: false,
+  default: true,
   version: 1,
 };
-const exempt: VatRate = {
+const exempt: ManagedVatRate = {
   id: 2,
   percentage: "0",
   description: "Esente",
   exemption_reason: "Operazione di prova",
   archived: false,
+  default: false,
   version: 1,
 };
-const old: VatRate = {
+const old: ManagedVatRate = {
   id: 3,
   percentage: "8.25",
   description: "Vecchia aliquota",
   exemption_reason: "",
   archived: true,
+  default: false,
   version: 4,
 };
 
-let stored: VatRate[] = [];
+let stored: ManagedVatRate[] = [];
 let sent: Sent[] = [];
 let refusal: Problem | null = null;
 
@@ -54,7 +57,9 @@ const answer = async (input: RequestInfo | URL): Promise<Response> => {
     return Response.json({ version: "1.2.3" });
   }
   const url = new URL(input.url);
-  const match = /^\/api\/v1\/vat-rates(?:\/(\d+))?(?:\/(archive|restore))?$/.exec(url.pathname);
+  const match = /^\/api\/v1\/vat-rates(?:\/(\d+))?(?:\/(archive|restore|default))?$/.exec(
+    url.pathname,
+  );
   if (match === null) {
     return Response.json({ version: "1.2.3" });
   }
@@ -78,15 +83,23 @@ const answer = async (input: RequestInfo | URL): Promise<Response> => {
       headers: { "Content-Type": "application/problem+json" },
     });
   }
+  if (found !== undefined && action === "default") {
+    const chosen = { ...found, default: true, version: found.version + 1 };
+    stored = stored.map((rate) =>
+      rate.id === chosen.id ? chosen : { ...rate, default: false, version: rate.version + 1 },
+    );
+    return Response.json(chosen);
+  }
   if (found !== undefined && action !== undefined) {
     const changed = { ...found, archived: action === "archive", version: found.version + 1 };
     stored = stored.map((rate) => (rate.id === changed.id ? changed : rate));
     return Response.json(changed);
   }
   const draft = body as components["schemas"]["VatRateInput"];
-  const saved: VatRate = {
+  const saved: ManagedVatRate = {
     ...draft,
     id: found?.id ?? stored.length + 1,
+    default: found?.default ?? false,
     archived: found?.archived ?? false,
     version: draft.version + 1,
   };
@@ -505,6 +518,85 @@ describe("VatRatesPage", () => {
     });
   });
 
+  it("marks the default, which cannot be archived or chosen again", async () => {
+    await open();
+
+    expect(within(row("Aliquota ordinaria")).getByText("Predefinita")).toBeInTheDocument();
+    expect(within(row("Esente")).queryByText("Predefinita")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /(Archivia|predefinita): Aliquota ordinaria/ }),
+    ).not.toBeInTheDocument();
+    expect(button("Imposta come predefinita: Esente")).toBeInTheDocument();
+  });
+
+  it("offers no default for an archived rate", async () => {
+    const user = await open();
+
+    await user.click(screen.getByRole("radio", { name: "Archiviate" }));
+    await screen.findByText("Vecchia aliquota");
+
+    expect(
+      screen.queryByRole("button", { name: "Imposta come predefinita: Vecchia aliquota" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("makes a rate the default and keeps the focus on its row", async () => {
+    const user = await open();
+
+    await user.click(button("Imposta come predefinita: Esente"));
+
+    await waitFor(() => {
+      expect(within(row("Esente")).getByText("Predefinita")).toBeInTheDocument();
+    });
+    expect(within(row("Aliquota ordinaria")).queryByText("Predefinita")).not.toBeInTheDocument();
+    expect(sent).toEqual([{ method: "POST", path: "/api/v1/vat-rates/2/default", body: null }]);
+    await waitFor(() => {
+      expect(button("Modifica: Esente")).toHaveFocus();
+    });
+  });
+
+  it("says why a rate could not be made the default", async () => {
+    const user = await open();
+    refuse(CONFLICT, "default_archived");
+
+    await user.click(button("Imposta come predefinita: Esente"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Questa voce è archiviata: ripristinala prima.",
+    );
+  });
+
+  it("says why the default could not be archived", async () => {
+    const user = await open();
+    refuse(CONFLICT, "default_required");
+
+    await user.click(button("Archivia: Esente"));
+    const dialog = await screen.findByRole("dialog", { name: "Archiviare l'aliquota?" });
+    await user.click(within(dialog).getByRole("button", { name: "Archivia" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "La voce predefinita non può essere archiviata",
+    );
+  });
+
+  it("starts a product opened afterwards with the new default", async () => {
+    const user = userEvent.setup();
+    const { router } = testRoutes(routes, "/products/new");
+    const offered = (): HTMLElement => screen.getByRole("combobox", { name: "Aliquota IVA" });
+    await screen.findByRole("form", { name: "Scheda prodotto" });
+    expect(offered()).toHaveValue("22% - Aliquota ordinaria");
+
+    await act(() => router.navigate("/settings/vat-rates"));
+    await user.click(
+      await screen.findByRole("button", { name: "Imposta come predefinita: Esente" }),
+    );
+    await screen.findByRole("button", { name: "Imposta come predefinita: Aliquota ordinaria" });
+    await act(() => router.navigate("/products/new"));
+
+    await screen.findByRole("form", { name: "Scheda prodotto" });
+    expect(offered()).toHaveValue("0% - Esente");
+  });
+
   it("is translated in English and writes percentages with a point", async () => {
     await i18n.changeLanguage("en");
     const user = userEvent.setup();
@@ -521,7 +613,9 @@ describe("VatRatesPage", () => {
   it("names the rate in each archive button and has no paging footer", async () => {
     await open();
 
-    expect(button("Archivia: Aliquota ordinaria")).toHaveTextContent("Archivia");
+    expect(
+      screen.queryByRole("button", { name: "Archivia: Aliquota ordinaria" }),
+    ).not.toBeInTheDocument();
     expect(button("Archivia: Esente")).toHaveTextContent("Archivia");
     expect(screen.queryByRole("button", { name: "Pagina successiva" })).not.toBeInTheDocument();
   });

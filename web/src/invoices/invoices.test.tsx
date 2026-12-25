@@ -40,6 +40,7 @@ const RATE = {
   exemption_reason: "",
   archived: false,
   version: 1,
+  default: true,
 };
 
 const orderLine = (id: number, change: Partial<OrderLine> = {}): OrderLine => ({
@@ -125,7 +126,7 @@ const CUSTOMER: Customer = {
   ...NEW_CUSTOMER,
   id: 1,
   name: "Alfa",
-  payment_terms_days: 60,
+  payment_term_id: 1,
   version: 1,
 };
 
@@ -358,7 +359,7 @@ const respond = async (request: Request): Promise<Response> => {
   if (path === "customers") {
     return Response.json({ items: [server.customer], total: 1 });
   }
-  if (path === "settings") {
+  if (path === "payment-terms") {
     return Response.json({ items: [] });
   }
   if (path === "proposed-due-date") {
@@ -369,7 +370,7 @@ const respond = async (request: Request): Promise<Response> => {
     if (server.proposalFails) {
       return problem(FAILED, "internal_error");
     }
-    const own = server.customer.payment_terms_days;
+    const own = server.customer.payment_term_id === null ? null : CUSTOMER_TERMS;
     const days = own ?? server.terms;
     return Response.json({
       due_date: later(url.searchParams.get("date") ?? "", days),
@@ -514,7 +515,7 @@ describe("due date", () => {
     [0, "2026-01-31", "0 giorni, predefinito"],
   ])("takes the default of %i days", async (terms, expected, hint) => {
     const user = userEvent.setup();
-    server.customer = { ...CUSTOMER, payment_terms_days: null };
+    server.customer = { ...CUSTOMER, payment_term_id: null };
     server.terms = terms;
     await openForm("/invoices/new?customer=1");
 

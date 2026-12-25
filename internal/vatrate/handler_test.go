@@ -19,7 +19,7 @@ const (
 	ratePath  = "/api/v1/vat-rates/1"
 
 	newRate     = `{"percentage":"22.00","description":"Ordinary","exemption_reason":"","version":0}`
-	createdRate = `{"id":1,"percentage":"22","description":"Ordinary","exemption_reason":"","archived":false,"version":1}`
+	createdRate = `{"id":1,"percentage":"22","description":"Ordinary","exemption_reason":"","archived":false,"version":1,"default":false}`
 )
 
 func send(t *testing.T, handler http.Handler, method, path, body string) *httptest.ResponseRecorder {
@@ -48,7 +48,8 @@ func TestRegister(t *testing.T) {
 		assert.Equal(t, "update-vat-rate", spec.Paths[ratesPath+"/{id}"].Put.OperationID)
 		assert.Equal(t, "archive-vat-rate", spec.Paths[ratesPath+"/{id}/archive"].Post.OperationID)
 		assert.Equal(t, "restore-vat-rate", spec.Paths[ratesPath+"/{id}/restore"].Post.OperationID)
-		assert.Equal(t, "string", spec.Components.Schemas.Map()["VatRate"].Properties["percentage"].Type)
+		assert.Equal(t, "set-default-vat-rate", spec.Paths[ratesPath+"/{id}/default"].Post.OperationID)
+		assert.Equal(t, "string", spec.Components.Schemas.Map()["ManagedVatRate"].Properties["percentage"].Type)
 	})
 
 	t.Run("creates, reads, updates, archives and restores", func(t *testing.T) {
@@ -71,6 +72,20 @@ func TestRegister(t *testing.T) {
 		assert.Contains(t, listed.Body.String(), `"id":1`)
 	})
 
+	t.Run("sets the default and keeps it", func(t *testing.T) {
+		reset(t, db)
+		testutil.CaptureLogs(t)
+		require.Equal(t, http.StatusCreated, send(t, handler, http.MethodPost, ratesPath, newRate).Code)
+
+		chosen := send(t, handler, http.MethodPost, ratePath+"/default", "")
+		refused := send(t, handler, http.MethodPost, ratePath+"/archive", "")
+
+		assert.Equal(t, http.StatusOK, chosen.Code)
+		assert.Contains(t, chosen.Body.String(), `"default":true`)
+		assert.Equal(t, http.StatusConflict, refused.Code)
+		assert.Contains(t, refused.Body.String(), `"code":"default_required"`)
+	})
+
 	t.Run("field problems", func(t *testing.T) {
 		reset(t, db)
 		testutil.CaptureLogs(t)
@@ -89,7 +104,9 @@ func TestRegister(t *testing.T) {
 		updated := send(t, handler, http.MethodPut, ratePath, newRate)
 		archived := send(t, handler, http.MethodPost, ratePath+"/archive", "")
 		restored := send(t, handler, http.MethodPost, ratePath+"/restore", "")
+		chosen := send(t, handler, http.MethodPost, ratePath+"/default", "")
 
+		assert.Equal(t, http.StatusNotFound, chosen.Code)
 		assert.Equal(t, http.StatusNotFound, got.Code)
 		assert.Equal(t, http.StatusNotFound, updated.Code)
 		assert.Equal(t, http.StatusNotFound, archived.Code)

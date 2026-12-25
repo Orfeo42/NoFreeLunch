@@ -10,9 +10,10 @@ import { testRender } from "./testRender";
 type Props = {
   load: () => Promise<string>;
   initial?: string;
+  fresh?: boolean;
 };
 
-const Probe = ({ load, initial }: Props): JSX.Element => {
+const Probe = ({ load, initial, fresh }: Props): JSX.Element => {
   const query = useQuery({
     queryKey: ["probe"],
     queryFn: load,
@@ -20,7 +21,11 @@ const Probe = ({ load, initial }: Props): JSX.Element => {
     retryDelay: 0,
   });
 
-  return <QueryState query={query}>{(data) => <p>{data}</p>}</QueryState>;
+  return (
+    <QueryState query={query} fresh={fresh}>
+      {(data) => <p>{data}</p>}
+    </QueryState>
+  );
 };
 
 describe("QueryState", () => {
@@ -44,6 +49,28 @@ describe("QueryState", () => {
 
     expect(await screen.findByText("Pronto")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("waits for the new answer when the data must be fresh", async () => {
+    let answer: (text: string) => void = () => undefined;
+    const load = (): Promise<string> =>
+      new Promise((resolve) => {
+        answer = resolve;
+      });
+    testRender(<Probe load={load} initial="Vecchio" fresh />);
+    expect(screen.getByRole("status", { name: "Caricamento in corso" })).toBeInTheDocument();
+    expect(screen.queryByText("Vecchio")).not.toBeInTheDocument();
+
+    answer("Nuovo");
+
+    expect(await screen.findByText("Nuovo")).toBeInTheDocument();
+  });
+
+  it("falls back to the known data when no fresh answer comes", async () => {
+    testRender(<Probe load={() => Promise.reject(new Error("boom"))} initial="Vecchio" fresh />);
+
+    expect(await screen.findByText("Vecchio")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
   });
 
   it("shows an error and retries", async () => {

@@ -1,9 +1,0 @@
-.status > * {
-  min-width: max-content;
-}
-
-@media (min-width: $mantine-breakpoint-md) {
-  .actions > * {
-    flex-wrap: nowrap;
-  }
-}

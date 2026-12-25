@@ -26,7 +26,7 @@ const (
 
 	truncate = `TRUNCATE credit_uses, payments, invoice_lines, invoices, order_lines, orders, document_numbers, stock_movements, products, customers
 		RESTART IDENTITY`
-	restoreRates = "UPDATE vat_rates SET archived_at = NULL, percentage = 2200 WHERE id = 1"
+	restoreRates = "UPDATE vat_rates SET archived_at = NULL, is_default = false, percentage = 2200 WHERE id = 1"
 	breakLines   = `CREATE FUNCTION refuse_line() RETURNS trigger LANGUAGE plpgsql
 		AS 'BEGIN RAISE EXCEPTION ''refused''; END';
 		CREATE TRIGGER refuse_line BEFORE INSERT ON order_lines FOR EACH ROW EXECUTE FUNCTION refuse_line()`

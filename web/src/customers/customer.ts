@@ -14,7 +14,7 @@ export const NEW_CUSTOMER: Customer = {
   email: "",
   phone: "",
   notes: "",
-  payment_terms_days: null,
+  payment_term_id: null,
   archived: false,
   version: 0,
 };

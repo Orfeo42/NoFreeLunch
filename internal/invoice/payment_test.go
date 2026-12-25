@@ -11,6 +11,7 @@ import (
 	"github.com/Orfeo42/NoFreeLunch/internal/amount"
 	"github.com/Orfeo42/NoFreeLunch/internal/apperr"
 	"github.com/Orfeo42/NoFreeLunch/internal/invoice"
+	"github.com/Orfeo42/NoFreeLunch/internal/paymentterm"
 	"github.com/Orfeo42/NoFreeLunch/internal/settings"
 	"github.com/Orfeo42/NoFreeLunch/internal/stock"
 	"github.com/Orfeo42/NoFreeLunch/internal/testdb"
@@ -50,7 +51,7 @@ func on(t *testing.T, db *sqlx.DB, day string) *invoice.Service {
 	require.NoError(t, err)
 	clock := func() time.Time { return at.Add(12 * time.Hour) }
 	config := settings.NewService(db)
-	return invoice.NewService(db, customers(db), config, stock.NewService(db, config, clock))
+	return invoice.NewService(db, customers(db), paymentterm.NewService(db), stock.NewService(db, config, clock))
 }
 
 func assertMoney(t *testing.T, found invoice.Invoice, status invoice.PaymentStatus, paid, owed amount.Money) {

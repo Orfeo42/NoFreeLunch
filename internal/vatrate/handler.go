@@ -22,7 +22,7 @@ type vatRateInput struct {
 }
 
 type vatRateList struct {
-	Items []VatRate `json:"items" nullable:"false"`
+	Items []ManagedVatRate `json:"items" nullable:"false"`
 }
 
 type listInput struct {
@@ -43,7 +43,7 @@ type updateInput struct {
 }
 
 type vatRateOutput struct {
-	Body VatRate
+	Body ManagedVatRate
 }
 
 type vatRateListOutput struct {
@@ -109,6 +109,14 @@ func (s *Service) registerRecord(api huma.API) {
 	httpapi.Register(api, huma.Operation{OperationID: "restore-vat-rate", Method: http.MethodPost, Path: ratePath + "/restore"},
 		func(ctx context.Context, input *idInput) (*vatRateOutput, error) {
 			rate, err := s.Restore(ctx, input.ID)
+			if err != nil {
+				return nil, err
+			}
+			return &vatRateOutput{Body: rate}, nil
+		})
+	httpapi.Register(api, huma.Operation{OperationID: "set-default-vat-rate", Method: http.MethodPost, Path: ratePath + "/default"},
+		func(ctx context.Context, input *idInput) (*vatRateOutput, error) {
+			rate, err := s.SetDefault(ctx, input.ID)
 			if err != nil {
 				return nil, err
 			}
