@@ -6,6 +6,7 @@ import { StrictMode } from "react";
 import type { JSX } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError } from "../api/client";
+import { UNAUTHORIZED } from "../api/session";
 import { RecordForm } from "./RecordForm";
 import { testRender } from "./testRender";
 import { useRecordForm } from "./useRecordForm";
@@ -226,7 +227,6 @@ describe("RecordForm drafts", () => {
 });
 
 describe("RecordForm at session end", () => {
-  const UNAUTHORIZED = 401;
   const reload = vi.fn<() => void>();
 
   afterEach(() => {

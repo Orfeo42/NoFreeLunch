@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { JSX } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { UNAUTHORIZED } from "../api/session";
 import { i18n } from "../i18n/i18n";
 import { routes } from "../routes";
 import { RouteError } from "../shell/RouteError";
@@ -24,6 +25,7 @@ vi.mock("./OverviewChart", async (importOriginal) => {
 });
 
 const FAILED = 500;
+const ACCEPTED = 202;
 const CHART_WIDTH = 900;
 const CHART_HEIGHT = 300;
 const OVERDUE_TOTAL = 7;
@@ -495,7 +497,7 @@ describe("page code that cannot be loaded", () => {
   });
 
   it("keeps the error page for a lazy route while the session is there", async () => {
-    probe(202);
+    probe(ACCEPTED);
 
     testRoutes([
       {
@@ -513,7 +515,7 @@ describe("page code that cannot be loaded", () => {
   });
 
   it("goes to the login when the chart fails and the session has ended", async () => {
-    probe(401);
+    probe(UNAUTHORIZED);
     chart.broken = true;
     vi.mocked(console.error).mockImplementation(() => undefined);
     vi.stubGlobal("location", {

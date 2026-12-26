@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 
 const PROBE_PATH = "/oauth2/auth";
-const UNAUTHORIZED = 401;
+export const UNAUTHORIZED = 401;
 const RELOAD_KEY = "nofreelunch:session-reload";
 const DRAFT_PREFIX = "nofreelunch:draft:";
 const RELOAD_INTERVAL_MS = 10_000;
@@ -61,6 +61,9 @@ const leaveIfEnded = async (): Promise<boolean> => {
     window.sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
   } catch {
     kept = false;
+  }
+  if (kept) {
+    window.addEventListener("pagehide", keepDrafts, { once: true });
   }
   window.location.reload();
   if (!kept) {

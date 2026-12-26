@@ -1,11 +1,12 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { UserEvent } from "@testing-library/user-event";
 import { useState } from "react";
 import type { JSX } from "react";
 import { Link } from "react-router";
-import { describe, expect, it, vi } from "vitest";
-import { ApiError } from "../api/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api, ApiError } from "../api/client";
+import { UNAUTHORIZED } from "../api/session";
 import type { components } from "../api/schema";
 import { testRoutes } from "../ui/testRender";
 import type { FormSetting, Update } from "./formSetting";
@@ -234,4 +235,40 @@ describe("SettingsForms drafts", () => {
       expect(window.sessionStorage.getItem(DRAFT)).toBeNull();
     },
   );
+});
+
+describe("SettingsForms while the page is being reloaded", () => {
+  const DRAFT = "nofreelunch:draft:/:settings:first";
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.sessionStorage.clear();
+  });
+
+  it("stores again what was changed after the reload started", async () => {
+    window.sessionStorage.clear();
+    const user = userEvent.setup();
+    const reload = vi.fn<() => void>();
+    show(() => Promise.resolve());
+    await toggle(user, "Alfa");
+    vi.stubGlobal("location", {
+      origin: window.location.origin,
+      pathname: "/",
+      search: "",
+      reload,
+    });
+    vi.mocked(fetch).mockImplementation(() =>
+      Promise.resolve(new Response(null, { status: UNAUTHORIZED })),
+    );
+    void api.GET("/api/v1/version");
+    await waitFor(() => {
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+    expect(window.sessionStorage.getItem(DRAFT)).toBe(JSON.stringify({ alpha: true }));
+
+    await toggle(user, "Beta");
+    fireEvent(window, new Event("pagehide"));
+
+    expect(window.sessionStorage.getItem(DRAFT)).toBe(JSON.stringify({ alpha: true, beta: true }));
+  });
 });

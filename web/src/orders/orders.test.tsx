@@ -5,6 +5,7 @@ import type { UserEvent } from "@testing-library/user-event";
 import type { JSX } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
+import { UNAUTHORIZED } from "../api/session";
 import type { components } from "../api/schema";
 import type * as ProductPickerModule from "../documents/ProductPicker";
 import { NEW_CUSTOMER } from "../customers/customer";
@@ -707,7 +708,9 @@ describe("order draft across a session end", () => {
       search: "",
       reload,
     });
-    vi.mocked(fetch).mockImplementation(() => Promise.resolve(new Response(null, { status: 401 })));
+    vi.mocked(fetch).mockImplementation(() =>
+      Promise.resolve(new Response(null, { status: UNAUTHORIZED })),
+    );
     void api.GET("/api/v1/version");
     await waitFor(() => {
       expect(reload).toHaveBeenCalledTimes(1);

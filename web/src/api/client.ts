@@ -1,12 +1,11 @@
 import createClient from "openapi-fetch";
 import { italian } from "../i18n/it";
 import type { components, paths } from "./schema";
-import { sessionEnded } from "./session";
+import { sessionEnded, UNAUTHORIZED } from "./session";
 
 export type Problem = components["schemas"]["Problem"];
 
 export const NOT_FOUND = 404;
-const UNAUTHORIZED = 401;
 
 export class ApiError extends Error {
   constructor(

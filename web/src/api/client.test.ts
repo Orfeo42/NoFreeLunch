@@ -4,6 +4,7 @@ import { i18n } from "../i18n/i18n";
 import { api, ApiError, NetworkError } from "./client";
 import { errorMessage } from "./errorMessage";
 import { createQueryClient } from "./queryClient";
+import { UNAUTHORIZED } from "./session";
 
 const NOT_FOUND = 404;
 const SERVICE_UNAVAILABLE = 503;
@@ -134,8 +135,8 @@ describe("offline browser", () => {
 });
 
 describe("session end", () => {
-  const UNAUTHORIZED = 401;
   const ACCEPTED = 202;
+  const LONG_AGO_MS = 11_000;
   const RELOAD_KEY = "nofreelunch:session-reload";
   const reload = vi.fn<() => void>();
 
@@ -247,7 +248,7 @@ describe("session end", () => {
 
   it("reloads again after ten seconds", async () => {
     proxy(status(UNAUTHORIZED));
-    window.sessionStorage.setItem(RELOAD_KEY, String(Date.now() - 11_000));
+    window.sessionStorage.setItem(RELOAD_KEY, String(Date.now() - LONG_AGO_MS));
     const session = await fresh();
 
     void session.api.GET("/api/v1/version");
