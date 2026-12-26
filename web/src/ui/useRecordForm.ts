@@ -7,8 +7,11 @@ import type { SubmitEvent } from "react";
 import { ApiError } from "../api/client";
 import { fieldErrors } from "../api/fieldErrors";
 import type { FieldTexts } from "../api/fieldErrors";
+import { useSessionDraft } from "../api/session";
 
-type Versioned = { version: number };
+type Versioned = { version: number; id?: number };
+
+type Draft<Values> = { values: Values; version: number };
 
 export type RecordFormOptions<Values, Loaded> = {
   record: Loaded;
@@ -19,6 +22,8 @@ export type RecordFormOptions<Values, Loaded> = {
   validate?: FormValidateInput<Values>;
   onSaved?: (saved: Loaded) => void;
   errorTexts?: FieldTexts;
+  draftShape?: object;
+  keepsDraft?: boolean;
 };
 
 export type RecordFormState<Values> = {
@@ -82,6 +87,42 @@ const keepEdited = (
   }
 };
 
+const isObject = (value: unknown): value is object =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const hasShape = (shape: unknown, value: unknown): boolean => {
+  if (shape === null) {
+    return value === null || ["string", "number", "object"].includes(typeof value);
+  }
+  if (Array.isArray(shape)) {
+    const items: unknown[] = shape;
+    const item = items[0];
+    return (
+      Array.isArray(value) &&
+      (item === undefined || value.every((entry: unknown) => hasShape(item, entry)))
+    );
+  }
+  if (isObject(shape)) {
+    return (
+      isObject(value) &&
+      Object.entries(shape).every(
+        ([key, nested]: [string, unknown]) =>
+          Object.hasOwn(value, key) && hasShape(nested, Reflect.get(value, key)),
+      )
+    );
+  }
+  return typeof value === typeof shape;
+};
+
+const isDraft = <Values extends object>(stored: unknown, shape: object): stored is Draft<Values> =>
+  isObject(stored) &&
+  "version" in stored &&
+  typeof stored.version === "number" &&
+  "values" in stored &&
+  isObject(stored.values) &&
+  Object.keys(stored.values).length === Object.keys(shape).length &&
+  hasShape(shape, stored.values);
+
 export const useRecordForm = <Values extends object, Loaded extends Versioned>({
   record,
   query,
@@ -91,6 +132,8 @@ export const useRecordForm = <Values extends object, Loaded extends Versioned>({
   validate,
   onSaved,
   errorTexts,
+  draftShape,
+  keepsDraft = true,
 }: RecordFormOptions<Values, Loaded>): RecordFormHandle<Values, Loaded> => {
   const queryClient = useQueryClient();
   const form = useForm<Values>({ initialValues: toValues(record), validate });
@@ -154,11 +197,28 @@ export const useRecordForm = <Values extends object, Loaded extends Versioned>({
     takeRefetched(record);
   }, [record]);
 
-  useEffect(() => {
-    if (!changed) {
+  const followVersion = useEffectEvent(() => {
+    if (!form.isDirty()) {
       version.current = Math.max(version.current, record.version);
     }
+  });
+  useEffect(() => {
+    followVersion();
   }, [changed, record]);
+
+  useSessionDraft(
+    `record:${String(record.id ?? "")}`,
+    () =>
+      keepsDraft && form.isDirty()
+        ? { values: form.getValues(), version: version.current }
+        : undefined,
+    (stored) => {
+      if (isDraft<Values>(stored, { ...toValues(record), ...draftShape })) {
+        form.setValues(stored.values);
+        version.current = stored.version;
+      }
+    },
+  );
 
   const forgetSaved = useEffectEvent(() => {
     if (save.isSuccess) {

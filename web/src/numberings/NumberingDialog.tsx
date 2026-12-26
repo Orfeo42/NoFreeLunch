@@ -85,6 +85,7 @@ export const NumberingDialog = ({ numbering, onClose }: Props): JSX.Element => {
     locked = t("numberingsPage.usedMark");
   }
   const state = useRecordForm<NumberingValues, Numbering>({
+    keepsDraft: false,
     record: query.data,
     query,
     queryKey: numberingKey,

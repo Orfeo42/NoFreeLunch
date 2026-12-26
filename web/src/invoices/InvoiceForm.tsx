@@ -551,7 +551,10 @@ export const InvoiceForm = ({
                       onClick={() => {
                         restored.current = form.values.lines.length;
                         restorations.current += 1;
-                        addLine({ ...values, key: `restored-${String(restorations.current)}` });
+                        addLine({
+                          ...values,
+                          key: `restored-${String(Date.now())}-${String(restorations.current)}`,
+                        });
                       }}
                     >
                       {t("invoicesPage.restore")}

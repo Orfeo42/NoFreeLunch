@@ -56,7 +56,7 @@ export const blankLine = (rates: ManagedVatRate[], key?: string): LineValues => 
   lineCount += 1;
   const rate = defaultVatRate(rates);
   return {
-    key: key ?? `new-${String(lineCount)}`,
+    key: key ?? `new-${String(Date.now())}-${String(lineCount)}`,
     id: null,
     product_id: null,
     product_code: "",

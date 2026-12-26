@@ -206,3 +206,32 @@ describe("SettingsForms", () => {
     expect(await screen.findByText("Altra pagina")).toBeInTheDocument();
   });
 });
+
+describe("SettingsForms drafts", () => {
+  const DRAFT = "nofreelunch:draft:/:settings:first";
+
+  it("shows the stored inputs as unsaved changes and saves nothing", () => {
+    window.sessionStorage.setItem(DRAFT, JSON.stringify({ beta: true }));
+    const save = vi.fn<Save>(() => Promise.resolve());
+
+    show(save);
+
+    expect(field("Beta")).toBeChecked();
+    expect(field("Alfa")).not.toBeChecked();
+    expect(within(form("Prima")).getByRole("button", { name: "Annulla modifiche" })).toBeEnabled();
+    expect(window.sessionStorage.getItem(DRAFT)).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it.each(["null", JSON.stringify({ beta: "yes", other: true })])(
+    "drops the stored data %s",
+    (text) => {
+      window.sessionStorage.setItem(DRAFT, text);
+
+      show(() => Promise.resolve());
+
+      expect(field("Beta")).not.toBeChecked();
+      expect(window.sessionStorage.getItem(DRAFT)).toBeNull();
+    },
+  );
+});

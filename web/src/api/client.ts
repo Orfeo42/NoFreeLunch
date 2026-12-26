@@ -1,10 +1,12 @@
 import createClient from "openapi-fetch";
 import { italian } from "../i18n/it";
 import type { components, paths } from "./schema";
+import { sessionEnded } from "./session";
 
 export type Problem = components["schemas"]["Problem"];
 
 export const NOT_FOUND = 404;
+const UNAUTHORIZED = 401;
 
 export class ApiError extends Error {
   constructor(
@@ -53,6 +55,9 @@ api.use({
   async onResponse({ response }) {
     if (response.ok) {
       return;
+    }
+    if (response.status === UNAUTHORIZED && (await sessionEnded())) {
+      await new Promise<never>(() => undefined);
     }
     const body: unknown = await response.json().catch(() => null);
     throw new ApiError(response.status, isProblem(body) ? body : null);

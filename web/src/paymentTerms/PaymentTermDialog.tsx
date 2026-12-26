@@ -116,6 +116,7 @@ export const PaymentTermDialog = ({ term, onClose }: Props): JSX.Element => {
     gcTime: 0,
   });
   const state = useRecordForm<PaymentTermValues, PaymentTerm>({
+    keepsDraft: false,
     record: query.data,
     query,
     queryKey: termKey,
