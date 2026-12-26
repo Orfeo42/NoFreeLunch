@@ -10,7 +10,7 @@ import { RecordForm } from "./RecordForm";
 import { testRender } from "./testRender";
 import { useRecordForm } from "./useRecordForm";
 
-type Item = { code: string; version: number };
+type Item = { code: string; version: number; id?: number };
 type Values = { code: string };
 
 const CONFLICT = 409;
@@ -197,6 +197,19 @@ describe("RecordForm drafts", () => {
     expect(server.sent).toEqual([{ values: { code: "xyz" }, version: 1 }]);
   });
 
+  it("keeps the version of the record when the stored values equal it", async () => {
+    const user = userEvent.setup();
+    server.item = { code: "abc", version: 2 };
+    store({ values: { code: "abc" }, version: 1 });
+    testRender(<Harness />);
+
+    await user.type(await screen.findByRole("textbox"), "d{Enter}");
+
+    await waitFor(() => {
+      expect(server.sent).toEqual([{ values: { code: "abcd" }, version: 2 }]);
+    });
+  });
+
   it.each([
     "not json",
     "null",
@@ -220,12 +233,35 @@ describe("RecordForm at session end", () => {
     vi.unstubAllGlobals();
   });
 
+  const Unkept = ({ item }: { item: Item }): JSX.Element => {
+    const query = useQuery({ queryKey: KEY, queryFn: load });
+    const state = useRecordForm<Values, Item>({
+      record: item,
+      query,
+      queryKey: () => KEY,
+      toValues,
+      send,
+      keepsDraft: false,
+    });
+    return (
+      <RecordForm state={state} label="Prova">
+        <TextInput {...state.form.getInputProps("code")} label="Senza bozza" />
+      </RecordForm>
+    );
+  };
+
   it("stores the unsaved edits and does not warn about leaving", async () => {
     window.sessionStorage.clear();
     server.item = { code: "abc", version: 1 };
     const user = userEvent.setup();
-    testRender(<Harness />);
-    await screen.findByRole("textbox");
+    testRender(
+      <>
+        <Harness />
+        <Unkept item={{ code: "no", version: 1, id: 9 }} />
+      </>,
+    );
+    await user.type(screen.getByRole("textbox", { name: "Senza bozza" }), "t");
+    await screen.findByRole("textbox", { name: "Codice" });
     await user.type(field(), "d");
     expect(window.sessionStorage).toHaveLength(0);
     expect(fireEvent(window, new Event("beforeunload", { cancelable: true }))).toBe(false);
@@ -248,6 +284,7 @@ describe("RecordForm at session end", () => {
       values: { code: "abcd" },
       version: 1,
     });
+    expect(window.sessionStorage).toHaveLength(2);
     expect(fireEvent(window, new Event("beforeunload", { cancelable: true }))).toBe(true);
   });
 });

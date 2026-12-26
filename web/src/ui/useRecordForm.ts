@@ -215,7 +215,9 @@ export const useRecordForm = <Values extends object, Loaded extends Versioned>({
     (stored) => {
       if (isDraft<Values>(stored, { ...toValues(record), ...draftShape })) {
         form.setValues(stored.values);
-        version.current = stored.version;
+        if (form.isDirty()) {
+          version.current = stored.version;
+        }
       }
     },
   );

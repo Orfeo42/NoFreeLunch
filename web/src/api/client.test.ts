@@ -257,18 +257,39 @@ describe("session end", () => {
     });
   });
 
-  it("reloads and lets the leave warning appear when storage fails", async () => {
+  it("reloads with the warning, fails the held call and probes again when storage fails", async () => {
     proxy(status(UNAUTHORIZED));
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new DOMException("full", "QuotaExceededError");
     });
     const session = await fresh();
 
-    void session.api.GET("/api/v1/version");
-
-    await vi.waitFor(() => {
-      expect(reload).toHaveBeenCalledTimes(1);
-    });
+    for (const attempt of [1, 2]) {
+      await expect(session.api.GET("/api/v1/version")).rejects.toMatchObject({
+        name: "ApiError",
+        status: UNAUTHORIZED,
+      });
+      expect(probes()).toBe(attempt);
+      expect(reload).toHaveBeenCalledTimes(attempt);
+    }
     expect(session.draftsKept()).toBe(false);
+  });
+
+  it("probes only when a hidden tab becomes visible", async () => {
+    proxy(status(ACCEPTED));
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    const session = await fresh();
+
+    const call = expect(session.api.GET("/api/v1/version")).rejects.toMatchObject({
+      status: UNAUTHORIZED,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(probes()).toBe(0);
+    visibility.mockReturnValue("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+
+    await call;
+    expect(probes()).toBe(1);
+    expect(reload).not.toHaveBeenCalled();
   });
 });

@@ -43,6 +43,11 @@ const keepDrafts = (): boolean => {
 };
 
 const leaveIfEnded = async (): Promise<boolean> => {
+  if (document.visibilityState === "hidden") {
+    await new Promise((resolve) => {
+      document.addEventListener("visibilitychange", resolve, { once: true });
+    });
+  }
   const status = await fetch(PROBE_PATH, { cache: "no-store" }).then(
     (response) => response.status,
     () => null,
@@ -58,7 +63,10 @@ const leaveIfEnded = async (): Promise<boolean> => {
     kept = false;
   }
   window.location.reload();
-  return true;
+  if (!kept) {
+    ending = null;
+  }
+  return kept;
 };
 
 export const sessionEnded = (): Promise<boolean> => {

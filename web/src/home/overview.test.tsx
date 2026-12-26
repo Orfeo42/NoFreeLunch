@@ -1,10 +1,27 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { JSX } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { i18n } from "../i18n/i18n";
 import { routes } from "../routes";
+import { RouteError } from "../shell/RouteError";
 import { testRoutes } from "../ui/testRender";
+import type * as OverviewChartModule from "./OverviewChart";
 import type { Overview } from "./overview";
+
+const chart = vi.hoisted(() => ({ broken: false }));
+
+vi.mock("./OverviewChart", async (importOriginal) => {
+  const actual = await importOriginal<typeof OverviewChartModule>();
+  return {
+    OverviewChart: (props: Parameters<typeof actual.OverviewChart>[0]): JSX.Element => {
+      if (chart.broken) {
+        throw new Error("chart not loaded");
+      }
+      return <actual.OverviewChart {...props} />;
+    },
+  };
+});
 
 const FAILED = 500;
 const CHART_WIDTH = 900;
@@ -446,5 +463,72 @@ describe("overview page", () => {
     expect(screen.getByRole("row", { name: /March 2026/ })).toHaveTextContent("€1,111.00");
     expect(card("Overdue invoices")).toHaveTextContent("Total overdue: €999.00");
     expect(screen.getByRole("link", { name: "See all overdue invoices (7)" })).toBeInTheDocument();
+  });
+});
+
+describe("page code that cannot be loaded", () => {
+  const reload = vi.fn<() => void>();
+
+  const probe = (status: number): void => {
+    vi.mocked(fetch).mockImplementation((input) => {
+      if (typeof input === "string" && input === "/oauth2/auth") {
+        return Promise.resolve(new Response(null, { status }));
+      }
+      return Promise.resolve(
+        input instanceof Request && input.url.endsWith("/api/v1/overview")
+          ? Response.json(overview())
+          : Response.json({ version: "1.2.3", items: [], total: 0 }),
+      );
+    });
+  };
+
+  beforeEach(() => {
+    window.sessionStorage.clear();
+    reload.mockReset();
+    chart.broken = false;
+  });
+
+  afterEach(() => {
+    chart.broken = false;
+    vi.unstubAllGlobals();
+    window.sessionStorage.clear();
+  });
+
+  it("keeps the error page for a lazy route while the session is there", async () => {
+    probe(202);
+
+    testRoutes([
+      {
+        path: "/",
+        ErrorBoundary: RouteError,
+        HydrateFallback: () => null,
+        lazy: () => Promise.reject(new TypeError("chunk gone")),
+      },
+    ]);
+
+    expect(await screen.findByRole("button", { name: "Ricarica" })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalledWith("/oauth2/auth", { cache: "no-store" });
+    });
+  });
+
+  it("goes to the login when the chart fails and the session has ended", async () => {
+    probe(401);
+    chart.broken = true;
+    vi.mocked(console.error).mockImplementation(() => undefined);
+    vi.stubGlobal("location", {
+      origin: window.location.origin,
+      pathname: "/",
+      search: "",
+      reload,
+    });
+
+    testRoutes(routes);
+
+    await waitFor(() => {
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+    expect(console.error).toHaveBeenCalled();
+    vi.mocked(console.error).mockClear();
   });
 });
