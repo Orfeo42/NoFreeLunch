@@ -117,6 +117,7 @@ export const VatRateDialog = ({ rate, onClose }: Props): JSX.Element => {
     gcTime: 0,
   });
   const state = useRecordForm<VatRateValues, ManagedVatRate>({
+    keepsDraft: false,
     record: query.data,
     query,
     queryKey: rateKey,

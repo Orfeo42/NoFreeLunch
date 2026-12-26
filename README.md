@@ -187,6 +187,7 @@ The cluster must provide:
 - network access from the application pod to Garage on port 3900
 - a default StorageClass, or set `persistence.pgdata.storageClass`
 - an Ingress controller, only if the Ingress is enabled with `ingress.main.enabled=true`; set `host` to the host name. The annotations and class are for Traefik.
+- a login proxy is optional. If there is one, it must answer 401, not a redirect, on `/api/` when the session has ended (oauth2-proxy: `api-route: ^/api/`), and serve `/oauth2/auth` on the host of the application
 
 The health port is in no Service. The application has no login yet, so access to it must be restricted.
 

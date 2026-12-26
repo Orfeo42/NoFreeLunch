@@ -2,7 +2,10 @@ import type { UseFormReturnType } from "@mantine/form";
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import { useRecordForm } from "../ui/useRecordForm";
 import type { RecordFormHandle, RecordFormOptions } from "../ui/useRecordForm";
+import { blankLine } from "./documentLine";
 import type { LineValues } from "./documentLine";
+
+const DRAFT_SHAPE = { lines: [blankLine([], "shape")] };
 
 type Options<Values, Loaded> = Omit<RecordFormOptions<Values, Loaded>, "toValues"> & {
   toValues: (record: Loaded, keys: ReadonlyMap<number, string>) => Values;
@@ -25,6 +28,7 @@ export const useDocumentForm = <
   const [keys] = useState(() => new Map<number, string>());
   const state = useRecordForm<Values, Loaded>({
     ...options,
+    draftShape: DRAFT_SHAPE,
     toValues: (record) => toValues(record, keys),
     send: async (values, version) => {
       const answer = await send(values, version);

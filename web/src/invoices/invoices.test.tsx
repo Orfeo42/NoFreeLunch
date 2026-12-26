@@ -2,7 +2,9 @@ import { focusManager } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { UserEvent } from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "../api/client";
+import { UNAUTHORIZED } from "../api/session";
 import type { components } from "../api/schema";
 import { NEW_CUSTOMER } from "../customers/customer";
 import type { Customer } from "../customers/customer";
@@ -1994,5 +1996,58 @@ describe("numberings", () => {
     await user.keyboard("{Escape}");
 
     expect(screen.getByRole("dialog", { name: "Modifiche non salvate" })).toBeInTheDocument();
+  });
+});
+
+describe("invoice draft across a session end", () => {
+  const DRAFT = "nofreelunch:draft:/:record:7";
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.sessionStorage.clear();
+  });
+
+  it("brings back the due date and the lines of a draft", async () => {
+    const user = userEvent.setup();
+    const reload = vi.fn<() => void>();
+    const first = await openForm("/invoices/7");
+    await user.type(field("Note"), "Mie note");
+    await retype(user, field("Descrizione, riga 1"), "Posa");
+    await user.click(button("Aggiungi riga"));
+    await user.type(field("Descrizione, riga 2"), "Altro");
+    vi.stubGlobal("location", {
+      origin: window.location.origin,
+      pathname: "/",
+      search: "",
+      reload,
+    });
+    vi.mocked(fetch).mockImplementation(() =>
+      Promise.resolve(new Response(null, { status: UNAUTHORIZED })),
+    );
+    void api.GET("/api/v1/version");
+    await waitFor(() => {
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+    first.unmount();
+    vi.unstubAllGlobals();
+    vi.mocked(fetch).mockImplementation((input) => respond(input as Request));
+
+    await openForm("/invoices/7");
+
+    expect(field("Note")).toHaveValue("Mie note");
+    expect(field("Descrizione, riga 1")).toHaveValue("Posa");
+    expect(field("Descrizione, riga 2")).toHaveValue("Altro");
+    expect(save()).toBeEnabled();
+    expect(server.sent).toEqual([]);
+  });
+
+  it("drops the edits of an invoice issued meanwhile and says so", async () => {
+    server.invoice = issued({ version: 2 });
+    window.sessionStorage.setItem(DRAFT, JSON.stringify({ values: {}, version: 1 }));
+
+    testRoutes(routes, "/invoices/7");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("non è più una bozza");
+    expect(window.sessionStorage.getItem(DRAFT)).toBeNull();
   });
 });

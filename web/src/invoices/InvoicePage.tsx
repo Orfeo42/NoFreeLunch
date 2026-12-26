@@ -1,12 +1,13 @@
-import { Anchor, Stack, Text } from "@mantine/core";
+import { Alert, Anchor, Stack, Text } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
-import { IconFileOff } from "@tabler/icons-react";
+import { IconAlertTriangle, IconFileOff } from "@tabler/icons-react";
 import { useState } from "react";
 import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
 import { api, ApiError } from "../api/client";
+import { useSessionDraft } from "../api/session";
 import type { ManagedVatRate } from "../documents/documentLine";
 import { loadOrder } from "../orders/loadOrder";
 import { ORDERS_KEY, orderNumber } from "../orders/order";
@@ -219,6 +220,15 @@ const InvoiceRecord = ({
     invoice.id === 0 || invoice.actions.includes("edit") || invoice.actions.includes("delete");
   const [drafted] = useState(draft);
   const [unsaved, setUnsaved] = useState(false);
+  const [dropped, setDropped] = useState(false);
+  const { t } = useTranslation();
+  useSessionDraft(
+    drafted ? "draft" : `record:${String(invoice.id)}`,
+    () => undefined,
+    () => {
+      setDropped(true);
+    },
+  );
 
   return draft || unsaved ? (
     <QueryState query={rates} fresh>
@@ -227,7 +237,18 @@ const InvoiceRecord = ({
       )}
     </QueryState>
   ) : (
-    <IssuedInvoice invoice={invoice} query={query} focusActions={drafted} />
+    <>
+      {dropped ? (
+        <Alert color="orange" role="alert" icon={<IconAlertTriangle aria-hidden />}>
+          {t(
+            invoice.kind === "credit_note"
+              ? "creditNotes.noLongerDraft"
+              : "invoicesPage.noLongerDraft",
+          )}
+        </Alert>
+      ) : null}
+      <IssuedInvoice invoice={invoice} query={query} focusActions={drafted} />
+    </>
   );
 };
 

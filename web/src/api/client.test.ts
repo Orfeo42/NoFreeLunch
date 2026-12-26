@@ -1,9 +1,10 @@
 import { onlineManager } from "@tanstack/react-query";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { i18n } from "../i18n/i18n";
 import { api, ApiError, NetworkError } from "./client";
 import { errorMessage } from "./errorMessage";
 import { createQueryClient } from "./queryClient";
+import { UNAUTHORIZED } from "./session";
 
 const NOT_FOUND = 404;
 const SERVICE_UNAVAILABLE = 503;
@@ -130,5 +131,166 @@ describe("offline browser", () => {
       .build(client, { mutationFn: () => api.GET("/api/v1/version") });
 
     await expect(mutation.execute(undefined)).rejects.toBeInstanceOf(NetworkError);
+  });
+});
+
+describe("session end", () => {
+  const ACCEPTED = 202;
+  const LONG_AGO_MS = 11_000;
+  const RELOAD_KEY = "nofreelunch:session-reload";
+  const reload = vi.fn<() => void>();
+
+  const proxy = (probe: () => Promise<Response>): void => {
+    vi.mocked(fetch).mockImplementation((input) =>
+      typeof input === "string" && input === "/oauth2/auth"
+        ? probe()
+        : Promise.resolve(new Response("Unauthorized", { status: UNAUTHORIZED })),
+    );
+  };
+  const status = (code: number) => (): Promise<Response> =>
+    Promise.resolve(new Response(null, { status: code }));
+  const probes = (): number =>
+    vi.mocked(fetch).mock.calls.filter(([input]) => input === "/oauth2/auth").length;
+
+  const fresh = async () => {
+    vi.resetModules();
+    const client = await import("./client");
+    const session = await import("./session");
+    const queries = await import("./queryClient");
+    return { ...client, ...session, ...queries };
+  };
+
+  beforeEach(() => {
+    window.sessionStorage.clear();
+    reload.mockReset();
+    vi.stubGlobal("location", {
+      origin: window.location.origin,
+      pathname: "/customers/3",
+      search: "?tab=1",
+      reload,
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.sessionStorage.clear();
+  });
+
+  it("probes once and reloads once for parallel failures, leaving the calls pending", async () => {
+    proxy(status(UNAUTHORIZED));
+    const session = await fresh();
+    const settled = vi.fn<() => void>();
+
+    void session.api.GET("/api/v1/version").then(settled, settled);
+    void session.api.GET("/api/v1/version").then(settled, settled);
+    await vi.waitFor(() => {
+      expect(reload).toHaveBeenCalled();
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(probes()).toBe(1);
+    expect(settled).not.toHaveBeenCalled();
+    expect(session.draftsKept()).toBe(true);
+    expect(window.sessionStorage.getItem(RELOAD_KEY)).not.toBeNull();
+    expect(vi.mocked(fetch).mock.calls.at(-1)).toEqual(["/oauth2/auth", { cache: "no-store" }]);
+  });
+
+  it("does not make react-query retry", async () => {
+    proxy(status(UNAUTHORIZED));
+    const session = await fresh();
+    const settled = vi.fn<() => void>();
+
+    void session
+      .createQueryClient()
+      .query({
+        queryKey: ["ended"],
+        queryFn: () => session.api.GET("/api/v1/version"),
+        retryDelay: 0,
+      })
+      .then(settled, settled);
+    await vi.waitFor(() => {
+      expect(reload).toHaveBeenCalled();
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(vi.mocked(fetch).mock.calls).toHaveLength(2);
+    expect(settled).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["answers 202", status(ACCEPTED)],
+    ["answers 404", status(NOT_FOUND)],
+    ["fails", () => Promise.reject(new TypeError("failed to fetch"))],
+  ])("keeps the error as before when the probe %s", async (_, probe) => {
+    proxy(probe);
+    const session = await fresh();
+
+    for (const attempt of [1, 2]) {
+      await expect(session.api.GET("/api/v1/version")).rejects.toMatchObject({
+        name: "ApiError",
+        status: UNAUTHORIZED,
+        problem: null,
+      });
+      expect(probes()).toBe(attempt);
+    }
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("does not reload again within ten seconds", async () => {
+    proxy(status(UNAUTHORIZED));
+    window.sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
+    const session = await fresh();
+
+    await expect(session.api.GET("/api/v1/version")).rejects.toBeInstanceOf(session.ApiError);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("reloads again after ten seconds", async () => {
+    proxy(status(UNAUTHORIZED));
+    window.sessionStorage.setItem(RELOAD_KEY, String(Date.now() - LONG_AGO_MS));
+    const session = await fresh();
+
+    void session.api.GET("/api/v1/version");
+
+    await vi.waitFor(() => {
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("reloads with the warning, fails the held call and probes again when storage fails", async () => {
+    proxy(status(UNAUTHORIZED));
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    const session = await fresh();
+
+    for (const attempt of [1, 2]) {
+      await expect(session.api.GET("/api/v1/version")).rejects.toMatchObject({
+        name: "ApiError",
+        status: UNAUTHORIZED,
+      });
+      expect(probes()).toBe(attempt);
+      expect(reload).toHaveBeenCalledTimes(attempt);
+    }
+    expect(session.draftsKept()).toBe(false);
+  });
+
+  it("probes only when a hidden tab becomes visible", async () => {
+    proxy(status(ACCEPTED));
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    const session = await fresh();
+
+    const call = expect(session.api.GET("/api/v1/version")).rejects.toMatchObject({
+      status: UNAUTHORIZED,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(probes()).toBe(0);
+    visibility.mockReturnValue("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+
+    await call;
+    expect(probes()).toBe(1);
+    expect(reload).not.toHaveBeenCalled();
   });
 });

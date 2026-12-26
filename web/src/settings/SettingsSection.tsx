@@ -6,6 +6,7 @@ import { useEffect, useEffectEvent, useId, useRef } from "react";
 import type { JSX } from "react";
 import { errorMessage } from "../api/errorMessage";
 import { fieldErrors } from "../api/fieldErrors";
+import { useSessionDraft } from "../api/session";
 import { FormActions } from "../ui/FormActions";
 import type { FormSetting, SettingValue, Update } from "./formSetting";
 import { SettingField } from "./SettingField";
@@ -83,6 +84,30 @@ export const SettingsSection = <K extends string, S extends string>({
   useEffect(() => {
     takeLoadedValues(valuesOf(settings));
   }, [settings]);
+
+  useSessionDraft(
+    `settings:${section}`,
+    () => {
+      const inputs = form.getValues();
+      const edited = settings.flatMap(({ key, value }) => {
+        const input = inputs[key];
+        return input === undefined || input === value ? [] : [[key, input] as const];
+      });
+      return edited.length === 0 ? undefined : Object.fromEntries(edited);
+    },
+    (stored) => {
+      if (typeof stored !== "object" || stored === null) {
+        return;
+      }
+      for (const { key } of settings) {
+        const path: string = key;
+        const input: unknown = Reflect.get(stored, path);
+        if (typeof input === "boolean") {
+          form.setFieldValue(path, input);
+        }
+      }
+    },
+  );
 
   const unsaved = changed.length > 0;
   useEffect(() => {

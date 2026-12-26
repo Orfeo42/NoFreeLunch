@@ -1,11 +1,12 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { UserEvent } from "@testing-library/user-event";
 import { useState } from "react";
 import type { JSX } from "react";
 import { Link } from "react-router";
-import { describe, expect, it, vi } from "vitest";
-import { ApiError } from "../api/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api, ApiError } from "../api/client";
+import { UNAUTHORIZED } from "../api/session";
 import type { components } from "../api/schema";
 import { testRoutes } from "../ui/testRender";
 import type { FormSetting, Update } from "./formSetting";
@@ -204,5 +205,70 @@ describe("SettingsForms", () => {
     await user.click(leave);
 
     expect(await screen.findByText("Altra pagina")).toBeInTheDocument();
+  });
+});
+
+describe("SettingsForms drafts", () => {
+  const DRAFT = "nofreelunch:draft:/:settings:first";
+
+  it("shows the stored inputs as unsaved changes and saves nothing", () => {
+    window.sessionStorage.setItem(DRAFT, JSON.stringify({ beta: true }));
+    const save = vi.fn<Save>(() => Promise.resolve());
+
+    show(save);
+
+    expect(field("Beta")).toBeChecked();
+    expect(field("Alfa")).not.toBeChecked();
+    expect(within(form("Prima")).getByRole("button", { name: "Annulla modifiche" })).toBeEnabled();
+    expect(window.sessionStorage.getItem(DRAFT)).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it.each(["null", JSON.stringify({ beta: "yes", other: true })])(
+    "drops the stored data %s",
+    (text) => {
+      window.sessionStorage.setItem(DRAFT, text);
+
+      show(() => Promise.resolve());
+
+      expect(field("Beta")).not.toBeChecked();
+      expect(window.sessionStorage.getItem(DRAFT)).toBeNull();
+    },
+  );
+});
+
+describe("SettingsForms while the page is being reloaded", () => {
+  const DRAFT = "nofreelunch:draft:/:settings:first";
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.sessionStorage.clear();
+  });
+
+  it("stores again what was changed after the reload started", async () => {
+    window.sessionStorage.clear();
+    const user = userEvent.setup();
+    const reload = vi.fn<() => void>();
+    show(() => Promise.resolve());
+    await toggle(user, "Alfa");
+    vi.stubGlobal("location", {
+      origin: window.location.origin,
+      pathname: "/",
+      search: "",
+      reload,
+    });
+    vi.mocked(fetch).mockImplementation(() =>
+      Promise.resolve(new Response(null, { status: UNAUTHORIZED })),
+    );
+    void api.GET("/api/v1/version");
+    await waitFor(() => {
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+    expect(window.sessionStorage.getItem(DRAFT)).toBe(JSON.stringify({ alpha: true }));
+
+    await toggle(user, "Beta");
+    fireEvent(window, new Event("pagehide"));
+
+    expect(window.sessionStorage.getItem(DRAFT)).toBe(JSON.stringify({ alpha: true, beta: true }));
   });
 });

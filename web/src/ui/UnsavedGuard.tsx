@@ -4,6 +4,7 @@ import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
 import { NavigationType, useBlocker } from "react-router";
 import type { BlockerFunction } from "react-router";
+import { draftsKept } from "../api/session";
 import { CREATED_STATE } from "./recordState";
 
 type Props = {
@@ -33,7 +34,9 @@ export const UnsavedGuard = ({ unsaved }: Props): JSX.Element | null => {
       return undefined;
     }
     const warn = (event: BeforeUnloadEvent): void => {
-      event.preventDefault();
+      if (!draftsKept()) {
+        event.preventDefault();
+      }
     };
     window.addEventListener("beforeunload", warn);
     return () => {
